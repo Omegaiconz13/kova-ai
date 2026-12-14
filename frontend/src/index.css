@@ -4,79 +4,89 @@
 
 @layer base {
   :root {
+    /* Kova AI palette (Concept B — Aligned Axis)
+       Obsidian #0A0E17 · Slate Terminal #111827 · Signal Emerald #10B981
+       Electric Cyan #06B6D4 · Cloud White #F8FAFC · Muted Steel #64748B */
+    --kova-obsidian: #0a0e17;
+    --kova-slate: #111827;
+    --kova-emerald: #10b981;
+    --kova-cyan: #06b6d4;
+    --kova-cloud: #f8fafc;
+    --kova-steel: #64748b;
+
     /* Light mode surfaces */
-    --background: 38 24% 97%;
-    --foreground: 28 18% 14%;
-    --card: 40 30% 99%;
-    --card-foreground: 28 18% 14%;
+    --background: 210 20% 98%;
+    --foreground: 222 39% 8%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 39% 8%;
 
     /* Popover: a slightly elevated surface used for floating menus,
        tooltips, and the language switcher dropdown. Falls back to a
        solid white (light) or surface-1 (dark) so dropdowns never
        appear transparent and let underlying content bleed through. */
-    --popover: 40 30% 99%;
-    --popover-foreground: 28 18% 14%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 39% 8%;
 
-    /* Brand accent */
-    --primary: 24 45% 38%;
-    --primary-foreground: 0 0% 100%;
+    /* Brand accent — Signal Emerald. Dark ink on it keeps 6.9:1 contrast. */
+    --primary: 160 84% 39%;
+    --primary-foreground: 222 39% 6%;
 
-    --muted: 36 16% 92%;
-    --muted-foreground: 28 12% 38%;
+    --muted: 215 16% 95%;
+    --muted-foreground: 215 16% 40%;
     --destructive: 8 58% 39%;
     --destructive-foreground: 0 0% 100%;
-    --border: 32 16% 85%;
+    --border: 215 16% 88%;
     --radius: 0.5rem;
 
     /* Semantic colors */
-    --success: 142 71% 45%;
+    --success: 160 84% 33%;
     --danger: 0 84% 60%;
     --warning: 38 92% 50%;
-    --info: 217 91% 60%;
+    --info: 189 95% 40%;
 
     /* Chart tokens */
-    --chart-grid: 32 16% 89%;
-    --chart-text: 28 10% 46%;
-    --chart-axis: 32 16% 79%;
-    --chart-compare-a: #3b82f6;
-    --chart-compare-b: #f59e0b;
+    --chart-grid: 215 16% 90%;
+    --chart-text: 215 16% 40%;
+    --chart-axis: 215 16% 80%;
+    --chart-compare-a: #10b981;
+    --chart-compare-b: #06b6d4;
   }
 
   .dark {
     /* Dark mode: 4-level surface system. Keep >=5 lightness points between
        adjacent surfaces — smaller deltas are indistinguishable on most
        panels (sidebar vs main blended at 5%/8%). */
-    --background: 28 16% 6%;       /* bg-base */
-    --foreground: 32 20% 93%;
-    --card: 28 15% 11%;            /* surface-1 */
-    --card-foreground: 32 20% 93%;
+    --background: 222 39% 6%;      /* Obsidian #0A0E17 */
+    --foreground: 210 3% 98%;      /* Cloud White #F8FAFC */
+    --card: 221 39% 11%;           /* Slate Terminal #111827 */
+    --card-foreground: 210 3% 98%;
 
-    --popover: 28 15% 13%;         /* surface-1.5 (slightly lighter than card) */
-    --popover-foreground: 32 20% 93%;
+    --popover: 221 34% 14%;        /* slightly lighter than card */
+    --popover-foreground: 210 3% 98%;
 
-    --primary: 28 52% 65%;
-    /* Dark ink, not white: white on this light umber measures 2.3:1, below
-       the 3:1 floor for a control; this ink measures 7.7:1. */
-    --primary-foreground: 28 30% 10%;
+    --primary: 160 84% 45%;        /* Signal Emerald */
+    /* Dark ink, not white: white on emerald measures 2.5:1, below the 3:1
+       floor for a control; this ink measures 8.6:1. */
+    --primary-foreground: 222 39% 6%;
 
-    --muted: 28 14% 17%;           /* surface-2 */
-    --muted-foreground: 32 12% 68%;
-    --destructive: 10 66% 69%;
-    --destructive-foreground: 16 30% 12%;
-    --border: 28 12% 25%;          /* surface-3 */
+    --muted: 221 30% 16%;          /* surface-2 */
+    --muted-foreground: 215 16% 65%;  /* Muted Steel, lifted for dark bg */
+    --destructive: 0 62% 60%;
+    --destructive-foreground: 222 39% 6%;
+    --border: 221 25% 22%;         /* surface-3 */
 
     /* Semantic colors */
-    --success: 142 71% 45%;
-    --danger: 0 62% 50%;
-    --warning: 38 92% 50%;
-    --info: 217 91% 60%;
+    --success: 160 84% 45%;
+    --danger: 0 62% 55%;
+    --warning: 38 92% 55%;
+    --info: 189 95% 55%;           /* Electric Cyan */
 
     /* Chart tokens */
-    --chart-grid: 28 16% 15%;
-    --chart-text: 32 12% 55%;
-    --chart-axis: 28 16% 27%;
-    --chart-compare-a: #60a5fa;
-    --chart-compare-b: #fbbf24;
+    --chart-grid: 221 25% 16%;
+    --chart-text: 215 16% 55%;
+    --chart-axis: 221 25% 26%;
+    --chart-compare-a: #10b981;
+    --chart-compare-b: #06b6d4;
   }
 
   * { @apply border-border; }

@@ -589,7 +589,7 @@
     "collapse": "折りたたむ",
     "expand": "展開",
     "skipToMain": "メインコンテンツへスキップ",
-    "sidebar": "Vibe-Trading サイドバー",
+    "sidebar": "Kova AI サイドバー",
     "mainNavigation": "メインナビゲーション",
     "about": "概要",
     "sessionsLoadFailed": "会話を読み込めません。",
@@ -1261,7 +1261,7 @@
     "clearApiKey": "保存済み API キーをクリア",
     "channels": {
       "title": "IM チャンネル",
-      "description": "チャットアダプターを Web UI と CLI が使う同じ Vibe-Trading セッションランタイムへ接続します。",
+      "description": "チャットアダプターを Web UI と CLI が使う同じ Kova AI セッションランタイムへ接続します。",
       "runtime": "ランタイム",
       "running": "実行中",
       "stopped": "停止中",
@@ -1774,7 +1774,7 @@
           "step3": "上の IMAP / SMTP 認証情報を入力し、送信元アドレスを設定して、自分のアドレスを「許可する送信者」に追加します。",
           "step4": "「接続テスト」をクリックします。IMAP ログイン、メールボックスフォルダー、SMTP ログインの順に確認されます。",
           "step5": "「同意済み」にチェックを入れてチャンネルを有効にすると、DKIM/SPF 検証を通過した送信者に自動返信が届きます。",
-          "docsLabel": "Vibe-Trading のドキュメントを開く"
+          "docsLabel": "Kova AI のドキュメントを開く"
         },
         "websocket": {
           "title": "WebSocket 設定ガイド",
@@ -1784,7 +1784,7 @@
           "step3": "クライアントは ws://host:port/path?client_id=...&token=... で接続します。",
           "step4": "チャンネル実行中に保存するとサーバーがホットスワップされます。接続中のクライアント（この Web UI チャットを含む）は一時的に切断され、自動的に再接続します。",
           "step5": "「接続テスト」をクリックすると、SSL 証明書/鍵の素材とアドレスの可用性をローカルで検証します。",
-          "docsLabel": "Vibe-Trading のドキュメントを開く"
+          "docsLabel": "Kova AI のドキュメントを開く"
         },
         "feishu": {
           "title": "Feishu / Lark ボット設定ガイド",

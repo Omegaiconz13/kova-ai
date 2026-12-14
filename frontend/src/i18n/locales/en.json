@@ -596,7 +596,7 @@
     "collapse": "Collapse",
     "expand": "Expand",
     "skipToMain": "Skip to main content",
-    "sidebar": "Vibe-Trading sidebar",
+    "sidebar": "Kova AI sidebar",
     "mainNavigation": "Main navigation",
     "about": "About",
     "sessionsLoadFailed": "Cannot load conversations.",
@@ -1267,7 +1267,7 @@
     "clearApiKey": "Clear saved API key",
     "channels": {
       "title": "IM Channels",
-      "description": "Connect chat adapters to the same Vibe-Trading session runtime used by the Web UI and CLI.",
+      "description": "Connect chat adapters to the same Kova AI session runtime used by the Web UI and CLI.",
       "runtime": "Runtime",
       "running": "Running",
       "stopped": "Stopped",
@@ -1780,7 +1780,7 @@
           "step3": "Fill in the IMAP and SMTP credentials above, set From address, and add your own address to Allowed senders.",
           "step4": "Click Test connection — it probes the IMAP login, the mailbox folder, and the SMTP login.",
           "step5": "Tick Consent granted, then enable the channel; automatic replies then reach senders whose mail passes the DKIM/SPF checks.",
-          "docsLabel": "Open the Vibe-Trading docs"
+          "docsLabel": "Open the Kova AI docs"
         },
         "websocket": {
           "title": "WebSocket setup guide",
@@ -1790,7 +1790,7 @@
           "step3": "Connect clients with ws://host:port/path?client_id=...&token=...",
           "step4": "Saving while the channel is running hot-swaps the server: connected clients (including this Web UI chat) briefly disconnect and reconnect.",
           "step5": "Click Test connection — it validates the SSL certificate/key material and the address availability locally.",
-          "docsLabel": "Open the Vibe-Trading docs"
+          "docsLabel": "Open the Kova AI docs"
         },
         "feishu": {
           "title": "Feishu / Lark bot setup",

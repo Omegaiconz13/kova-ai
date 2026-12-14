@@ -557,7 +557,7 @@
     "collapse": "Daralt",
     "expand": "Genişlet",
     "skipToMain": "Ana içeriğe geç",
-    "sidebar": "Vibe-Trading kenar çubuğu",
+    "sidebar": "Kova AI kenar çubuğu",
     "mainNavigation": "Ana gezinme",
     "about": "Hakkında",
     "sessionsLoadFailed": "Konuşmalar yüklenemiyor.",
@@ -1227,7 +1227,7 @@
     "clearApiKey": "Kaydedilmiş API anahtarını sil",
     "channels": {
       "title": "Mesajlaşma kanalları",
-      "description": "Sohbet bağdaştırıcılarını web arayüzü ve CLI ile aynı Vibe-Trading oturum çalışma ortamına bağlayın.",
+      "description": "Sohbet bağdaştırıcılarını web arayüzü ve CLI ile aynı Kova AI oturum çalışma ortamına bağlayın.",
       "runtime": "Çalışma Zamanı",
       "running": "Çalışıyor",
       "stopped": "Durduruldu",
@@ -1740,7 +1740,7 @@
           "step3": "Yukarıdaki IMAP ve SMTP kimlik bilgilerini doldurun, gönderen adresini ayarlayın ve kendi adresinizi izin verilen gönderenlere ekleyin.",
           "step4": "Bağlantıyı test et’e tıklayın; IMAP girişi, posta klasörü ve SMTP girişi kontrol edilir.",
           "step5": "Onay verildi kutusunu işaretleyip kanalı etkinleştirin; otomatik yanıtlar DKIM/SPF kontrollerini geçen iletilerin gönderenlerine ulaşır.",
-          "docsLabel": "Vibe-Trading belgelerini aç"
+          "docsLabel": "Kova AI belgelerini aç"
         },
         "websocket": {
           "title": "WebSocket kurulum rehberi",
@@ -1750,7 +1750,7 @@
           "step3": "İstemcileri ws://host:port/path?client_id=...&token=... ile bağlayın.",
           "step4": "Kanal çalışırken kaydetmek sunucuyu anında değiştirir; bağlı istemciler (bu web sohbeti dahil) kısa süreliğine kopup yeniden bağlanır.",
           "step5": "Bağlantıyı test et’e tıklayın; SSL sertifika/anahtar verileri ve adres kullanılabilirliği yerel olarak doğrulanır.",
-          "docsLabel": "Vibe-Trading belgelerini aç"
+          "docsLabel": "Kova AI belgelerini aç"
         },
         "feishu": {
           "title": "Feishu / Lark bot kurulumu",

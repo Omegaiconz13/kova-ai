@@ -595,7 +595,7 @@
     "collapse": "Ciutkan",
     "expand": "Perluas",
     "skipToMain": "Lewati ke konten utama",
-    "sidebar": "Sidebar Vibe-Trading",
+    "sidebar": "Sidebar Kova AI",
     "mainNavigation": "Navigasi utama",
     "about": "Tentang",
     "sessionsLoadFailed": "Percakapan tidak dapat dimuat.",
@@ -1267,7 +1267,7 @@
     "clearApiKey": "Hapus API key tersimpan",
     "channels": {
       "title": "Channel IM",
-      "description": "Hubungkan adapter chat ke runtime sesi Vibe-Trading yang sama dengan yang digunakan oleh Web UI dan CLI.",
+      "description": "Hubungkan adapter chat ke runtime sesi Kova AI yang sama dengan yang digunakan oleh Web UI dan CLI.",
       "runtime": "Runtime",
       "running": "Berjalan",
       "stopped": "Berhenti",
@@ -1780,7 +1780,7 @@
           "step3": "Isi kredensial IMAP dan SMTP di atas, atur alamat pengirim, dan tambahkan alamat Anda ke «Pengirim yang diizinkan».",
           "step4": "Klik «Uji koneksi»; pengujian memeriksa login IMAP, folder kotak surat, dan login SMTP.",
           "step5": "Centang «Persetujuan diberikan» lalu aktifkan kanal; balasan otomatis akan sampai ke pengirim yang lolos pemeriksaan DKIM/SPF.",
-          "docsLabel": "Buka dokumentasi Vibe-Trading"
+          "docsLabel": "Buka dokumentasi Kova AI"
         },
         "websocket": {
           "title": "Panduan penyiapan WebSocket",
@@ -1790,7 +1790,7 @@
           "step3": "Hubungkan klien dengan ws://host:port/path?client_id=...&token=...",
           "step4": "Menyimpan saat kanal berjalan akan menukar server secara panas: klien yang terhubung (termasuk obrolan Web UI ini) sempat terputus lalu tersambung kembali.",
           "step5": "Klik «Uji koneksi»; pengujian memvalidasi materi sertifikat/kunci SSL dan ketersediaan alamat secara lokal.",
-          "docsLabel": "Buka dokumentasi Vibe-Trading"
+          "docsLabel": "Buka dokumentasi Kova AI"
         },
         "feishu": {
           "title": "Penyiapan bot Feishu / Lark",

@@ -136,7 +136,7 @@ export function Layout() {
       </a>
       {/* Sidebar */}
       <aside
-        aria-label={t('layout.sidebar', { defaultValue: 'Vibe-Trading sidebar' })}
+        aria-label={t('layout.sidebar', { defaultValue: 'Kova AI sidebar' })}
         className={cn(
           "max-md:w-12 border-e border-border/60 bg-card flex flex-col shrink-0 transition-all duration-200 overflow-visible",
           collapsed ? "w-12" : "w-64"
@@ -146,12 +146,12 @@ export function Layout() {
         <div className={cn("border-b border-border/60", collapsed ? "p-2 flex justify-center" : "p-4 max-md:p-2 max-md:flex max-md:justify-center")}>
           <Link
             to="/"
-            aria-label="Vibe-Trading"
+            aria-label="Kova AI"
             className={cn("flex items-center", collapsed ? "justify-center" : "gap-2 max-md:justify-center")}
           >
             <BrandMark className="h-6 w-6 shrink-0" />
             {!collapsed && (
-              <span className="text-[15px] font-semibold tracking-tight max-md:hidden">Vibe-Trading</span>
+              <span className="text-[15px] font-semibold tracking-tight max-md:hidden">Kova AI</span>
             )}
           </Link>
         </div>

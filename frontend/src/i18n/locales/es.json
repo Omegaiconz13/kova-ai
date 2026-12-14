@@ -595,7 +595,7 @@
     "collapse": "Contraer",
     "expand": "Expandir",
     "skipToMain": "Saltar al contenido principal",
-    "sidebar": "Barra lateral de Vibe-Trading",
+    "sidebar": "Barra lateral de Kova AI",
     "mainNavigation": "Navegación principal",
     "about": "Acerca de",
     "sessionsLoadFailed": "No se pueden cargar las conversaciones.",
@@ -1267,7 +1267,7 @@
     "clearApiKey": "Borrar clave de API guardada",
     "channels": {
       "title": "Canales de mensajería",
-      "description": "Conecta adaptadores de chat al mismo runtime de sesión de Vibe-Trading usado por la interfaz web y la CLI.",
+      "description": "Conecta adaptadores de chat al mismo runtime de sesión de Kova AI usado por la interfaz web y la CLI.",
       "runtime": "Runtime",
       "running": "En ejecución",
       "stopped": "Detenido",
@@ -1780,7 +1780,7 @@
           "step3": "Rellena las credenciales de IMAP y SMTP de arriba, define la dirección de remitente y añade tu propia dirección a «Remitentes permitidos».",
           "step4": "Haz clic en «Probar conexión»: comprueba el inicio de sesión IMAP, la carpeta del buzón y el inicio de sesión SMTP.",
           "step5": "Marca «Consentimiento otorgado» y activa el canal; las respuestas automáticas llegarán a los remitentes que superen las comprobaciones DKIM/SPF.",
-          "docsLabel": "Abrir la documentación de Vibe-Trading"
+          "docsLabel": "Abrir la documentación de Kova AI"
         },
         "websocket": {
           "title": "Guía de configuración de WebSocket",
@@ -1790,7 +1790,7 @@
           "step3": "Conecta los clientes con ws://host:port/path?client_id=...&token=...",
           "step4": "Guardar con el canal en marcha cambia el servidor en caliente: los clientes conectados (incluido este chat de la interfaz web) se desconectan un momento y vuelven a conectarse.",
           "step5": "Haz clic en «Probar conexión»: valida localmente el certificado y la clave SSL y la disponibilidad de la dirección.",
-          "docsLabel": "Abrir la documentación de Vibe-Trading"
+          "docsLabel": "Abrir la documentación de Kova AI"
         },
         "feishu": {
           "title": "Configuración del bot de Feishu / Lark",
