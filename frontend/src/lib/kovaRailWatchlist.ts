@@ -27,6 +27,7 @@ import {
   type MarketGroup,
   type Quote,
 } from "@/lib/velaKovaMarket";
+import { symbolIconUrl } from "@/lib/velaKovaIcons";
 
 type FilterTab = "all" | "gainers" | "losers";
 type DisplayMode = "prices" | "financials";
@@ -531,6 +532,25 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     headWrap.replaceChildren(...parts);
   };
 
+  const symbolBadge = (symbol: string, meta: { group: MarketGroup }, extraClass = ""): HTMLElement => {
+    const badge = el("span", `kova-wl-badge${extraClass ? ` ${extraClass}` : ""} is-${meta.group} has-icon`);
+    const img = document.createElement("img");
+    img.src = symbolIconUrl(symbol, meta.group);
+    img.alt = "";
+    img.draggable = false;
+    img.decoding = "async";
+    img.addEventListener(
+      "error",
+      () => {
+        badge.classList.remove("has-icon");
+        badge.textContent = symbol.slice(0, 1);
+      },
+      { once: true },
+    );
+    badge.appendChild(img);
+    return badge;
+  };
+
   const rowFor = (symbol: string, vis: Visibility): HTMLElement => {
     const quote = ensureQuote(symbol);
     const meta = catalogEntry(symbol) ?? symbolMeta(symbol);
@@ -542,7 +562,7 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     row.setAttribute("aria-pressed", String(symbol === active));
     row.setAttribute("aria-label", `${symbol} ${meta.name}, ${formatPrice(quote.price)}, ${formatPct(quote.pct)}`);
 
-    const badge = el("span", `kova-wl-badge is-${meta.group}`, symbol.slice(0, 1));
+    const badge = symbolBadge(symbol, meta);
     const name = el("span", "kova-wl-name");
     const statusSuffix = quote.live
       ? quote.source === "lse-data"
@@ -678,7 +698,12 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
 
     const head = el("div", "kova-wl-details-head");
     const nameWrap = el("div", "kova-wl-details-name");
-    nameWrap.append(el("span", "kova-wl-details-symbol", symbol), el("span", "kova-wl-details-title", `${meta.name} · ${GROUP_LABELS[meta.group]}`));
+    const symbolRow = el("div", "kova-wl-details-symbol-row");
+    symbolRow.append(
+      symbolBadge(symbol, meta, "kova-wl-details-badge"),
+      el("span", "kova-wl-details-symbol", symbol),
+    );
+    nameWrap.append(symbolRow, el("span", "kova-wl-details-title", `${meta.name} · ${GROUP_LABELS[meta.group]}`));
     const priceWrap = el("div", "kova-wl-details-price");
     const change = quote.price - quote.open;
     const changeText = `${change > 0 ? "+" : change < 0 ? "−" : ""}${formatPrice(Math.abs(change))} today`;

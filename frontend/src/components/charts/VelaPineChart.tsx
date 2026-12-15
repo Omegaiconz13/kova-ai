@@ -11,6 +11,7 @@ import {
   unbindRightPanelController,
   type RightPanelController,
 } from "@/lib/velaKova";
+import { cryptoIconUrl, lseIconUrl } from "@/lib/velaKovaIcons";
 import "./velaKova.css";
 
 /**
@@ -182,15 +183,23 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           if (cancelled) return;
 
           // Providers ship a Ledger CDN icon resolver that 404s for most
-          // symbols and a 5s /ping probe that aborts after headers. Strip both
-          // so the console stays clean (initials badges are used instead).
-          const withoutIconCdn = <T extends object>(provider: T): T => {
+          // symbols. Replace it with Kova's own resolver so every shell badge
+          // (topbar, symbol search, status line, object tree) shows the real
+          // instrument icon from local assets instead of a random initial.
+          type IconDescriptor = { ticker?: string; description?: string };
+          const withSymbolIcons = <T extends object>(
+            provider: T,
+            resolve: (descriptor: IconDescriptor) => string,
+          ): T => {
             Object.defineProperty(provider, "resolveSymbolIcon", {
-              value: () => undefined,
+              value: (symbol: IconDescriptor | null | undefined) =>
+                resolve(symbol ?? {}),
               configurable: true,
             });
             return provider;
           };
+          const cryptoIconFor = (descriptor: IconDescriptor) =>
+            cryptoIconUrl(descriptor.ticker ?? descriptor.description ?? "");
           const makeBinance = () => {
             const provider = new BinanceProvider();
             Object.defineProperty(provider, "spotBaseUrl", {
@@ -220,13 +229,16 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
               },
               configurable: true,
             });
-            return withoutIconCdn(provider);
+            return withSymbolIcons(provider, cryptoIconFor);
           };
-          const makeCoinbase = () => withoutIconCdn(new CoinbaseProvider());
-          const makeHyperliquid = () => withoutIconCdn(new HyperliquidProvider());
+          const makeCoinbase = () => withSymbolIcons(new CoinbaseProvider(), cryptoIconFor);
+          const makeHyperliquid = () => withSymbolIcons(new HyperliquidProvider(), cryptoIconFor);
           // Stocks and FX route to the backend lse-data route; crypto stays on
           // Binance. A bare symbol resolves to the first provider that indexes it.
-          const makeLse = () => withoutIconCdn(new LseDataProvider());
+          const makeLse = () =>
+            withSymbolIcons(new LseDataProvider(), (descriptor) =>
+              lseIconUrl(descriptor.ticker ?? descriptor.description ?? ""),
+            );
 
           // Sidebar entries (Pine editor action, watchlist panel) must exist
           // before the shell reads its composition.

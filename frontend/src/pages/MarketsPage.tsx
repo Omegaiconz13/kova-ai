@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { symbolIconUrl } from "@/lib/velaKovaIcons";
 import {
   VelaPineChart,
   type VelaPineChartHandle,
@@ -718,6 +719,13 @@ export function MarketsPage() {
                       : "border-transparent bg-transparent text-[#8E8E95] hover:border-[#232329] hover:bg-[#141418] hover:text-[#F5F5F7]",
                   )}
                 >
+                  <img
+                    src={symbolIconUrl(tab.symbol)}
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    className="h-3.5 w-3.5 shrink-0 rounded-full object-cover"
+                  />
                   <span>{tab.symbol}</span>
                   <span className="text-[9.5px] font-medium text-[#8E8E95]">
                     {formatTimeframe(tab.timeframe)}
