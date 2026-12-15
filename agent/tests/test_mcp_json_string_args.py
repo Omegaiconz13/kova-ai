@@ -27,6 +27,7 @@ import pytest
 
 # (tool, param) pairs that are list/dict-typed in agent/mcp_server.py.
 LIST_DICT_PARAMS = {
+    "alpha_bench": ("costs",),
     "start_research_goal": ("criteria",),
     "add_goal_evidence": (
         "symbol_universe",
@@ -36,7 +37,6 @@ LIST_DICT_PARAMS = {
     ),
     "update_research_goal_status": ("audit",),
     "analyze_options_payoff": ("legs", "scenario_iv_values", "expiry_spot_values", "alternatives"),
-    "run_swarm": ("variables",),
     "run_desk": ("variables", "proposal"),
     "get_market_data": ("codes",),
     "get_fund_flow": ("codes",),
@@ -150,7 +150,8 @@ def test_optional_string_list_is_coerced(mcp_server, tmp_path, monkeypatch) -> N
     """start_research_goal.criteria as a JSON string must not fail validation."""
     from src.goal import GoalStore
 
-    monkeypatch.setattr(mcp_server, "_goal_store", GoalStore(db_path=tmp_path / "g.db"))
+    injected_store = GoalStore(db_path=tmp_path / "g.db")
+    monkeypatch.setattr(mcp_server, "_get_goal_store", lambda: injected_store)
     monkeypatch.setattr(mcp_server, "_mcp_session_id", None)
 
     result = asyncio.run(
@@ -185,7 +186,8 @@ def test_real_containers_still_work(mcp_server, tmp_path, monkeypatch) -> None:
     """Well-behaved clients sending real arrays/objects are unaffected."""
     from src.goal import GoalStore
 
-    monkeypatch.setattr(mcp_server, "_goal_store", GoalStore(db_path=tmp_path / "g.db"))
+    injected_store = GoalStore(db_path=tmp_path / "g.db")
+    monkeypatch.setattr(mcp_server, "_get_goal_store", lambda: injected_store)
     monkeypatch.setattr(mcp_server, "_mcp_session_id", None)
 
     result = asyncio.run(

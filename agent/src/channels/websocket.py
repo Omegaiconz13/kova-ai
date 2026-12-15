@@ -32,7 +32,7 @@ from src.utils.media_decode import (
     FileSizeExceeded,
     save_base64_data_url,
 )
-from src.channelsui.cli_apps_api import normalize_cli_app_mentions
+from src.channelsui.mentions import normalize_mentions
 from src.channelsui.forking import handle_webui_fork_chat
 from src.channelsui.gateway_services import GatewayServices
 from src.channelsui.http_utils import (
@@ -44,7 +44,6 @@ from src.channelsui.http_utils import (
 from src.channelsui.http_utils import (
     query_first as _query_first,
 )
-from src.channelsui.mcp_presets_api import normalize_mcp_preset_mentions
 from src.channelsui.transcription_ws import webui_transcription_event
 from src.channelsui.websocket_logging import websockets_server_logger
 
@@ -139,24 +138,6 @@ class WebSocketConfig(BaseModel):
             "host is 0.0.0.0 (all interfaces) but neither token nor "
             "token_issue_secret is set — set one to prevent unauthenticated access"
         )
-
-
-def publish_runtime_model_update(
-    bus: MessageBus,
-    model: str,
-    model_preset: str | None,
-) -> None:
-    """Enqueue a runtime model snapshot for websocket subscribers (fan-out in-channel)."""
-    bus.outbound.put_nowait(OutboundMessage(
-        channel="websocket",
-        chat_id="*",
-        content="",
-        metadata={
-            "_runtime_model_updated": True,
-            "model": model,
-            "model_preset": model_preset,
-        },
-    ))
 
 
 def _parse_inbound_payload(raw: str) -> str | None:
@@ -758,21 +739,14 @@ class WebSocketChannel(BaseChannel):
                 turn_id = envelope.get("turn_id")
                 if isinstance(turn_id, str) and turn_id:
                     metadata["turn_id"] = turn_id
-            cli_apps = normalize_cli_app_mentions(envelope.get("cli_apps"))
+            cli_apps = normalize_mentions(envelope.get("cli_apps"))
             if cli_apps:
                 metadata["cli_apps"] = cli_apps
-            mcp_presets = normalize_mcp_preset_mentions(envelope.get("mcp_presets"))
+            mcp_presets = normalize_mentions(envelope.get("mcp_presets"))
             if mcp_presets:
                 metadata["mcp_presets"] = mcp_presets
             metadata[WORKSPACE_SCOPE_METADATA_KEY] = scope.metadata()
             self._workspaces.persist_scope(cid, scope)
-            image_generation = envelope.get("image_generation")
-            if isinstance(image_generation, dict) and image_generation.get("enabled") is True:
-                aspect_ratio = image_generation.get("aspect_ratio")
-                metadata["image_generation"] = {
-                    "enabled": True,
-                    "aspect_ratio": aspect_ratio if isinstance(aspect_ratio, str) else None,
-                }
             await self._handle_message(
                 sender_id=client_id,
                 chat_id=cid,
@@ -839,13 +813,6 @@ class WebSocketChannel(BaseChannel):
             raise
 
     async def send(self, msg: OutboundMessage) -> None:
-        if msg.metadata.get("_runtime_model_updated"):
-            await self.send_runtime_model_updated(
-                model_name=msg.metadata.get("model"),
-                model_preset=msg.metadata.get("model_preset"),
-            )
-            return
-
         # Snapshot the subscriber set so ConnectionClosed cleanups mid-iteration are safe.
         conns = list(self._subs.get(msg.chat_id, ()))
         if not conns:
@@ -1112,23 +1079,3 @@ class WebSocketChannel(BaseChannel):
         raw = json.dumps(body, ensure_ascii=False)
         for connection in conns:
             await self._safe_send_to(connection, raw, label=" session_updated ")
-
-    async def send_runtime_model_updated(
-        self,
-        *,
-        model_name: Any,
-        model_preset: Any = None,
-    ) -> None:
-        """Broadcast runtime model changes to every open websocket connection."""
-        conns = list(self._conn_chats)
-        if not conns or not isinstance(model_name, str) or not model_name.strip():
-            return
-        body: dict[str, Any] = {
-            "event": "runtime_model_updated",
-            "model_name": model_name.strip(),
-        }
-        if isinstance(model_preset, str) and model_preset.strip():
-            body["model_preset"] = model_preset.strip()
-        raw = json.dumps(body, ensure_ascii=False)
-        for connection in conns:
-            await self._safe_send_to(connection, raw, label=" runtime_model_updated ")

@@ -20,7 +20,7 @@ from src.api.helpers import _validate_path_param
 from src.api.security import require_auth
 from src.config.paths import get_runtime_root
 from src.desk import definitions
-from src.desk.budget import BudgetPool
+from src.desk.runner import run_profile
 from src.desk.compose import _lenses, compose_desk
 from src.desk.contracts import (
     DEFAULT_BUDGET_PROFILE,
@@ -122,16 +122,10 @@ def _compile(document: dict[str, Any]) -> DeskDefinition:
 
 
 def _profile(definition: DeskDefinition) -> BudgetProfile:
-    base = DEFAULT_BUDGET_PROFILE
-    if definition.budget_override is None:
-        return base
-    overrides = {key: value for key, value in asdict(definition.budget_override).items() if value is not None}
-    profile = replace(base, run=replace(base.run, **overrides))
     try:
-        BudgetPool(profile)
+        return run_profile(DEFAULT_BUDGET_PROFILE, definition.budget_override)
     except ValueError as exc:
         raise _invalid("budget_override", str(exc)) from exc
-    return profile
 
 
 @router.get("/catalog")
@@ -311,16 +305,11 @@ def _plan(definition_id: str, as_of: str | None = None):
 
 
 @router.post("/runs")
-def _launch(payload: dict[str, Any]):
-    return launch_from_payload(payload)
-
-
-def launch_from_payload(payload: dict[str, Any], *, compatibility: bool = False) -> dict:
-    """Start a lead run using a Desk definition or a legacy preset name.
+def launch_from_payload(payload: dict[str, Any]) -> dict:
+    """Start a lead run using a Desk definition.
 
     Args:
         payload: Requested definition, inputs, revision and optional cutoff.
-        compatibility: Also accept the legacy preset_name field.
 
     Returns:
         The pending run acknowledgment.
@@ -331,17 +320,13 @@ def launch_from_payload(payload: dict[str, Any], *, compatibility: bool = False)
     from src.desk.entry import DeskModelConfigurationError, DeskRevisionConflict, DeskVariableError, start_desk_run
 
     definition_id = payload.get("definition_id")
-    if definition_id is not None or not compatibility:
-        if not isinstance(definition_id, str):
-            raise HTTPException(400, "Expected a builtin/<id> or user/<id> definition.")
-        _definition_path(definition_id)
-        preset = definition_id
-    else:
-        preset = payload.get("preset_name", "")
+    if not isinstance(definition_id, str):
+        raise HTTPException(400, "Expected a builtin/<id> or user/<id> definition.")
+    _definition_path(definition_id)
 
     try:
         run_id = start_desk_run(
-            preset, payload.get("user_vars", {}), revision=payload.get("revision"),
+            definition_id, payload.get("user_vars", {}), revision=payload.get("revision"),
             as_of=payload.get("as_of"), language=payload.get("language"),
         )
     except FileNotFoundError as exc:
@@ -358,7 +343,7 @@ def launch_from_payload(payload: dict[str, Any], *, compatibility: bool = False)
         raise HTTPException(422, {"code": exc.code, "message": str(exc), "fields": exc.fields}) from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return {"id": run_id, "status": "pending", "preset_name": preset}
+    return {"id": run_id, "status": "pending", "preset_name": definition_id}
 
 
 def _load_desk_run(run_id: str) -> tuple[SwarmStore, SwarmRun]:

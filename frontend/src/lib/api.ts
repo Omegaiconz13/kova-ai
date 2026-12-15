@@ -266,7 +266,6 @@ export interface PortfolioRefreshState {
   running: boolean;
   current: string | null;
   sources?: Record<string, { status: "idle" | "pending" | "refreshing" | "ok" | "error"; error?: string | null }>;
-  brokers?: Record<string, { status: "idle" | "pending" | "refreshing" | "ok" | "error"; error?: string | null }>;
 }
 
 export interface PortfolioReconnectState {
@@ -1077,14 +1076,14 @@ export const api = {
   },
 
   // Desk and historical Swarm run details, events and cancellation.
-  getSwarmRun: (id: string) => request<Record<string, unknown>>(`/swarm/runs/${id}`),
-  swarmSseUrl: (id: string, lastIndex = 0) => {
-    const url = `${BASE}/swarm/runs/${id}/events`;
+  getDeskRun: (id: string) => request<Record<string, unknown>>(`/api/desk/runs/${id}`),
+  deskSseUrl: (id: string, lastIndex = 0) => {
+    const url = `${BASE}/api/desk/runs/${id}/events`;
     return withAuthTicket(lastIndex ? appendQueryParam(url, "last_index", String(lastIndex)) : url);
   },
-  cancelSwarmRun: (id: string) =>
-    request<{ status: string }>(`/swarm/runs/${id}/cancel`, { method: "POST" }),
-  retrySwarmRun: (id: string, resume = false) =>
+  cancelDeskRun: (id: string) =>
+    request<{ status: string }>(`/api/desk/runs/${id}/cancel`, { method: "POST" }),
+  retryDeskRun: (id: string, resume = false) =>
     request<{ id: string; status: string; preset_name: string }>(`/api/desk/runs/${id}/retry${resume ? "?resume=true" : ""}`, { method: "POST" }),
   getLLMSettings: () => request<LLMSettings>("/settings/llm"),
   updateLLMSettings: (settings: UpdateLLMSettingsRequest) =>
@@ -2300,6 +2299,7 @@ export interface AlphaDetailResponse {
 }
 
 export interface AlphaBenchRequest {
+  costs?: { capital: number; borrow_rate: number };
   request_id?: string;
   zoo: string;
   universe: string;
@@ -2326,6 +2326,12 @@ export interface AlphaBenchTopRow {
 }
 
 export interface AlphaDataMeta {
+  cost_replay?: {
+    alpha_id: string;
+    gross_return: number;
+    net_return: number;
+    capped_orders: number;
+  };
   fetched_instruments?: number;
   requested_instruments?: number;
   missing_instruments?: string[];

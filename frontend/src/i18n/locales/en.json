@@ -1111,7 +1111,7 @@
     "categories": {
       "multiMarketBacktest": "A-Share Backtest",
       "researchAnalysis": "Research & Analysis",
-      "swarmTeams": "Desk",
+      "deskTeams": "Desk",
       "docWebResearch": "Document & Web Research",
       "tradeJournal": "Trade Journal",
       "tradingConnectors": "Trading Connectors",
@@ -1136,7 +1136,7 @@
       "optionsGreeksPrompt": "Calculate option Greeks using Black-Scholes: spot=100, strike=105, risk-free rate=3%, vol=25%, expiry=90 days, analyze Delta/Gamma/Theta/Vega",
       "valueCommittee": "Value Investing Committee",
       "valueCommitteeDesc": "Buffett / Munger / Duan Yongping / Li Lu — four-master debate on one stock",
-      "valueCommitteePrompt": "Use run_swarm with the value_investing_committee preset to analyze Tencent (00700.HK): Buffett on moat & price, Munger on inversion, Duan Yongping on business & management, Li Lu on 10-year certainty, then the chair synthesizes consensus and contradictions",
+      "valueCommitteePrompt": "Use run_desk with the value_investing_committee preset to analyze Tencent (00700.HK): Buffett on moat & price, Munger on inversion, Duan Yongping on business & management, Li Lu on 10-year certainty, then the chair synthesizes consensus and contradictions",
       "bottleneckHunter": "Supply-Chain Bottleneck Hunter",
       "bottleneckHunterDesc": "Find the small suppliers a big trend can't run without, then check if they're still cheap",
       "bottleneckHunterPrompt": "Use the bottleneck-hunter skill to find Layer 2/3 supply-chain bottleneck opportunities in AI infrastructure (optics / lasers / InP substrates), score each choke point and list candidate companies that pass the valuation gate",
@@ -1994,9 +1994,9 @@
     "haltConnector": "Halt connector runtime",
     "moreOptions": "More options",
     "researchGoal": "Research Goal",
-    "agentSwarm": "Desk",
+    "agentDesk": "Desk",
     "attachmentChip": "Attachment",
-    "swarmModeChip": "Desk mode",
+    "deskModeChip": "Desk mode",
     "goalModeChip": "Research goal",
     "continueGoalMessage": "Continue research goal: {{goal}}",
     "loadEarlier": "Load earlier messages",
@@ -2566,6 +2566,13 @@
     "sourceCode": "Source code",
     "viewSource": "View source ({{lines}} lines)",
     "noSource": "(no source available)",
+    "simulateCosts": "Simulate trading costs",
+    "costCapital": "Starting capital (local currency)",
+    "costBorrow": "Annual borrow rate (%)",
+    "costReplay": "Daily in-sample replay of the highest-IR factor",
+    "costGross": "Gross return",
+    "costNet": "Net return",
+    "costCapped": "Orders capped by volume",
     "benchRunner": "Benchmark runner",
     "scoreZoo": "Score a zoo on a universe",
     "scoreDesc": "Computes IC / IR for every alpha in the selected zoo over the chosen universe and period, then bucketizes them as alive / reversed / dead.",
@@ -2708,12 +2715,6 @@
     "windowReturns": "Per-window return",
     "tradeNumber": "Trade #"
   },
-  "thinking": {
-    "processing": "Processing",
-    "running": "Running",
-    "done": "Done",
-    "steps": "{{count}} steps"
-  },
   "runnerStatus": {
     "connectorRuntime": "Connector runtime",
     "configuredProfiles": "Configured connector runtime profiles",
@@ -2759,7 +2760,7 @@
     "stopRunnerTitle": "Stop the persistent runner",
     "expiresAt": "Expires {{time}}"
   },
-  "swarmStatus": {
+  "deskStatus": {
     "partialResults": "Partial results",
     "report": "Report",
     "continueWork": "Continue unfinished work",
@@ -2872,7 +2873,7 @@
     "etaSeconds": "~{{seconds}}s left",
     "earlier": "+{{count}} earlier"
   },
-  "swarm": {
+  "deskRun": {
     "assemblingTeam": "Preparing Desk…",
     "preparingLayers": "Working out who goes first…",
     "agentProgress": "Desk progress",
@@ -2977,7 +2978,6 @@
     "run_swarm": "Start Desk",
     "desk_runs": "Read Desk run",
     "save_skill": "Save custom skill",
-    "scan_shadow_signals": "Scan shadow signals",
     "screen_market": "Screen market",
     "search_symbol": "Search symbols",
     "session_search": "Search past sessions",

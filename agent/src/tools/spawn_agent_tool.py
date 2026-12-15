@@ -135,7 +135,7 @@ def _parent_bound_classes() -> tuple[type[BaseTool], ...]:
     from src.tools.bash_tool import BashTool
     from src.tools.remember_tool import RememberTool
     from src.tools.skill_writer_tool import DeleteSkillTool, PatchSkillTool, SaveSkillTool, SkillFileTool
-    from src.tools.swarm_tool import DeskTool
+    from src.tools.desk_tool import DeskTool
 
     return (
         SpawnAgentTool,
@@ -435,7 +435,7 @@ class SpawnAgentTool(BaseTool):
         "The child starts with an empty conversation: it is given ONLY the task text, not this "
         "conversation or your resolved symbols, so write every instruction, instrument name, "
         "date range and expected output into the task. It resolves instruments itself. It has "
-        "your tools except spawn_agent, run_desk, run_swarm, desk_runs, the shell and background tools, every tool "
+        "your tools except spawn_agent, run_desk, desk_runs, the shell and background tools, every tool "
         "that places, modifies or cancels orders or changes trading state (so never delegate a "
         "trade), the research-goal, scheduled-research, memory and skill-writing "
         "tools, and MCP tools not declared read-only. It can write files and set run_dir only "

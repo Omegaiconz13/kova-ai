@@ -1105,7 +1105,7 @@
     "categories": {
       "multiMarketBacktest": "A股回测",
       "researchAnalysis": "研究与分析",
-      "swarmTeams": "研究台",
+      "deskTeams": "研究台",
       "docWebResearch": "文档与网络研究",
       "tradeJournal": "交易日志",
       "tradingConnectors": "交易连接器",
@@ -1125,7 +1125,7 @@
       "optionsGreeksDesc": "给期权定价，并算出它对股价、时间、波动率的敏感度（Greeks：Delta/Gamma/Theta/Vega）",
       "valueCommittee": "四大师价值委员会",
       "valueCommitteeDesc": "巴菲特/芒格/段永平/李录 四视角辩论一只股票",
-      "valueCommitteePrompt": "用 run_swarm 执行 value_investing_committee，分析腾讯（00700.HK）:巴菲特看护城河和价格、芒格做逆向、段永平看生意和人、李录看十年确定性，主席综合共识和矛盾",
+      "valueCommitteePrompt": "用 run_desk 执行 value_investing_committee，分析腾讯（00700.HK）:巴菲特看护城河和价格、芒格做逆向、段永平看生意和人、李录看十年确定性，主席综合共识和矛盾",
       "bottleneckHunter": "供应链瓶颈猎手",
       "bottleneckHunterDesc": "在大趋势里找出上游卡脖子的小供应商，再筛掉估值已经太贵的",
       "bottleneckHunterPrompt": "用 bottleneck-hunter 技能找 AI 基础设施的 Layer 2/3 供应链瓶颈机会（光模块/激光器/InP 衬底），给瓶颈评级和过估值门的候选公司",
@@ -1988,9 +1988,9 @@
     "haltConnector": "停止连接器",
     "moreOptions": "更多选项",
     "researchGoal": "研究目标",
-    "agentSwarm": "研究台",
+    "agentDesk": "研究台",
     "attachmentChip": "附件",
-    "swarmModeChip": "研究台模式",
+    "deskModeChip": "研究台模式",
     "goalModeChip": "研究目标",
     "continueGoalMessage": "继续研究目标：{{goal}}",
     "loadEarlier": "加载更早的消息",
@@ -2560,6 +2560,13 @@
     "sourceCode": "源代码",
     "viewSource": "查看源码（{{lines}} 行）",
     "noSource": "（无源码）",
+    "simulateCosts": "模拟交易成本",
+    "costCapital": "初始资金（当地货币）",
+    "costBorrow": "年化融券费率（%）",
+    "costReplay": "IR 最高因子的样本内逐日回放",
+    "costGross": "毛收益率",
+    "costNet": "净收益率",
+    "costCapped": "受成交量限制的订单数",
     "benchRunner": "基准测试运行器",
     "scoreZoo": "在标的池上评分整个因子库",
     "scoreDesc": "对所选因子库中每个 Alpha 在指定标的池和时间段上计算 IC / IR，然后将它们分为存活 / 反转 / 失效。",
@@ -2702,12 +2709,6 @@
     "windowReturns": "逐窗口收益",
     "tradeNumber": "交易序号"
   },
-  "thinking": {
-    "processing": "处理中",
-    "running": "运行中",
-    "done": "完成",
-    "steps": "{{count}} 个步骤"
-  },
   "runnerStatus": {
     "connectorRuntime": "连接器运行状态",
     "configuredProfiles": "已配置的连接器档案",
@@ -2753,7 +2754,7 @@
     "stopRunnerTitle": "停止常驻执行程序",
     "expiresAt": "{{time}} 到期"
   },
-  "swarmStatus": {
+  "deskStatus": {
     "partialResults": "已有成果（未完成）",
     "report": "报告",
     "continueWork": "继续未完成的工作",
@@ -2872,7 +2873,7 @@
     "etaSeconds": "预计剩余 {{seconds}} 秒",
     "earlier": "+{{count}} 个较早步骤"
   },
-  "swarm": {
+  "deskRun": {
     "assemblingTeam": "正在准备研究台…",
     "preparingLayers": "正在安排分工顺序…",
     "agentProgress": "研究台进度",
@@ -2977,7 +2978,6 @@
     "run_swarm": "启动研究台",
     "desk_runs": "读取研究台运行",
     "save_skill": "保存自定义技能",
-    "scan_shadow_signals": "扫描影子信号",
     "screen_market": "筛选市场",
     "search_symbol": "搜索标的",
     "session_search": "搜索历史会话",

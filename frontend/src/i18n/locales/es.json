@@ -1111,7 +1111,7 @@
     "categories": {
       "multiMarketBacktest": "Backtest de acciones A",
       "researchAnalysis": "Investigación y análisis",
-      "swarmTeams": "Mesa de análisis",
+      "deskTeams": "Mesa de análisis",
       "docWebResearch": "Investigación de documentos y web",
       "tradeJournal": "Diario de operaciones",
       "tradingConnectors": "Conectores de trading",
@@ -1136,7 +1136,7 @@
       "optionsGreeksPrompt": "Calcula las Greeks de una opción usando Black-Scholes: spot=100, strike=105, tasa libre de riesgo=3%, volatilidad=25%, vencimiento=90 días, analiza Delta/Gamma/Theta/Vega",
       "valueCommittee": "Comité de inversión en valor",
       "valueCommitteeDesc": "Buffett / Munger / Duan Yongping / Li Lu — debate de cuatro maestros sobre una acción",
-      "valueCommitteePrompt": "Usa run_swarm con el preset value_investing_committee para analizar Tencent (00700.HK): Buffett sobre foso económico y precio, Munger sobre inversión de pensamiento, Duan Yongping sobre negocio y gestión, Li Lu sobre certeza a 10 años, y luego el moderador sintetiza consensos y contradicciones",
+      "valueCommitteePrompt": "Usa run_desk con el preset value_investing_committee para analizar Tencent (00700.HK): Buffett sobre foso económico y precio, Munger sobre inversión de pensamiento, Duan Yongping sobre negocio y gestión, Li Lu sobre certeza a 10 años, y luego el moderador sintetiza consensos y contradicciones",
       "bottleneckHunter": "Cazador de cuellos de botella en la cadena de suministro",
       "bottleneckHunterDesc": "Encuentra los pequeños proveedores de los que una gran tendencia no puede prescindir, y verifica si aún están baratos",
       "bottleneckHunterPrompt": "Usa la skill bottleneck-hunter para encontrar oportunidades de cuellos de botella de nivel 2/3 en la cadena de suministro de infraestructura de IA (óptica / láseres / sustratos de InP), puntúa cada punto de estrangulamiento y lista empresas candidatas que pasen el filtro de valoración",
@@ -1994,9 +1994,9 @@
     "haltConnector": "Detener runtime del conector",
     "moreOptions": "Más opciones",
     "researchGoal": "Objetivo de investigación",
-    "agentSwarm": "Mesa de análisis",
+    "agentDesk": "Mesa de análisis",
     "attachmentChip": "Adjunto",
-    "swarmModeChip": "Modo Mesa de análisis",
+    "deskModeChip": "Modo Mesa de análisis",
     "goalModeChip": "Objetivo de investigación",
     "continueGoalMessage": "Continuar objetivo de investigación: {{goal}}",
     "loadEarlier": "Cargar mensajes anteriores",
@@ -2566,6 +2566,13 @@
     "sourceCode": "Código fuente",
     "viewSource": "Ver fuente ({{lines}} líneas)",
     "noSource": "(no hay fuente disponible)",
+    "simulateCosts": "Simular costes de negociación",
+    "costCapital": "Capital inicial (moneda local)",
+    "costBorrow": "Coste de préstamo anual (%)",
+    "costReplay": "Simulación diaria en la muestra del factor con mayor IR",
+    "costGross": "Rentabilidad bruta",
+    "costNet": "Rentabilidad neta",
+    "costCapped": "Órdenes limitadas por volumen",
     "benchRunner": "Ejecutor de benchmark",
     "scoreZoo": "Puntuar un zoo en un universo",
     "scoreDesc": "Calcula IC / IR para cada alpha del zoo seleccionado sobre el universo y período elegidos, y los clasifica como vivos / invertidos / muertos.",
@@ -2708,12 +2715,6 @@
     "windowReturns": "Retorno por ventana",
     "tradeNumber": "Operación n.°"
   },
-  "thinking": {
-    "processing": "Procesando",
-    "running": "Ejecutando",
-    "done": "Listo",
-    "steps": "{{count}} pasos"
-  },
   "runnerStatus": {
     "connectorRuntime": "Runtime del conector",
     "configuredProfiles": "Perfiles de runtime del conector configurados",
@@ -2759,7 +2760,7 @@
     "stopRunnerTitle": "Detener el ejecutor persistente",
     "expiresAt": "Vence {{time}}"
   },
-  "swarmStatus": {
+  "deskStatus": {
     "agents": "{{done}}/{{total}} agentes",
     "layer": "Ronda {{current}} de {{total}}",
     "agent": "Agente",
@@ -2872,7 +2873,7 @@
     "etaSeconds": "~{{seconds}}s restantes",
     "earlier": "+{{count}} anteriores"
   },
-  "swarm": {
+  "deskRun": {
     "assemblingTeam": "Preparando la Mesa de análisis…",
     "preparingLayers": "Decidiendo quién va primero…",
     "agentProgress": "Progreso de la Mesa de análisis",
@@ -2977,7 +2978,6 @@
     "run_swarm": "Iniciar la Mesa de análisis",
     "desk_runs": "Leer ejecución de análisis",
     "save_skill": "Guardar skill personalizada",
-    "scan_shadow_signals": "Escanear señales espejo",
     "screen_market": "Filtrar mercado",
     "search_symbol": "Buscar símbolos",
     "session_search": "Buscar sesiones anteriores",

@@ -183,7 +183,7 @@ def cmd_alpha_list(args: argparse.Namespace) -> int:
     """``vibe-trading alpha list [--zoo X] [--theme Y] [--universe Z]``.
 
     Supports ``--limit N`` (default 50) and ``--json`` for machine-readable
-    output. ``--include-load-errors`` (alias: ``--show-failed``) appends a
+    output. ``--include-load-errors`` appends a
     registry health block.
     """
     try:
@@ -217,7 +217,7 @@ def cmd_alpha_list(args: argparse.Namespace) -> int:
                     }
                 )
             print(json.dumps(records, indent=2, default=str))
-            if _include_load_errors(args):
+            if getattr(args, "include_load_errors", False):
                 _print_load_errors(reg)
             return 0
 
@@ -257,7 +257,7 @@ def cmd_alpha_list(args: argparse.Namespace) -> int:
             if truncated:
                 print(f"[showing {len(ids)} of {total}]")
 
-        if _include_load_errors(args):
+        if getattr(args, "include_load_errors", False):
             _print_load_errors(reg)
 
         if ids:
@@ -272,10 +272,6 @@ def cmd_alpha_list(args: argparse.Namespace) -> int:
     except Exception as exc:  # noqa: BLE001
         return _handle_exception(args, "alpha list failed", exc)
 
-
-def _include_load_errors(args: argparse.Namespace) -> bool:
-    """Honour both the new flag name and the deprecated alias."""
-    return bool(getattr(args, "include_load_errors", False) or getattr(args, "show_failed", False))
 
 
 def _print_load_errors(reg: Registry) -> None:
@@ -620,6 +616,18 @@ def cmd_alpha_bench(args: argparse.Namespace) -> int:
 
         # --- 1. Decide which zoo to run (handle no-args footgun) ----------- #
         zoo = args.zoo
+        if getattr(args, "costs", None) is not None:
+            from src.factors.cost_replay import CostScenario
+
+            if not zoo:
+                _err("Choose one --zoo for a cost replay of its highest-IR alpha.")
+                return 2
+            try:
+                scenario = CostScenario.model_validate_json(args.costs)
+            except ValueError as exc:
+                _err(f"Invalid --costs JSON: {exc}")
+                return 2
+            run_bench = functools.partial(run_bench, costs=scenario.model_dump())
         if zoo is None:
             reg = Registry()
             n_total = len(reg.list())
@@ -1062,13 +1070,6 @@ def add_subparser(subparsers: Any) -> argparse.ArgumentParser:
         action="store_true",
         help="Also print load errors from registry.health()",
     )
-    p_list.add_argument(
-        "--show-failed",
-        dest="show_failed",
-        action="store_true",
-        help="(deprecated) alias for --include-load-errors",
-    )
-
     p_show = alpha_sub.add_parser("show", help="Show alpha metadata and source code")
     p_show.add_argument("alpha_id", help="Alpha id, e.g. alpha101_001")
     p_show.add_argument(
@@ -1089,6 +1090,10 @@ def add_subparser(subparsers: Any) -> argparse.ArgumentParser:
         "--period",
         default="2020-2025",
         help="Period spec: YYYY-YYYY or YYYY-MM-DD/YYYY-MM-DD (e.g. 2020-2025)",
+    )
+    p_bench.add_argument(
+        "--costs", metavar="JSON",
+        help='Daily cost replay of the IR leader in --zoo, e.g. {"capital":100000,"borrow_rate":0.03}',
     )
     p_bench.add_argument("--top", type=int, default=20, help="Top-N alphas to keep (default: 20)")
     p_bench.add_argument(

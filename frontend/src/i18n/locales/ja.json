@@ -1105,7 +1105,7 @@
     "categories": {
       "multiMarketBacktest": "A株バックテスト",
       "researchAnalysis": "リサーチ & 分析",
-      "swarmTeams": "リサーチデスク",
+      "deskTeams": "リサーチデスク",
       "docWebResearch": "ドキュメント & Web リサーチ",
       "tradeJournal": "トレードジャーナル",
       "tradingConnectors": "トレーディングコネクタ",
@@ -1125,7 +1125,7 @@
       "optionsGreeksDesc": "オプションを評価し、株価・時間・ボラティリティの変化にどれだけ反応するか（Greeks）を確認",
       "valueCommittee": "バリュー投資委員会",
       "valueCommitteeDesc": "Buffett / Munger / Duan Yongping / Li Lu の4視点で1銘柄を討論",
-      "valueCommitteePrompt": "run_swarm で value_investing_committee プリセットを使い、Tencent (00700.HK) を分析してください: Buffett は moat と価格、Munger は反転思考、Duan Yongping は事業と経営陣、Li Lu は10年確度を評価し、議長が合意点と矛盾点を統合してください",
+      "valueCommitteePrompt": "run_desk で value_investing_committee プリセットを使い、Tencent (00700.HK) を分析してください: Buffett は moat と価格、Munger は反転思考、Duan Yongping は事業と経営陣、Li Lu は10年確度を評価し、議長が合意点と矛盾点を統合してください",
       "bottleneckHunter": "サプライチェーン・ボトルネックハンター",
       "bottleneckHunterDesc": "大きなトレンドに欠かせない小規模サプライヤーを見つけ、まだ割安かを確認",
       "bottleneckHunterPrompt": "bottleneck-hunter スキルを使い、AI インフラ (光通信 / レーザー / InP 基板) の Layer 2/3 サプライチェーン・ボトルネック機会を探し、各ボトルネックを採点して、バリュエーションゲートを通過する候補企業を挙げてください",
@@ -1988,9 +1988,9 @@
     "haltConnector": "コネクタを停止",
     "moreOptions": "その他のオプション",
     "researchGoal": "リサーチ目標",
-    "agentSwarm": "リサーチデスク",
+    "agentDesk": "リサーチデスク",
     "attachmentChip": "添付ファイル",
-    "swarmModeChip": "リサーチデスクモード",
+    "deskModeChip": "リサーチデスクモード",
     "goalModeChip": "リサーチ目標",
     "continueGoalMessage": "リサーチ目標を続行: {{goal}}",
     "loadEarlier": "以前のメッセージを読み込む",
@@ -2560,6 +2560,13 @@
     "sourceCode": "ソースコード",
     "viewSource": "ソースを表示 ({{lines}} 行)",
     "noSource": "(ソースがありません)",
+    "simulateCosts": "取引コストを試算",
+    "costCapital": "初期資金（現地通貨）",
+    "costBorrow": "年間貸株料率（%）",
+    "costReplay": "IR が最も高い因子の日次インサンプル検証",
+    "costGross": "費用控除前リターン",
+    "costNet": "費用控除後リターン",
+    "costCapped": "出来高制限を受けた注文数",
     "benchRunner": "ベンチマークランナー",
     "scoreZoo": "ユニバースで Zoo をスコアリング",
     "scoreDesc": "選択した Zoo のすべての Alpha について、選択したユニバースと期間で IC / IR を計算し、生存 / 反転 / 死亡 に分類します。",
@@ -2702,12 +2709,6 @@
     "windowReturns": "ウィンドウ別リターン",
     "tradeNumber": "取引番号"
   },
-  "thinking": {
-    "processing": "処理中",
-    "running": "実行中",
-    "done": "完了",
-    "steps": "{{count}} ステップ"
-  },
   "runnerStatus": {
     "connectorRuntime": "コネクタ稼働状況",
     "configuredProfiles": "設定済みコネクタプロファイル",
@@ -2753,7 +2754,7 @@
     "stopRunnerTitle": "常駐ランナーを停止",
     "expiresAt": "{{time}} に失効"
   },
-  "swarmStatus": {
+  "deskStatus": {
     "partialResults": "途中までの結果",
     "report": "レポート",
     "continueWork": "未完了の作業を続ける",
@@ -2872,7 +2873,7 @@
     "etaSeconds": "残り約 {{seconds}} 秒",
     "earlier": "ほか {{count}} 件（完了済み）"
   },
-  "swarm": {
+  "deskRun": {
     "assemblingTeam": "リサーチデスクを準備中です…",
     "preparingLayers": "実行する順番を調整しています…",
     "agentProgress": "リサーチデスクの進捗",
@@ -2977,7 +2978,6 @@
     "run_swarm": "リサーチデスクを開始",
     "desk_runs": "研究結果を読む",
     "save_skill": "カスタムスキルを保存",
-    "scan_shadow_signals": "シャドウシグナルをスキャン",
     "screen_market": "市場をスクリーニング",
     "search_symbol": "シンボルを検索",
     "session_search": "過去のセッションを検索",

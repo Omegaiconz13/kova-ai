@@ -1111,7 +1111,7 @@
     "categories": {
       "multiMarketBacktest": "A-Share Backtest",
       "researchAnalysis": "Recherche & Analyse",
-      "swarmTeams": "Research-Desk",
+      "deskTeams": "Research-Desk",
       "docWebResearch": "Dokument- & Web-Recherche",
       "tradeJournal": "Trade-Journal",
       "tradingConnectors": "Trading-Konnektoren",
@@ -1136,7 +1136,7 @@
       "optionsGreeksPrompt": "Berechne Option-Greeks mit Black-Scholes: Spot=100, Strike=105, risikofreier Zins=3 %, Vol=25 %, Ablauf=90 Tage, analysiere Delta/Gamma/Theta/Vega",
       "valueCommittee": "Value-Investing-Komitee",
       "valueCommitteeDesc": "Buffett / Munger / Duan Yongping / Li Lu — Vier-Meister-Debatte über eine Aktie",
-      "valueCommitteePrompt": "Verwende run_swarm mit dem Preset value_investing_committee, um Tencent (00700.HK) zu analysieren: Buffett zu Burg und Preis, Munger zu Inversion, Duan Yongping zu Geschäftsmodell und Management, Li Lu zur 10-Jahres-Sicherheit, dann fasst der Vorsitzende Konsens und Widersprüche zusammen",
+      "valueCommitteePrompt": "Verwende run_desk mit dem Preset value_investing_committee, um Tencent (00700.HK) zu analysieren: Buffett zu Burg und Preis, Munger zu Inversion, Duan Yongping zu Geschäftsmodell und Management, Li Lu zur 10-Jahres-Sicherheit, dann fasst der Vorsitzende Konsens und Widersprüche zusammen",
       "bottleneckHunter": "Lieferketten-Engpass-Jäger",
       "bottleneckHunterDesc": "Finde die kleinen Zulieferer, ohne die ein großer Trend nicht läuft, dann prüfe ob sie noch günstig sind",
       "bottleneckHunterPrompt": "Verwende die bottleneck-hunter-Fähigkeit, um Layer-2/3-Lieferketten-Engpass-Chancen in der KI-Infrastruktur zu finden (Optik / Laser / InP-Substrate), bewerte jeden Engpass und liste Kandidaten-Unternehmen, die das Bewertungs-Gate bestehen",
@@ -1994,9 +1994,9 @@
     "haltConnector": "Connector-Laufzeit anhalten",
     "moreOptions": "Weitere Optionen",
     "researchGoal": "Forschungsziel",
-    "agentSwarm": "Research-Desk",
+    "agentDesk": "Research-Desk",
     "attachmentChip": "Anhang",
-    "swarmModeChip": "Research-Desk-Modus",
+    "deskModeChip": "Research-Desk-Modus",
     "goalModeChip": "Forschungsziel",
     "continueGoalMessage": "Forschungsziel fortsetzen: {{goal}}",
     "loadEarlier": "Frühere Nachrichten laden",
@@ -2566,6 +2566,13 @@
     "sourceCode": "Quellcode",
     "viewSource": "Quellcode ansehen ({{lines}} Zeilen)",
     "noSource": "(kein Quellcode verfügbar)",
+    "simulateCosts": "Handelskosten simulieren",
+    "costCapital": "Startkapital (lokale Währung)",
+    "costBorrow": "Leihgebühr pro Jahr (%)",
+    "costReplay": "Tägliche In-Sample-Simulation des Faktors mit höchster IR",
+    "costGross": "Bruttorendite",
+    "costNet": "Nettorendite",
+    "costCapped": "Volumenbegrenzte Orders",
     "benchRunner": "Benchmark-Runner",
     "scoreZoo": "Einen Zoo auf einem Universum bewerten",
     "scoreDesc": "Berechnet IC / IR für jeden Alpha im ausgewählten Zoo über das gewählte Universum und den Zeitraum und bucketiert sie dann als aktiv / umgekehrt / tot.",
@@ -2708,12 +2715,6 @@
     "windowReturns": "Rendite pro Fenster",
     "tradeNumber": "Trade #"
   },
-  "thinking": {
-    "processing": "Verarbeitung",
-    "running": "Läuft",
-    "done": "Fertig",
-    "steps": "{{count}} Schritte"
-  },
   "runnerStatus": {
     "connectorRuntime": "Connector-Runtime",
     "configuredProfiles": "Konfigurierte Connector-Runtime-Profile",
@@ -2759,7 +2760,7 @@
     "stopRunnerTitle": "Persistenter Runner stoppen",
     "expiresAt": "Läuft ab {{time}}"
   },
-  "swarmStatus": {
+  "deskStatus": {
     "partialResults": "Teilergebnisse",
     "report": "Bericht",
     "continueWork": "Offene Arbeit fortsetzen",
@@ -2872,7 +2873,7 @@
     "etaSeconds": "~{{seconds}}s verbleibend",
     "earlier": "+{{count}} früher"
   },
-  "swarm": {
+  "deskRun": {
     "assemblingTeam": "Research-Desk wird vorbereitet…",
     "preparingLayers": "Reihenfolge wird ermittelt…",
     "agentProgress": "Fortschritt im Research-Desk",
@@ -2977,7 +2978,6 @@
     "run_swarm": "Research-Desk starten",
     "desk_runs": "Recherchelauf lesen",
     "save_skill": "Benutzerdefinierte Skill speichern",
-    "scan_shadow_signals": "Shadow-Signale scannen",
     "screen_market": "Markt screener",
     "search_symbol": "Symbole suchen",
     "session_search": "Vergangene Sitzungen durchsuchen",

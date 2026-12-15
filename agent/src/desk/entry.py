@@ -22,7 +22,7 @@ from .contracts import DEFAULT_BUDGET_PROFILE, DeskDefinition
 from .definitions import InvalidDeskDefinition, _compile_document, list_definition_ids, load_definition_document
 from .model_client import _report_language
 from .playbook import Playbook
-from .runner import _overlay
+from .runner import run_profile
 
 if TYPE_CHECKING:
     from .migrate import MigrationReport
@@ -162,7 +162,7 @@ def resolve_desk_definition(preset_id: str) -> str:
     if "/" in preset_id:
         return preset_id
 
-    from src.swarm.presets import USER_PRESETS_DIR, resolve_preset_path
+    from src.desk.presets import USER_PRESETS_DIR, resolve_preset_path
 
     migration = migrate_presets_best_effort()
     source = resolve_preset_path(preset_id)
@@ -275,7 +275,7 @@ def launch_desk(
     else:
         bindings["identity_snapshot"] = identity_snapshot
     profile = DEFAULT_BUDGET_PROFILE
-    budget = RunBudget(replace(profile, run=_overlay(profile.run, definition.budget_override)))
+    budget = RunBudget(run_profile(profile, definition.budget_override))
     return launch(playbook, as_of=None, budget=budget, origin_session=session_id, **bindings), playbook
 
 
@@ -326,7 +326,7 @@ def cancel_desk_run_in_store(store: SwarmStore, run_id: str) -> bool:
     return store.request_cancel(run_id)
 
 
-def cancel_swarm_run(
+def cancel_desk_run(
     store: SwarmStore, run_id: str, *, raise_lock_errors: bool = False,
 ) -> bool:
     """Cancel a run through its owner or the shared cross-process marker.

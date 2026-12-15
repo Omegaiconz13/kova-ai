@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 
 import mcp_server
-from src.swarm.models import RunStatus, TaskStatus, SwarmAgentSpec, SwarmRun, SwarmTask
-from src.swarm.store import SwarmStore
-from src.tools.swarm_tool import RunDeskTool
+from src.run_store.models import RunStatus, TaskStatus, SwarmAgentSpec, SwarmRun, SwarmTask
+from src.run_store.store import SwarmStore
+from src.tools.desk_tool import RunDeskTool
 
 
 def _run(tmp_path: Path) -> SwarmRun:
@@ -32,7 +32,7 @@ def _run(tmp_path: Path) -> SwarmRun:
 
 
 def test_get_run_result_surfaces_error(tmp_path):
-    """get_run_result / get_swarm_status (_run_to_dict) must expose the error."""
+    """get_run_result (_run_to_dict) must expose the error."""
     run = _run(tmp_path)
     view = mcp_server._run_to_dict(run)
     assert view.get("error") and "401" in view["error"]

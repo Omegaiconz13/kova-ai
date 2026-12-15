@@ -27,6 +27,7 @@ local-write RCE via ``pickle.loads``, not merely a corruption check.
 
 from __future__ import annotations
 
+from src.factors import bench_core
 import hashlib
 import hmac
 import html
@@ -46,7 +47,6 @@ from src.agent.tools import BaseTool, FileBoundTool
 from src.config.accessor import get_env_config
 from src.config.paths import get_runtime_root
 from src.tools.path_utils import OUTSIDE_WRITE_ROOTS, FileRoots, resolve_output_dir
-from src.factors.data_availability import build_availability_contract
 from src.factors.universes.registry import (
     FUNDAMENTAL_PREFIX,
     enrich_panel,
@@ -57,12 +57,10 @@ from src.factors.universes.registry import (
     panel_universe_keys,
     single_asset_keys,
     split_supported_alphas,
-    validate_data_requirements,
 )
 from src.factors.research_contract import (
     RESEARCH_MODES,
     RESEARCH_STAGES,
-    build_bench_research_contract,
 )
 
 logger = logging.getLogger(__name__)
@@ -336,31 +334,11 @@ def _bench_one_alpha(
     return_df: pd.DataFrame,
 ) -> dict[str, Any]:
     """Compute IC stats for one alpha. Returns a dict, may raise SkipAlpha / RegistryError."""
-    from src.factors.factor_analysis_core import compute_ic_series  # local import
+    from src.factors.factor_analysis_core import evaluate_alpha
 
-    factor_df = registry.compute(alpha_id, panel)
-    ic_series = compute_ic_series(factor_df, return_df)
-    if len(ic_series) < 2:
-        raise RuntimeError(
-            f"{alpha_id}: insufficient IC observations (need at least 2)"
-        )
-    ic_mean = float(ic_series.mean())
-    ic_std = float(ic_series.std())
-    ir = ic_mean / ic_std if ic_std > 0 else 0.0
-    ic_pos = float((ic_series > 0).mean())
-    alpha = registry.get(alpha_id)
-    meta = alpha.meta or {}
-    return {
-        "id": alpha_id,
-        "zoo": alpha.zoo,
-        "theme": meta.get("theme", []),
-        "formula_latex": meta.get("formula_latex", ""),
-        "ic_mean": round(ic_mean, 6),
-        "ic_std": round(ic_std, 6),
-        "ir": round(ir, 4),
-        "ic_positive_ratio": round(ic_pos, 4),
-        "ic_count": int(len(ic_series)),
-    }
+    row = evaluate_alpha(registry, alpha_id, panel, return_df)
+    row["zoo"] = registry.get(alpha_id).zoo
+    return row
 
 
 def _select_alpha_ids(
@@ -487,9 +465,18 @@ def _render_html(context: dict[str, Any]) -> str:
         from jinja2 import Environment, select_autoescape
 
         env = Environment(autoescape=select_autoescape(["html", "xml"]))
-        return env.from_string(_JINJA_TEMPLATE).render(**context)
+        report = env.from_string(_JINJA_TEMPLATE).render(**context)
     except ImportError:
-        return _render_html_manual(context)
+        report = _render_html_manual(context)
+    replay = (context.get("meta") or {}).get("cost_replay")
+    if replay:
+        section = (
+            f"<h2>Daily in-sample cost replay · {_esc(replay['alpha_id'])}</h2>"
+            f"<p>Gross {replay['gross_return']:.2%} · Net {replay['net_return']:.2%}</p>"
+            f"<pre>{_esc(json.dumps(replay, indent=2, allow_nan=False))}</pre>"
+        )
+        report = report.replace("</body>", section + "</body>")
+    return report
 
 
 def _esc(value: Any) -> str:
@@ -671,8 +658,6 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
 
     try:
         from src.factors.registry import (
-            RegistryError,
-            SkipAlpha,
             get_default_registry,
         )
     except Exception as exc:
@@ -716,8 +701,15 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
     # Load panel — the universe loader attaches the membership appropriate to
     # the market and fetches OHLCV (plus amount and vwap where available).
     try:
-        validate_data_requirements(registry, alpha_ids, universe)
-        panel = _load_universe_panel(universe, period)
+        scenario = None
+        if kwargs.get("costs") is not None:
+            from src.factors.cost_replay import CostScenario
+
+            scenario = CostScenario.model_validate(kwargs["costs"])
+        panel, return_df = bench_core.prepare_panel(
+            registry, alpha_ids, universe, period, horizon, load=_load_universe_panel,
+            enrich=enrich_panel, parse_period=_parse_period, returns=_compute_forward_returns,
+        )
     except (ValueError, NotImplementedError, RuntimeError) as exc:
         return {
             "status": "error",
@@ -728,23 +720,10 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
             "selected_total": len(alpha_ids),
         }
 
-    try:
-        panel = enrich_panel(registry, alpha_ids, panel, universe, *_parse_period(period))
-        return_df = _compute_forward_returns(panel, horizon=horizon)
-    except Exception as exc:
-        return {"status": "error", "error": f"forward returns failed: {exc}"}
-
-    results: list[dict[str, Any]] = []
-    failures: list[dict[str, str]] = []
-    for aid in alpha_ids:
-        try:
-            results.append(_bench_one_alpha(registry, aid, panel, return_df))
-        except (SkipAlpha, RegistryError, RuntimeError, KeyError, ValueError) as exc:
-            failures.append({"alpha_id": aid, "reason": str(exc)})
-        except Exception as exc:  # noqa: BLE001 — isolate per-alpha failure
-            logger.exception("alpha_bench unexpected failure on %s", aid)
-            failures.append({"alpha_id": aid, "reason": f"unexpected: {exc}"})
-
+    results, skipped = bench_core.evaluate_series(
+        alpha_ids, lambda aid: _bench_one_alpha(registry, aid, panel, return_df),
+    )
+    failures = [{"alpha_id": row["id"], "reason": row["reason"]} for row in skipped]
     results.sort(key=lambda r: r["ir"], reverse=True)
     top = results[:top_n]
 
@@ -752,34 +731,23 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     report_path = output_dir / f"alpha_bench_{ts}_{secrets.token_hex(16)}.html"
 
-    required_fields = sorted(
-        {
-            str(column)
-            for aid in alpha_ids
-            for column in (registry.get(aid).meta or {}).get("columns_required", [])
-        }
-    )
-    panel_meta = panel.get("_meta") if isinstance(panel, dict) else None
-    universe_meta = dict(panel_meta) if isinstance(panel_meta, dict) else {}
-    universe_meta["data_availability"] = build_availability_contract(
-        panel,
-        universe=universe,
-        period=period,
-        required_fields=required_fields,
-    )
     try:
-        universe_meta["research"] = build_bench_research_contract(
-            mode=research_mode,
-            stage=research_stage,
-            universe=universe,
-            period=period,
-            factor_ids=alpha_ids,
-            zoo=kwargs.get("zoo"),
-            horizon=horizon,
-            method="rank_ic",
+        universe_meta = bench_core.evidence_metadata(
+            registry, alpha_ids, panel, universe, period, mode=research_mode, stage=research_stage,
+            zoo=kwargs.get("zoo"), horizon=horizon, method="rank_ic",
         )
     except ValueError as exc:
         return {"status": "error", "error": str(exc)}
+
+    if scenario is not None:
+        from src.factors.cost_replay import replay_leader
+
+        try:
+            universe_meta["cost_replay"] = replay_leader(
+                registry, top, panel, universe, scenario
+            )
+        except (KeyError, RuntimeError, ValueError) as exc:
+            return {"status": "error", "error": f"Cost replay failed: {exc}"}
 
     context = {
         "csp": _CSP,
@@ -877,6 +845,21 @@ class AlphaBenchTool(FileBoundTool, BaseTool):
                 "enum": list(RESEARCH_MODES),
                 "default": "explore",
                 "description": "Declared research mode; metadata only, does not enforce locked evaluation.",
+            },
+            "costs": {
+                "type": "object",
+                "description": "Optional daily in-sample cost replay of the IR leader. Give capital and annual borrow_rate as decimal.",
+                "properties": {
+                    "capital": {"type": "number", "description": "Initial local currency capital."},
+                    "borrow_rate": {"type": "number", "description": "Annual short borrow rate, e.g. 0.03."},
+                    "slippage_bps": {"type": "number", "description": "Spread and fees per traded unit (bps)."},
+                    "max_participation": {"type": "number", "description": "ADV participation ceiling as a fraction."},
+                    "impact_coefficient": {"type": "number", "description": "Linear impact coefficient."},
+                    "adv_days": {"type": "integer", "description": "Trailing daily volume window."},
+                    "periods_per_year": {"type": "integer", "description": "Trading days per year for borrowing."},
+                },
+                "required": ["capital", "borrow_rate"],
+                "additionalProperties": False,
             },
             "output_dir": {
                 "type": "string",

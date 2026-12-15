@@ -1111,7 +1111,7 @@
     "categories": {
       "multiMarketBacktest": "Backtest A-Share",
       "researchAnalysis": "Riset & Analisis",
-      "swarmTeams": "Meja riset",
+      "deskTeams": "Meja riset",
       "docWebResearch": "Riset Dokumen & Web",
       "tradeJournal": "Jurnal Trading",
       "tradingConnectors": "Connector Trading",
@@ -1136,7 +1136,7 @@
       "optionsGreeksPrompt": "Hitung option Greeks menggunakan Black-Scholes: spot=100, strike=105, risk-free rate=3%, vol=25%, expiry=90 hari, analisis Delta/Gamma/Theta/Vega",
       "valueCommittee": "Value Investing Committee",
       "valueCommitteeDesc": "Buffett / Munger / Duan Yongping / Li Lu — debat empat master untuk satu saham",
-      "valueCommitteePrompt": "Gunakan run_swarm dengan preset value_investing_committee untuk menganalisis Tencent (00700.HK): Buffett membahas moat & price, Munger membahas inversion, Duan Yongping membahas bisnis & manajemen, Li Lu membahas kepastian 10 tahun, lalu ketua merangkum konsensus dan kontradiksi",
+      "valueCommitteePrompt": "Gunakan run_desk dengan preset value_investing_committee untuk menganalisis Tencent (00700.HK): Buffett membahas moat & price, Munger membahas inversion, Duan Yongping membahas bisnis & manajemen, Li Lu membahas kepastian 10 tahun, lalu ketua merangkum konsensus dan kontradiksi",
       "bottleneckHunter": "Pemburu Bottleneck Supply Chain",
       "bottleneckHunterDesc": "Temukan pemasok kecil yang sangat dibutuhkan oleh tren besar, lalu periksa apakah valuasinya masih murah",
       "bottleneckHunterPrompt": "Gunakan skill bottleneck-hunter untuk mencari peluang bottleneck supply chain Layer 2/3 pada infrastruktur AI (optics / lasers / InP substrates), beri skor setiap choke point dan daftar perusahaan kandidat yang lolos valuation gate",
@@ -1994,9 +1994,9 @@
     "haltConnector": "Hentikan runtime connector",
     "moreOptions": "Opsi lainnya",
     "researchGoal": "Tujuan Riset",
-    "agentSwarm": "Meja riset",
+    "agentDesk": "Meja riset",
     "attachmentChip": "Lampiran",
-    "swarmModeChip": "Mode Meja riset",
+    "deskModeChip": "Mode Meja riset",
     "goalModeChip": "Tujuan riset",
     "continueGoalMessage": "Lanjutkan tujuan riset: {{goal}}",
     "loadEarlier": "Muat pesan sebelumnya",
@@ -2566,6 +2566,13 @@
     "sourceCode": "Kode sumber",
     "viewSource": "Lihat kode sumber ({{lines}} baris)",
     "noSource": "(kode sumber tidak tersedia)",
+    "simulateCosts": "Simulasikan biaya transaksi",
+    "costCapital": "Modal awal (mata uang lokal)",
+    "costBorrow": "Biaya pinjam tahunan (%)",
+    "costReplay": "Simulasi harian dalam sampel untuk faktor dengan IR tertinggi",
+    "costGross": "Imbal hasil bruto",
+    "costNet": "Imbal hasil bersih",
+    "costCapped": "Pesanan dibatasi volume",
     "benchRunner": "Runner benchmark",
     "scoreZoo": "Nilai zoo pada sebuah universe",
     "scoreDesc": "Menghitung IC / IR untuk setiap alpha di zoo terpilih pada universe dan periode yang dipilih, lalu mengelompokkannya sebagai aktif / terbalik / mati.",
@@ -2708,12 +2715,6 @@
     "windowReturns": "Return per window",
     "tradeNumber": "Trade #"
   },
-  "thinking": {
-    "processing": "Memproses",
-    "running": "Berjalan",
-    "done": "Selesai",
-    "steps": "{{count}} langkah"
-  },
   "runnerStatus": {
     "connectorRuntime": "Runtime connector",
     "configuredProfiles": "Profil runtime connector yang dikonfigurasi",
@@ -2759,7 +2760,7 @@
     "stopRunnerTitle": "Hentikan Runner persisten",
     "expiresAt": "Kedaluwarsa {{time}}"
   },
-  "swarmStatus": {
+  "deskStatus": {
     "agents": "{{done}}/{{total}} Agent",
     "layer": "Putaran {{current}} dari {{total}}",
     "agent": "Agent",
@@ -2872,7 +2873,7 @@
     "etaSeconds": "~{{seconds}} dtk tersisa",
     "earlier": "+{{count}} sebelumnya"
   },
-  "swarm": {
+  "deskRun": {
     "assemblingTeam": "Menyiapkan Meja riset…",
     "preparingLayers": "Menentukan siapa yang mulai terlebih dahulu…",
     "agentProgress": "Kemajuan Meja riset",
@@ -2977,7 +2978,6 @@
     "run_swarm": "Mulai Meja riset",
     "desk_runs": "Baca proses riset",
     "save_skill": "Simpan skill kustom",
-    "scan_shadow_signals": "Pindai sinyal shadow",
     "screen_market": "Screen market",
     "search_symbol": "Cari simbol",
     "session_search": "Cari sesi sebelumnya",
