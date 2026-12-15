@@ -319,6 +319,12 @@ register_alpha_routes(app)
 from src.api.options_routes import register_options_routes  # noqa: E402
 register_options_routes(app)
 
+# --- Markets chart data (LSE Data stocks & FX) ---
+from src.api.markets_routes import register_markets_routes  # noqa: E402
+register_markets_routes(app, require_auth)
+from src.api.journal_routes import register_journal_routes  # noqa: E402
+register_journal_routes(app, require_auth)
+
 from src.api.shannon_routes import register_shannon_routes  # noqa: E402
 register_shannon_routes(app, require_auth)
 

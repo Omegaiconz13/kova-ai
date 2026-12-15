@@ -58,6 +58,7 @@ VALID_SOURCES: set[str] = {
     "longbridge",
     "mt5",
     "b3_cotahist",
+    "lse",
     "local",
     "auto",
 }
@@ -121,6 +122,7 @@ def _ensure_registered() -> None:
             "backtest.loaders.longbridge",
             "backtest.loaders.mt5_loader",
             "backtest.loaders.b3_cotahist_loader",
+            "backtest.loaders.lse_loader",
             "backtest.loaders.local_loader",
         ]
         import importlib
@@ -149,8 +151,12 @@ def _ensure_registered() -> None:
 # ``BTCIRT`` request into the crypto chain would hand a USDT-quoted series back
 # as if it were Toman — a caliber error of about six orders of magnitude, not a
 # missing-data error. An unreachable Iranian endpoint must be visible.
+# ``lse`` joins for the same reason as ``fmp``: it is an optional key-gated
+# source that no chain names, so an explicit ``source="lse"`` with no
+# ``LSE_API_KEY`` must report the missing key instead of quietly serving Yahoo
+# bars under the LSE provenance the caller asked for.
 _NO_NETWORK_FALLBACK_SOURCES: frozenset[str] = frozenset(
-    {"local", "gildata", "fmp", "nobitex", "wallex", "b3_cotahist"}
+    {"local", "gildata", "fmp", "nobitex", "wallex", "b3_cotahist", "lse"}
 )
 
 
@@ -625,6 +631,36 @@ def resolve_loader(market: str) -> Any:
     )
 
 
+#: Next step for an unavailable source that must not degrade to another one.
+_UNAVAILABLE_SOURCE_HINTS: dict[str, str] = {
+    "local": "Check your Data Bridge config "
+    "(~/.vibe-trading/data-bridge/config.yaml) — it must exist and "
+    "list at least one source.",
+    "fmp": "Set FMP_API_KEY.",
+    "gildata": "Enable Gildata market quotes in Settings and configure GILDATA_TOKEN.",
+    "nobitex": "Nobitex's public endpoint was unreachable. It quotes in "
+    "Toman (IRT) and has no substitute — check network access "
+    "to apiv2.nobitex.ir.",
+    "wallex": "Wallex's public endpoint was unreachable. It quotes in "
+    "Toman (TMN) and has no substitute — check network access "
+    "to api.wallex.ir.",
+    "lse": "Set LSE_API_KEY (London Strategic Edge Data 3.0) in "
+    "agent/.env or ~/.vibe-trading/.env, then restart the backend.",
+}
+
+
+def unavailable_source_hint(source: str) -> str:
+    """Return the next step for an unavailable source, or an empty string.
+
+    Args:
+        source: Registered loader name.
+
+    Returns:
+        A sentence naming the setting or package the user must fix.
+    """
+    return _UNAVAILABLE_SOURCE_HINTS.get(source, "")
+
+
 def get_loader_cls_with_fallback(source: str) -> Type[Any]:
     """Return a loader *class* for *source*, falling back if unavailable.
 
@@ -656,19 +692,7 @@ def get_loader_cls_with_fallback(source: str) -> Type[Any]:
     # auto-resolver, so falling back through it would fetch network data the
     # user never asked for and mask a Data Bridge config problem. Fail loudly.
     if source in _NO_NETWORK_FALLBACK_SOURCES:
-        hint = {
-            "local": "Check your Data Bridge config "
-            "(~/.vibe-trading/data-bridge/config.yaml) — it must exist and "
-            "list at least one source.",
-            "fmp": "Set FMP_API_KEY.",
-            "gildata": "Enable Gildata market quotes in Settings and configure GILDATA_TOKEN.",
-            "nobitex": "Nobitex's public endpoint was unreachable. It quotes in "
-            "Toman (IRT) and has no substitute — check network access "
-            "to apiv2.nobitex.ir.",
-            "wallex": "Wallex's public endpoint was unreachable. It quotes in "
-            "Toman (TMN) and has no substitute — check network access "
-            "to api.wallex.ir.",
-        }.get(source, "")
+        hint = unavailable_source_hint(source)
         raise NoAvailableSourceError(
             f"Data source '{source}' is unavailable and does not fall back to a "
             f"network source. {hint}".rstrip()

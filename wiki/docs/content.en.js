@@ -33,7 +33,7 @@ export const DOCS_STRUCTURE = [
             title: "What is in 0.1.20",
             body: `
               <ul>
-                <li><strong>25 market-data sources</strong> behind one call, with a fallback chain per market. Most markets need no API key.</li>
+                <li><strong>26 market-data sources</strong> behind one call, with a fallback chain per market. Most markets need no API key.</li>
                 <li><strong>13 backtest engines</strong>: China A-shares, global equities, India, Korea, Vietnam, Taiwan, Brazil, Argentina, crypto, China futures, global futures, forex and a composite engine for cross-market portfolios, plus an options portfolio engine.</li>
                 <li><strong>87 finance skills</strong> in 9 categories, and <strong>31 swarm presets</strong> for committee-style research.</li>
                 <li><strong>Alpha Zoo</strong>: 478 alphas you can benchmark on your own universe with one command.</li>

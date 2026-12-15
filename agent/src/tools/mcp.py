@@ -64,6 +64,24 @@ _TRANSIENT_ERROR_TOKENS = (
     "unavailable",
 )
 
+# Only runtime plumbing is inherited by a stdio MCP server process. Provider and
+# broker secrets from the backend environment stay out of third-party servers;
+# a server gets the secrets it needs through its explicit ``env`` config block.
+_STDIO_ENV_INHERIT_KEYS = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL",
+    "LANG", "TMPDIR", "TEMP", "TMP",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "NODE_PATH", "NPM_CONFIG_PREFIX", "NPM_CONFIG_CACHE", "NPM_CONFIG_REGISTRY",
+    "MISE_DATA_DIR", "MISE_CONFIG_DIR", "MISE_CACHE_DIR", "MISE_STATE_DIR", "MISE_INSTALL_PATH",
+    "NVM_DIR", "NVM_BIN", "VOLTA_HOME", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR",
+    "PIPX_HOME", "PIPX_BIN_DIR",
+    "SYSTEMROOT", "COMSPEC", "PATHEXT", "WINDIR", "APPDATA", "LOCALAPPDATA", "USERPROFILE",
+    "HOMEDRIVE", "HOMEPATH", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+    "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
+})
+
 ResultT = TypeVar("ResultT")
 
 _MCP_SPECS_CACHE: dict[tuple[str, ...], list["MCPRemoteToolSpec"]] = {}
@@ -543,6 +561,26 @@ def _build_token_store(cache_dir: str) -> FileTreeStore:
     )
 
 
+def _stdio_child_env(configured: Mapping[str, str]) -> dict[str, str]:
+    """Build the environment for a stdio MCP server process.
+
+    Args:
+        configured: The server's explicit ``env`` block from config.
+
+    Returns:
+        Inherited runtime plumbing (PATH, HOME, locale, proxies, certs) with the
+        configured values overlaid. Unrelated backend environment variables,
+        including API keys and tokens, are not passed to the child process.
+    """
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key.upper() in _STDIO_ENV_INHERIT_KEYS or key.upper().startswith("LC_")
+    }
+    env.update(configured)
+    return env
+
+
 class MCPServerAdapter:
     """Synchronous wrapper around the async FastMCP client."""
 
@@ -674,8 +712,7 @@ class MCPServerAdapter:
         transport_type = self.server_config.resolved_transport()
 
         if transport_type == "stdio":
-            env = os.environ.copy()
-            env.update(self.server_config.env)
+            env = _stdio_child_env(self.server_config.env)
             transport = StdioTransport(
                 command=self.server_config.command,
                 args=list(self.server_config.args),

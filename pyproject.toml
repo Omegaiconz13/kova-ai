@@ -47,6 +47,9 @@ dependencies = [
     "yfinance>=0.2.30",
     "akshare>=1.12.0",
     "ccxt>=4.5.71",
+    # London Strategic Edge Data 3.0 (optional source="lse"; key-gated by
+    # LSE_API_KEY). The [frames] extra adds pyarrow for the DataFrame readers.
+    "lse-data[frames]>=3.0.3",
     "aiohttp>=3.14.4",
     "cryptography>=50.0.0",
     # Security floors for the MCP/auth and HTTP dependency closures. Keep

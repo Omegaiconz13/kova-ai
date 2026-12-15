@@ -636,6 +636,30 @@ def test_update_data_source_settings_persists_gildata_token(
     assert cleared.json()["gildata_token_configured"] is False
 
 
+def test_update_data_source_settings_persists_lse_api_key(
+    client: TestClient, tmp_path: Path,
+) -> None:
+    response = client.put(
+        "/settings/data-sources",
+        json={"lse_api_key": "lse-secret-key"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["lse_api_key_configured"] is True
+    assert body["lse_api_key_hint"] is None
+    assert "lse-secret-key" not in response.text
+
+    env_text = (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "LSE_API_KEY=lse-secret-key" in env_text
+
+    cleared = client.put(
+        "/settings/data-sources", json={"clear_lse_api_key": True},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["lse_api_key_configured"] is False
+
+
 def test_desktop_secure_mode_never_persists_injected_tushare_token(
     client: TestClient,
     tmp_path: Path,

@@ -2,7 +2,7 @@
 
 ## 📡 Data Sources & Smart Fallback
 
-The `get_market_data` tool supports **25 market-data sources**. With `source: "auto"`, it infers the market from the symbol and tries that market’s configured chain. Some sources require credentials, a local terminal or your own files.
+The `get_market_data` tool supports **26 market-data sources**. With `source: "auto"`, it infers the market from the symbol and tries that market’s configured chain. Some sources require credentials, a local terminal or your own files.
 
 | Source | Markets | Auth | Role |
 |--------|---------|------|------|
@@ -16,6 +16,7 @@ The `get_market_data` tool supports **25 market-data sources**. With `source: "a
 | `yfinance` | US / HK / Canada / UK | none | wrapper; TSX `.TO` / TSXV `.V`; LSE `.L` under the same GBP/GBp contract |
 | `longbridge` | US / HK | App Key + App Secret + Access Token | optional historical OHLCV source; install the optional SDK |
 | `finnhub` · `alphavantage` · `tiingo` · `fmp` | US | key | optional providers |
+| `lse` | US / UK / Canada equities, crypto, forex, futures, indices | `LSE_API_KEY` | London Strategic Edge Data 3.0 (`lse-data`); **explicit-only** — `source="lse"`; CME Globex and Nasdaq TotalView symbols need a paid plan |
 | `nobitex` · `wallex` | crypto (Iranian Toman pairs) | none | public UDF endpoints; **explicit-only** — the only Toman-quoted sources, so they never join the crypto chain where a USD-quoted series could stand in for one |
 | `okx` · `ccxt` · `binance` | crypto | none | OKX + 100+ exchanges + Binance historical / USD-M perps |
 | `futu` | HK / A | OpenD | optional local FutuOpenD |
@@ -465,7 +466,7 @@ Vibe-Trading/
 │   │
 │   └── backtest/                   # Backtest engines
 │       ├── engines/                #   12 engines + composite cross-market engine + options_portfolio
-│       ├── loaders/                #   25 sources: tushare, okx, nobitex, wallex, binance, yfinance, akshare, baostock, tencent, ccxt, futu, pykrx, local, eastmoney, sina, yahoo, finnhub, alphavantage, tiingo, fmp, longbridge, mt5, india_broker, gildata, b3_cotahist
+│       ├── loaders/                #   26 sources: tushare, okx, nobitex, wallex, binance, yfinance, akshare, baostock, tencent, ccxt, futu, pykrx, local, eastmoney, sina, yahoo, finnhub, alphavantage, tiingo, fmp, longbridge, mt5, india_broker, gildata, b3_cotahist, lse
 │       │   ├── base.py             #   DataLoader Protocol
 │       │   └── registry.py         #   Registry + auto-fallback chains
 │       └── optimizers/             #   MVO, equal vol, max div, risk parity

@@ -230,6 +230,9 @@ class DataConfig(_EnvBase):
     alphavantage_api_key: str = Field(alias="ALPHAVANTAGE_API_KEY", default="")
     tiingo_api_key: str = Field(alias="TIINGO_API_KEY", default="")
     fmp_api_key: str = Field(alias="FMP_API_KEY", default="")
+    # London Strategic Edge Data 3.0 (``lse-data``): optional OHLCV, macro
+    # series and options source, selectable with ``source="lse"``.
+    lse_api_key: str = Field(alias="LSE_API_KEY", default="")
     gildata_features: str = Field(alias="VIBE_TRADING_GILDATA_FEATURES", default="")
     gildata_token: str = Field(alias="GILDATA_TOKEN", default="")
     gildata_base_url: str = Field(

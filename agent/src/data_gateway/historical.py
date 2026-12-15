@@ -217,7 +217,13 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                 def exact_loader(name):
                     cls = registry.LOADER_REGISTRY.get(name)
                     if cls is None or not cls().is_available():
-                        raise GatewayError("Source is not configured or installed")
+                        from backtest.loaders.base import NoAvailableSourceError
+
+                        hint = registry.unavailable_source_hint(name)
+                        raise NoAvailableSourceError(
+                            f"Data source {name!r} is not configured or installed."
+                            + (f" {hint}" if hint else "")
+                        )
                     return cls
 
                 from .isolated import fetch, requires_isolation
@@ -312,7 +318,13 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                         if any(a.get("reason") in {"fetch_failed", "network_failure"} for a in attempts)
                         else "no_data_or_source_unavailable"
                     )
-                    diagnostics[code].append({"source": source, "reason": reason})
+                    entry = {"source": source, "reason": reason}
+                    detail = next(
+                        (a.get("detail") for a in attempts if a.get("detail")), ""
+                    )
+                    if detail:
+                        entry["detail"] = detail
+                    diagnostics[code].append(entry)
                     continue
                 coverage[code] = describe_coverage(
                     result[alias], params, market, provenance.get(code, {}), calendar_schedules
@@ -325,8 +337,11 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                 break
             except GatewayBusy:
                 diagnostics[code].append({"source": source, "reason": "source_busy"})
-            except GatewayError:
-                diagnostics[code].append({"source": source, "reason": "source_unavailable"})
+            except GatewayError as exc:
+                entry = {"source": source, "reason": "source_unavailable"}
+                if str(exc):
+                    entry["detail"] = str(exc)
+                diagnostics[code].append(entry)
             except Exception as exc:
                 gateway.router.record(scope, source, False, time.monotonic() - started)
                 diagnostics[code].append(

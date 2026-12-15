@@ -137,6 +137,8 @@ class MarketDataTool(FileBoundTool, BaseTool):
                     "(A-shares), futu (HK/A via local FutuOpenD), pykrx "
                     "(KRX daily bars for .KS/.KQ; optional package, else Korea falls back to yahoo). "
                     "Key-gated: tushare (A-shares), finnhub/alphavantage/tiingo/fmp (US/global). "
+                    "lse: London Strategic Edge Data (needs LSE_API_KEY; paid feeds such as "
+                    "CME Globex or Nasdaq TotalView need a higher plan). "
                     "india_broker: read-only Shoonya/Dhan bars for .NS/.BO. "
                     "mt5: forex/metals from a local MetaTrader 5 terminal (Windows; EUR/USD, XAUUSD.FX). "
                     "local: your own CSV/Parquet/DuckDB files."

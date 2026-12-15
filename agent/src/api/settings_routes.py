@@ -128,6 +128,9 @@ class DataSourceSettingsResponse(BaseModel):
     gildata_features: list[GildataFeature] = Field(default_factory=list)
     gildata_token_configured: bool
     gildata_token_hint: Optional[str] = None
+    lse_api_key_configured: bool = False
+    lse_api_key_hint: Optional[str] = None
+    lse_sdk_installed: bool = False
     baostock_supported: bool
     baostock_installed: bool
     baostock_message: str
@@ -143,6 +146,8 @@ class UpdateDataSourceSettingsRequest(BaseModel):
     gildata_token: Optional[str] = None
     gildata_features: list[GildataFeature] | None = None
     clear_gildata_token: bool = False
+    lse_api_key: Optional[str] = None
+    clear_lse_api_key: bool = False
     source_orders: Optional[List[SourceOrderUpdate]] = None
 
 
@@ -153,6 +158,7 @@ class UpdateDataSourceSettingsRequest(BaseModel):
 LLM_PROVIDER_CONFIG_PATH = CATALOG_PATH
 TUSHARE_TOKEN_PLACEHOLDERS = {"", "your-tushare-token"}
 GILDATA_TOKEN_PLACEHOLDERS = {"", "your-gildata-token"}
+LSE_API_KEY_PLACEHOLDERS = {"", "your-lse-api-key"}
 
 
 # ---------------------------------------------------------------------------
@@ -314,6 +320,8 @@ def _build_data_source_settings_response(
     token_configured = host._is_configured_secret(token, TUSHARE_TOKEN_PLACEHOLDERS)
     gildata = env_values.get("GILDATA_TOKEN", "")
     gildata_configured = host._is_configured_secret(gildata, GILDATA_TOKEN_PLACEHOLDERS)
+    lse_key = env_values.get("LSE_API_KEY", "")
+    lse_configured = host._is_configured_secret(lse_key, LSE_API_KEY_PLACEHOLDERS)
     # Late-access baostock helpers for monkeypatch compat.
     baostock_sup = getattr(host, "_baostock_supported", _baostock_supported)
     baostock_ins = getattr(host, "_baostock_installed", _baostock_installed)
@@ -331,6 +339,9 @@ def _build_data_source_settings_response(
         gildata_token_configured=gildata_configured,
         gildata_token_hint=None,
         gildata_features=selected_features(),
+        lse_api_key_configured=lse_configured,
+        lse_api_key_hint=None,
+        lse_sdk_installed=importlib.util.find_spec("lse") is not None,
         baostock_supported=supported,
         baostock_installed=installed,
         baostock_message=baostock_message,
@@ -549,6 +560,13 @@ def register_settings_routes(
         elif "GILDATA_TOKEN" in current_values:
             updates["GILDATA_TOKEN"] = current_values["GILDATA_TOKEN"]
 
+        if payload.clear_lse_api_key:
+            updates["LSE_API_KEY"] = ""
+        elif payload.lse_api_key is not None and payload.lse_api_key.strip():
+            updates["LSE_API_KEY"] = payload.lse_api_key.strip()
+        elif "LSE_API_KEY" in current_values:
+            updates["LSE_API_KEY"] = current_values["LSE_API_KEY"]
+
         # Per-market source-order overrides: validate first (400 on a bad
         # permutation *before* anything is persisted), then merge only the
         # entries that actually change the dotenv (no-op saves don't grow
@@ -570,6 +588,7 @@ def register_settings_routes(
             for key, placeholders in (
                 ("TUSHARE_TOKEN", TUSHARE_TOKEN_PLACEHOLDERS),
                 ("GILDATA_TOKEN", GILDATA_TOKEN_PLACEHOLDERS),
+                ("LSE_API_KEY", LSE_API_KEY_PLACEHOLDERS),
             ):
                 if key in updates:
                     token = updates[key].strip()

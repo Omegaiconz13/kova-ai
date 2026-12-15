@@ -1,0 +1,14 @@
+{
+  "name": "kova-broker-bridge",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local read-only bridge between the Kova AI journal and the LuxAlgo broker SDK.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@luxalgo/broker-sdk": "^0.7.0"
+  }
+}

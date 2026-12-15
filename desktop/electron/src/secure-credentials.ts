@@ -15,6 +15,7 @@ const ENV_CREDENTIALS = new Set([
   ...providers.flatMap((provider) => provider.api_key_env ? [provider.api_key_env] : []),
   "TUSHARE_TOKEN",
   "GILDATA_TOKEN",
+  "LSE_API_KEY",
 ]);
 
 const PLACEHOLDER_VALUES = new Set([
@@ -26,6 +27,7 @@ const PLACEHOLDER_VALUES = new Set([
   "gsk_xxx",
   "your-tushare-token",
   "your-gildata-token",
+  "your-lse-api-key",
 ]);
 
 export type CredentialStatus = {
