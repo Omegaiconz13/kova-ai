@@ -1,0 +1,1018 @@
+/**
+ * Shared market data, watchlist and local paper-trading helpers for Kova's
+ * Markets workspace. Both the Vela rail panels (DOM) and the React overlays
+ * import from this module, so quotes, journal writes and paper fills stay in
+ * step without another state library.
+ */
+
+import { loadTrades, saveTrades, type TradeExecution } from "@/lib/journal";
+import { authHeaders } from "@/lib/apiAuth";
+
+export const BINANCE_REST = "https://api.binance.com/api/v3";
+export const BINANCE_WS = "wss://stream.binance.com:9443/stream?streams=";
+export const WATCHLIST_KEY = "kova_vela_watchlist_v2";
+export const PAPER_KEY = "kova_paper_account_v1";
+export const JOURNAL_EVENT = "kova:journal-changed";
+export const PAPER_EVENT = "kova:paper-changed";
+
+export type MarketGroup = "crypto" | "stocks" | "forex" | "commodities";
+
+export type Quote = {
+  symbol: string;
+  name: string;
+  exchange: string;
+  group: MarketGroup;
+  price: number;
+  pct: number;
+  open: number;
+  high: number;
+  low: number;
+  volume: number;
+  spark: number[];
+  live: boolean;
+  updatedAt: number;
+  source?: string;
+};
+
+export type SymbolMeta = {
+  symbol: string;
+  name: string;
+  exchange: string;
+  group: MarketGroup;
+  basePrice: number;
+};
+
+export const SYMBOL_CATALOG: SymbolMeta[] = [
+  { symbol: "BTCUSDT", name: "Bitcoin", exchange: "Binance · Spot", group: "crypto", basePrice: 96000 },
+  { symbol: "ETHUSDT", name: "Ethereum", exchange: "Binance · Spot", group: "crypto", basePrice: 3300 },
+  { symbol: "SOLUSDT", name: "Solana", exchange: "Binance · Spot", group: "crypto", basePrice: 185 },
+  { symbol: "BNBUSDT", name: "BNB", exchange: "Binance · Spot", group: "crypto", basePrice: 690 },
+  { symbol: "XRPUSDT", name: "XRP", exchange: "Binance · Spot", group: "crypto", basePrice: 2.3 },
+  { symbol: "DOGEUSDT", name: "Dogecoin", exchange: "Binance · Spot", group: "crypto", basePrice: 0.34 },
+  { symbol: "AVAXUSDT", name: "Avalanche", exchange: "Binance · Spot", group: "crypto", basePrice: 38 },
+  { symbol: "LINKUSDT", name: "Chainlink", exchange: "Binance · Spot", group: "crypto", basePrice: 23 },
+  { symbol: "LTCUSDT", name: "Litecoin", exchange: "Binance · Spot", group: "crypto", basePrice: 108 },
+  { symbol: "DOTUSDT", name: "Polkadot", exchange: "Binance · Spot", group: "crypto", basePrice: 7.2 },
+  { symbol: "ADAUSDT", name: "Cardano", exchange: "Binance · Spot", group: "crypto", basePrice: 0.95 },
+  { symbol: "NVDA", name: "NVIDIA", exchange: "NASDAQ", group: "stocks", basePrice: 138.4 },
+  { symbol: "AAPL", name: "Apple", exchange: "NASDAQ", group: "stocks", basePrice: 229.1 },
+  { symbol: "TSLA", name: "Tesla", exchange: "NASDAQ", group: "stocks", basePrice: 248.5 },
+  { symbol: "MSFT", name: "Microsoft", exchange: "NASDAQ", group: "stocks", basePrice: 428.2 },
+  { symbol: "AMZN", name: "Amazon", exchange: "NASDAQ", group: "stocks", basePrice: 205.4 },
+  { symbol: "META", name: "Meta Platforms", exchange: "NASDAQ", group: "stocks", basePrice: 565.8 },
+  { symbol: "GOOGL", name: "Alphabet", exchange: "NASDAQ", group: "stocks", basePrice: 178.6 },
+  { symbol: "SPY", name: "S&P 500 ETF", exchange: "NYSE Arca", group: "stocks", basePrice: 592.3 },
+  { symbol: "EURUSD", name: "Euro / US Dollar", exchange: "FX · OANDA", group: "forex", basePrice: 1.085 },
+  { symbol: "GBPUSD", name: "British Pound / US Dollar", exchange: "FX · OANDA", group: "forex", basePrice: 1.27 },
+  { symbol: "USDJPY", name: "US Dollar / Japanese Yen", exchange: "FX · OANDA", group: "forex", basePrice: 151.2 },
+  { symbol: "AUDUSD", name: "Australian Dollar / US Dollar", exchange: "FX · OANDA", group: "forex", basePrice: 0.66 },
+  { symbol: "XAUUSD", name: "Gold / U.S. Dollar", exchange: "COMEX", group: "commodities", basePrice: 2650 },
+  { symbol: "XAGUSD", name: "Silver / U.S. Dollar", exchange: "COMEX", group: "commodities", basePrice: 31.5 },
+];
+
+export const DEFAULT_WATCHLIST = [
+  "BTCUSDT",
+  "ETHUSDT",
+  "SOLUSDT",
+  "BNBUSDT",
+  "XRPUSDT",
+  "DOGEUSDT",
+  "NVDA",
+  "AAPL",
+  "TSLA",
+  "EURUSD",
+  "GBPUSD",
+  "XAUUSD",
+];
+
+export const GROUP_LABELS: Record<MarketGroup, string> = {
+  crypto: "Crypto",
+  stocks: "Stocks",
+  forex: "Forex",
+  commodities: "Commodities",
+};
+
+export function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+export function bareSymbol(symbol: string | undefined): string {
+  return (symbol ?? "").replace(/^[a-z]+:/i, "").trim().toUpperCase();
+}
+
+export function binanceSymbol(symbol: string): string | null {
+  const bare = bareSymbol(symbol);
+  if (!bare) return null;
+  // Known stocks and FX pairs never go to Binance, even when the ticker ends in USD.
+  const known = SYMBOL_CATALOG.find((entry) => entry.symbol === bare);
+  if (known && known.group !== "crypto") return null;
+  if (/^[A-Z0-9]{2,12}USDT$/.test(bare)) return bare;
+  if (/^[A-Z0-9]{2,10}USD$/.test(bare)) return `${bare}T`;
+  return null;
+}
+
+export function isCryptoSymbol(symbol: string): boolean {
+  return binanceSymbol(symbol) != null;
+}
+
+export function catalogEntry(symbol: string): SymbolMeta | null {
+  const bare = bareSymbol(symbol);
+  return SYMBOL_CATALOG.find((entry) => entry.symbol === bare) ?? null;
+}
+
+export function symbolMeta(symbol: string): SymbolMeta {
+  const bare = bareSymbol(symbol);
+  const known = catalogEntry(bare);
+  if (known) return known;
+  if (binanceSymbol(bare)) {
+    return { symbol: bare, name: bare.replace(/USDT$/, " / USDT"), exchange: "Binance · Spot", group: "crypto", basePrice: 100 };
+  }
+  if (/^[A-Z]{3}\/?[A-Z]{3}$/.test(bare)) {
+    return { symbol: bare, name: bare, exchange: "FX · OANDA", group: "forex", basePrice: 1 };
+  }
+  return { symbol: bare, name: bare, exchange: "US Equity", group: "stocks", basePrice: 100 };
+}
+
+export function formatPrice(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  if (Math.abs(value) >= 1000) return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  if (Math.abs(value) >= 1) return value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+  return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
+}
+
+export function formatPct(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
+}
+
+export function formatCompact(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value) || value <= 0) return "—";
+  if (value >= 1e12) return `${(value / 1e12).toFixed(2)}T`;
+  if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
+  if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
+  if (value >= 1e3) return `${(value / 1e3).toFixed(1)}K`;
+  return value.toFixed(2);
+}
+
+export const money = new Intl.NumberFormat(undefined, {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function signedMoney(value: number): string {
+  if (!Number.isFinite(value)) return "$0.00";
+  return `${value >= 0 ? "+" : "-"}${money.format(Math.abs(value))}`;
+}
+
+export function timeAgo(ms: number): string {
+  const delta = Math.max(0, Date.now() - ms);
+  const minutes = Math.floor(delta / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+export async function fetchJson<T>(url: string, timeoutMs = 7000): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    return (await response.json()) as T;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function hashString(value: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function fallbackSpark(symbol: string, base: number, points = 24, pctHint?: number): number[] {
+  const day = new Date();
+  const bucket = `${symbol}:${day.getUTCFullYear()}-${day.getUTCMonth()}-${day.getUTCDate()}-${day.getUTCHours()}`;
+  const random = mulberry32(hashString(bucket));
+  const pct = pctHint ?? (random() - 0.45) * 3.6;
+  const last = base;
+  const first = last / (1 + pct / 100);
+  const values: number[] = [];
+  for (let index = 0; index < points; index += 1) {
+    const progress = index / (points - 1 || 1);
+    const trend = first + (last - first) * progress;
+    const noise = (random() - 0.5) * Math.abs(last - first || last * 0.004) * 0.9 + (random() - 0.5) * last * 0.0015;
+    values.push(Math.max(last * 0.5, index === points - 1 ? last : trend + noise));
+  }
+  values[points - 1] = last;
+  return values;
+}
+
+export function fallbackQuote(symbol: string): Quote {
+  const meta = symbolMeta(symbol);
+  const spark = fallbackSpark(meta.symbol, meta.basePrice);
+  const price = spark[spark.length - 1] ?? meta.basePrice;
+  const open = spark[0] ?? price;
+  const pct = open > 0 ? ((price - open) / open) * 100 : 0;
+  const high = Math.max(...spark, price);
+  const low = Math.min(...spark, price);
+  const random = mulberry32(hashString(meta.symbol + "vol"));
+  return {
+    symbol: meta.symbol,
+    name: meta.name,
+    exchange: meta.exchange,
+    group: meta.group,
+    price,
+    pct,
+    open,
+    high,
+    low: Math.min(low, price),
+    volume:
+      meta.group === "crypto"
+        ? (meta.basePrice > 100 ? 1.2e9 : 3.4e8) * (0.6 + random())
+        : meta.group === "forex"
+          ? 4.2e9 * (0.5 + random())
+          : meta.group === "commodities"
+            ? 185_000 * (0.5 + random())
+            : 28e6 * (0.5 + random()),
+    spark,
+    live: false,
+    updatedAt: Date.now(),
+    source: "simulated",
+  };
+}
+
+// ── LSE Data (Stocks & FX via backend `/api/markets/*`) ─────────────────────
+
+export const LSE_SOURCE = "lse-data";
+export const LSE_SOURCE_LABEL = "LSE Data";
+export const LSE_API_KEY_PROMPT =
+  "Add your LSE Data API key in Settings → Data Sources to load live Stocks & FX";
+export const LSE_STATUS_EVENT = "kova:lse-status";
+
+export type LseStatusDetail = {
+  symbol: string;
+  source: string;
+  ok: boolean;
+  needsApiKey?: boolean;
+  state?: "loading" | "ready" | "error" | "needs-key";
+  message?: string;
+  count?: number;
+  updatedAt: number;
+};
+
+let latestLseStatus: LseStatusDetail | null = null;
+const lseStatuses = new Map<string, LseStatusDetail>();
+
+export function getLatestLseStatus(): LseStatusDetail | null {
+  return latestLseStatus;
+}
+
+export function getLseStatus(symbol: string): LseStatusDetail | null {
+  return lseStatuses.get(bareSymbol(symbol)) ?? null;
+}
+
+export function notifyLseStatus(detail: LseStatusDetail): void {
+  latestLseStatus = detail;
+  const key = bareSymbol(detail.symbol);
+  if (key) lseStatuses.set(key, detail);
+  try {
+    window.dispatchEvent(new CustomEvent<LseStatusDetail>(LSE_STATUS_EVENT, { detail }));
+  } catch {
+    /* event support is optional */
+  }
+}
+
+export type LseBar = {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+};
+
+export type LseBarsResponse = {
+  ok: boolean;
+  source?: string;
+  symbol?: string;
+  timeframe?: string;
+  count?: number;
+  bars?: LseBar[];
+  needsApiKey?: boolean;
+  needsPackage?: boolean;
+  message?: string;
+  error?: string;
+  code?: string;
+};
+
+export type LseQuotePayload = {
+  symbol: string;
+  price: number;
+  pct: number;
+  open: number;
+  high: number;
+  low: number;
+  volume: number;
+  spark: number[];
+  live?: boolean;
+  source?: string;
+  updatedAt?: number;
+};
+
+export type LseQuoteResponse = {
+  ok: boolean;
+  source?: string;
+  symbol?: string;
+  quote?: LseQuotePayload;
+  needsApiKey?: boolean;
+  message?: string;
+  error?: string;
+  code?: string;
+};
+
+export type LseQuotesResponse = {
+  ok: boolean;
+  source?: string;
+  quotes?: Record<string, LseQuotePayload>;
+  errors?: Record<string, { code?: string; message?: string }>;
+  needsApiKey?: boolean;
+  message?: string;
+  error?: string;
+};
+
+async function fetchLseJson<T>(path: string, timeoutMs: number): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(path, {
+      signal: controller.signal,
+      headers: { Accept: "application/json", ...authHeaders() },
+    });
+    if (!response.ok) throw new Error(`LSE Data request failed (${response.status})`);
+    return (await response.json()) as T;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export function fetchLseBars(
+  symbol: string,
+  timeframe: string,
+  limit = 500,
+): Promise<LseBarsResponse> {
+  const query = new URLSearchParams({
+    symbol: bareSymbol(symbol),
+    timeframe,
+    limit: String(limit),
+  });
+  return fetchLseJson<LseBarsResponse>(`/api/markets/bars?${query.toString()}`, 15_000);
+}
+
+export function fetchLseQuotes(symbols: string[]): Promise<LseQuotesResponse> {
+  const query = new URLSearchParams({ symbols: symbols.map(bareSymbol).join(",") });
+  return fetchLseJson<LseQuotesResponse>(`/api/markets/quotes?${query.toString()}`, 15_000);
+}
+
+export function fetchLseQuote(symbol: string): Promise<LseQuoteResponse> {
+  const query = new URLSearchParams({ symbol: bareSymbol(symbol) });
+  return fetchLseJson<LseQuoteResponse>(`/api/markets/quote?${query.toString()}`, 15_000);
+}
+
+export function lsePayloadToQuote(symbol: string, payload: LseQuotePayload): Quote | null {
+  const meta = symbolMeta(symbol);
+  const price = Number(payload.price);
+  if (!(price > 0) || !Number.isFinite(price)) return null;
+  const spark = Array.isArray(payload.spark)
+    ? payload.spark.map((value) => Number(value)).filter((value) => Number.isFinite(value) && value > 0)
+    : [];
+  const pct = Number(payload.pct);
+  const open = Number(payload.open);
+  const high = Number(payload.high);
+  const low = Number(payload.low);
+  return {
+    symbol: meta.symbol,
+    name: meta.name,
+    exchange: meta.exchange,
+    group: meta.group,
+    price,
+    pct: Number.isFinite(pct) ? pct : 0,
+    open: open > 0 ? open : price,
+    high: high > 0 ? high : Math.max(...(spark.length ? spark : [price]), price),
+    low: low > 0 ? low : Math.min(...(spark.length ? spark : [price]), price),
+    volume: Number(payload.volume) > 0 ? Number(payload.volume) : 0,
+    spark: spark.length >= 2 ? spark : fallbackSpark(meta.symbol, price, 24, Number.isFinite(pct) ? pct : 0),
+    live: payload.live !== false,
+    updatedAt: Number(payload.updatedAt) || Date.now(),
+    source: "lse-data",
+  };
+}
+
+async function loadLseQuotes(
+  symbols: string[],
+): Promise<{ quotes: Record<string, Quote>; needsApiKey: boolean; message?: string }> {
+  if (!symbols.length) return { quotes: {}, needsApiKey: false };
+  try {
+    const payload = await fetchLseQuotes(symbols);
+    const quotes: Record<string, Quote> = {};
+    for (const symbol of symbols) {
+      const raw = payload.quotes?.[symbol];
+      if (!raw) continue;
+      const quote = lsePayloadToQuote(symbol, raw);
+      if (quote) quotes[symbol] = quote;
+    }
+    return {
+      quotes,
+      needsApiKey: payload.needsApiKey === true,
+      message: payload.message,
+    };
+  } catch {
+    return { quotes: {}, needsApiKey: false };
+  }
+}
+
+const quoteCache = new Map<string, Quote>();
+
+export function getCachedQuote(symbol: string): Quote | null {
+  const quote = quoteCache.get(bareSymbol(symbol));
+  return quote ?? null;
+}
+
+export function seedQuoteCache(quotes: Record<string, Quote> | Quote[]): void {
+  const rows = Array.isArray(quotes) ? quotes : Object.values(quotes);
+  for (const quote of rows) quoteCache.set(bareSymbol(quote.symbol), quote);
+}
+
+type BinanceTickerRow = {
+  symbol?: string;
+  lastPrice?: string;
+  openPrice?: string;
+  highPrice?: string;
+  lowPrice?: string;
+  priceChangePercent?: string;
+  quoteVolume?: string;
+};
+
+type BinanceKline = Array<string | number>;
+
+async function loadCryptoQuotes(symbols: string[], result: Record<string, Quote>): Promise<void> {
+  if (!symbols.length) return;
+  const binanceSymbols = symbols
+    .map((symbol) => binanceSymbol(symbol))
+    .filter((value): value is string => Boolean(value));
+  if (!binanceSymbols.length) return;
+  let tickers: BinanceTickerRow[] = [];
+  try {
+    const url = `${BINANCE_REST}/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(binanceSymbols))}`;
+    const payload = await fetchJson<BinanceTickerRow[] | BinanceTickerRow>(url);
+    tickers = Array.isArray(payload) ? payload : [payload];
+  } catch {
+    tickers = [];
+  }
+  const tickerBySymbol = new Map(tickers.map((row) => [String(row.symbol ?? ""), row]));
+
+  await Promise.all(
+    symbols.map(async (symbol) => {
+      const bSymbol = binanceSymbol(symbol);
+      if (!bSymbol) return;
+      const meta = symbolMeta(symbol);
+      const ticker = tickerBySymbol.get(bSymbol);
+      let spark: number[] = [];
+      try {
+        const klines = await fetchJson<BinanceKline[]>(
+          `${BINANCE_REST}/klines?symbol=${encodeURIComponent(bSymbol)}&interval=1h&limit=24`,
+        );
+        if (Array.isArray(klines)) {
+          spark = klines
+            .map((row) => Number(Array.isArray(row) ? row[4] : NaN))
+            .filter((value) => Number.isFinite(value) && value > 0);
+        }
+      } catch {
+        spark = [];
+      }
+      const price = Number(ticker?.lastPrice);
+      if (!Number.isFinite(price) || price <= 0) return;
+      const open = Number(ticker?.openPrice) || spark[0] || price;
+      const high = Number(ticker?.highPrice) || Math.max(...(spark.length ? spark : [price]), price);
+      const low = Number(ticker?.lowPrice) || Math.min(...(spark.length ? spark : [price]), price);
+      const pctRaw = Number(ticker?.priceChangePercent);
+      const pct = Number.isFinite(pctRaw) ? pctRaw : open > 0 ? ((price - open) / open) * 100 : 0;
+      if (spark.length < 2) spark = fallbackSpark(meta.symbol, price, 24, pct);
+      else spark[spark.length - 1] = price;
+      result[meta.symbol] = {
+        symbol: meta.symbol,
+        name: meta.name,
+        exchange: meta.exchange,
+        group: "crypto",
+        price,
+        pct,
+        open,
+        high,
+        low,
+        volume: Number(ticker?.quoteVolume) || 0,
+        spark,
+        live: true,
+        updatedAt: Date.now(),
+        source: "binance",
+      };
+    }),
+  );
+}
+
+type YahooChart = {
+  chart?: {
+    result?: Array<{
+      meta?: { regularMarketPrice?: number; chartPreviousClose?: number; longName?: string; shortName?: string; exchangeName?: string };
+      indicators?: { quote?: Array<{ open?: Array<number | null>; high?: Array<number | null>; low?: Array<number | null>; close?: Array<number | null>; volume?: Array<number | null> }> };
+      timestamp?: number[];
+    }>;
+  };
+};
+
+async function loadYahooQuote(symbol: string): Promise<Quote | null> {
+  try {
+    // Yahoo uses a trailing "=X" for currency pairs (EURUSD=X). Without it FX
+    // lookups return 404 and show up as failed requests in the console.
+    const yahooSymbol = symbolMeta(symbol).group === "forex" ? `${symbol}=X` : symbol;
+    const url = `/yahoo-chart/${encodeURIComponent(yahooSymbol)}?range=1d&interval=5m`;
+    const payload = await fetchJson<YahooChart>(url, 4500);
+    const chart = payload.chart?.result?.[0];
+    const meta = chart?.meta;
+    const quote = chart?.indicators?.quote?.[0];
+    const closes = (quote?.close ?? []).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    const price = Number(meta?.regularMarketPrice) || closes[closes.length - 1] || 0;
+    if (!(price > 0)) return null;
+    const previous = Number(meta?.chartPreviousClose) || closes[0] || price;
+    const info = symbolMeta(symbol);
+    const highRaw = (quote?.high ?? []).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    const lowRaw = (quote?.low ?? []).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    const volume = (quote?.volume ?? []).reduce<number>((sum, value) => sum + (typeof value === "number" ? value : 0), 0);
+    const spark = closes.length >= 2 ? closes.slice(-24) : fallbackSpark(info.symbol, price);
+    if (spark.length >= 2) spark[spark.length - 1] = price;
+    return {
+      symbol: info.symbol,
+      name: meta?.longName || meta?.shortName || info.name,
+      exchange: meta?.exchangeName || info.exchange,
+      group: info.group,
+      price,
+      pct: previous > 0 ? ((price - previous) / previous) * 100 : 0,
+      open: quote?.open?.find((value): value is number => typeof value === "number") ?? previous,
+      high: highRaw.length ? Math.max(...highRaw, price) : Math.max(...spark),
+      low: lowRaw.length ? Math.min(...lowRaw, price) : Math.min(...spark),
+      volume: volume || 0,
+      spark,
+      live: true,
+      updatedAt: Date.now(),
+      source: "yahoo",
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function loadTwelveQuote(symbol: string, key: string): Promise<Quote | null> {
+  try {
+    const quote = await fetchJson<Record<string, string>>(
+      `https://api.twelvedata.com/quote?symbol=${encodeURIComponent(symbol)}&apikey=${encodeURIComponent(key)}`,
+    );
+    if (quote.code || quote.status === "error") return null;
+    const price = Number(quote.close ?? quote.price);
+    if (!(price > 0)) return null;
+    const info = symbolMeta(symbol);
+    const previous = Number(quote.previous_close) || price;
+    const pct = Number.isFinite(Number(quote.percent_change))
+      ? Number(quote.percent_change)
+      : previous > 0
+        ? ((price - previous) / previous) * 100
+        : 0;
+    const spark = fallbackSpark(info.symbol, price, 24, pct);
+    return {
+      symbol: info.symbol,
+      name: quote.name || info.name,
+      exchange: quote.exchange || info.exchange,
+      group: info.group,
+      price,
+      pct,
+      open: Number(quote.open) || previous,
+      high: Number(quote.high) || Math.max(...spark, price),
+      low: Number(quote.low) || Math.min(...spark, price),
+      volume: Number(quote.volume) || 0,
+      spark,
+      live: true,
+      updatedAt: Date.now(),
+      source: "twelve",
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function loadOneNonCrypto(symbol: string): Promise<Quote> {
+  const bare = bareSymbol(symbol);
+  const info = symbolMeta(bare);
+  if (info.group === "crypto") return fallbackQuote(bare);
+  const twelveKey = (import.meta.env.VITE_TWELVEDATA_API_KEY as string | undefined)?.trim();
+  if (twelveKey) {
+    const twelve = await loadTwelveQuote(bare, twelveKey);
+    if (twelve) return twelve;
+  }
+  // Yahoo's chart endpoint is rate-limited from the dev proxy (429s show up as
+  // failed requests in the browser). Only opt in explicitly; otherwise keep
+  // the deterministic fallback quote for non-crypto symbols.
+  if ((import.meta.env.VITE_YAHOO_QUOTES as string | undefined) === "1") {
+    const yahoo = await loadYahooQuote(bare);
+    if (yahoo) return yahoo;
+  }
+  return fallbackQuote(bare);
+}
+
+/** Load live quotes for a set of symbols. Crypto uses Binance; stocks try
+ *  Twelve Data / Yahoo and fall back to stable simulated quotes so the
+ *  watchlist stays populated without an API key. */
+export async function loadQuotes(symbols: string[]): Promise<Record<string, Quote>> {
+  const unique = Array.from(new Set(symbols.map(bareSymbol).filter(Boolean)));
+  const result: Record<string, Quote> = {};
+  const crypto: string[] = [];
+  const other: string[] = [];
+  for (const symbol of unique) {
+    if (isCryptoSymbol(symbol)) crypto.push(symbol);
+    else other.push(symbol);
+  }
+  await loadCryptoQuotes(crypto, result);
+  if (other.length) {
+    // Stocks and FX first try the backend's lse-data route (real vendor quotes).
+    const lse = await loadLseQuotes(other);
+    for (const [symbol, quote] of Object.entries(lse.quotes)) result[symbol] = quote;
+  }
+  await Promise.all(
+    other
+      .filter((symbol) => !result[symbol])
+      .map(async (symbol) => {
+        result[symbol] = await loadOneNonCrypto(symbol);
+      }),
+  );
+  for (const symbol of unique) {
+    if (!result[symbol]) {
+      const cached = quoteCache.get(symbol);
+      result[symbol] = cached ?? fallbackQuote(symbol);
+    }
+    quoteCache.set(symbol, result[symbol]);
+  }
+  return result;
+}
+
+export async function loadQuote(symbol: string): Promise<Quote> {
+  const result = await loadQuotes([symbol]);
+  return result[bareSymbol(symbol)] ?? fallbackQuote(symbol);
+}
+
+export async function fetchCloses(symbol: string): Promise<number[]> {
+  const bare = bareSymbol(symbol);
+  const bSymbol = binanceSymbol(bare);
+  if (bSymbol) {
+    try {
+      const klines = await fetchJson<BinanceKline[]>(
+        `${BINANCE_REST}/klines?symbol=${encodeURIComponent(bSymbol)}&interval=1h&limit=80`,
+      );
+      if (Array.isArray(klines)) {
+        const closes = klines
+          .map((row) => Number(Array.isArray(row) ? row[4] : NaN))
+          .filter((value) => Number.isFinite(value) && value > 0);
+        if (closes.length > 2) return closes;
+      }
+    } catch {
+      /* use quote spark */
+    }
+  }
+  if (!isCryptoSymbol(bare)) {
+    try {
+      const payload = await fetchLseBars(bare, "1D", 80);
+      const closes = (payload.bars ?? [])
+        .map((bar) => Number(bar.close))
+        .filter((value) => Number.isFinite(value) && value > 0);
+      if (closes.length > 2) return closes;
+    } catch {
+      /* fall back to the quote spark */
+    }
+  }
+  const quote = quoteCache.get(bare) ?? (await loadQuote(bare));
+  return quote.spark;
+}
+
+// ── Watchlist storage ────────────────────────────────────────────────────────
+
+export function readWatchlist(): string[] {
+  try {
+    const raw = window.localStorage.getItem(WATCHLIST_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const rows = parsed.map((value) => bareSymbol(String(value))).filter(Boolean);
+        const unique = Array.from(new Set(rows));
+        if (unique.length) return unique;
+      }
+    }
+    const legacy = window.localStorage.getItem("kova_vela_watchlist");
+    if (legacy) {
+      const parsed: unknown = JSON.parse(legacy);
+      if (Array.isArray(parsed)) {
+        const rows = parsed.map((value) => bareSymbol(String(value))).filter(Boolean);
+        if (rows.length) return Array.from(new Set([...rows, ...DEFAULT_WATCHLIST]));
+      }
+    }
+  } catch {
+    /* private mode or bad JSON */
+  }
+  return [...DEFAULT_WATCHLIST];
+}
+
+export function writeWatchlist(symbols: string[]): void {
+  try {
+    window.localStorage.setItem(WATCHLIST_KEY, JSON.stringify(symbols));
+  } catch {
+    /* storage blocked */
+  }
+}
+
+// ── Paper trading account ───────────────────────────────────────────────────
+
+export type PaperSide = "buy" | "sell";
+export type PaperPosition = {
+  id: string;
+  symbol: string;
+  side: PaperSide;
+  qty: number;
+  entry: number;
+  sl?: number;
+  tp?: number;
+  orderType: string;
+  openedAt: number;
+};
+export type PaperFill = {
+  id: string;
+  symbol: string;
+  side: PaperSide;
+  qty: number;
+  price: number;
+  orderType: string;
+  sl?: number;
+  tp?: number;
+  time: number;
+  fee: number;
+};
+export type PaperAccount = {
+  balance: number;
+  positions: PaperPosition[];
+  fills: PaperFill[];
+  askBefore: boolean;
+  killSwitch: boolean;
+  quickBar: boolean;
+};
+
+const DEFAULT_ACCOUNT: PaperAccount = {
+  balance: 100_000,
+  positions: [],
+  fills: [],
+  askBefore: false,
+  killSwitch: false,
+  quickBar: false,
+};
+
+export function loadPaperAccount(): PaperAccount {
+  try {
+    const raw = window.localStorage.getItem(PAPER_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PaperAccount>;
+      if (parsed && typeof parsed === "object") {
+        return {
+          balance: Number.isFinite(Number(parsed.balance)) ? Number(parsed.balance) : 100_000,
+          positions: Array.isArray(parsed.positions) ? (parsed.positions as PaperPosition[]) : [],
+          fills: Array.isArray(parsed.fills) ? (parsed.fills as PaperFill[]) : [],
+          askBefore: Boolean(parsed.askBefore),
+          killSwitch: Boolean(parsed.killSwitch),
+          quickBar: Boolean(parsed.quickBar),
+        };
+      }
+    }
+  } catch {
+    /* bad JSON */
+  }
+  return { ...DEFAULT_ACCOUNT, positions: [], fills: [] };
+}
+
+export function savePaperAccount(account: PaperAccount): void {
+  try {
+    window.localStorage.setItem(PAPER_KEY, JSON.stringify(account));
+  } catch {
+    /* storage blocked */
+  }
+  window.dispatchEvent(new CustomEvent(PAPER_EVENT, { detail: account }));
+}
+
+export function emitJournalChanged(): void {
+  window.dispatchEvent(new CustomEvent(JOURNAL_EVENT));
+}
+
+export function emitPaperChanged(account?: PaperAccount): void {
+  window.dispatchEvent(new CustomEvent(PAPER_EVENT, { detail: account ?? loadPaperAccount() }));
+}
+
+export type PaperStats = {
+  balance: number;
+  equity: number;
+  openPnl: number;
+  today: number;
+  unrealized: Record<string, number>;
+};
+
+export function computePaperStats(account: PaperAccount, quotes: Record<string, Quote>): PaperStats {
+  let openPnl = 0;
+  const unrealized: Record<string, number> = {};
+  for (const position of account.positions) {
+    const quote = quotes[position.symbol] ?? getCachedQuote(position.symbol);
+    const price = quote?.price ?? position.entry;
+    const pnl = (position.side === "buy" ? 1 : -1) * (price - position.entry) * position.qty;
+    openPnl += pnl;
+    unrealized[position.id] = pnl;
+  }
+  const utcToday = new Date().toISOString().slice(0, 10);
+  let today = 0;
+  try {
+    for (const trade of loadTrades()) {
+      if (trade.setupTag === "Paper fill") continue;
+      if (new Date(trade.closedAt).toISOString().slice(0, 10) === utcToday) today += trade.pnl;
+    }
+  } catch {
+    today = 0;
+  }
+  return {
+    balance: account.balance,
+    equity: account.balance + openPnl,
+    openPnl,
+    today,
+    unrealized,
+  };
+}
+
+export type PaperOrderInput = {
+  symbol: string;
+  side: PaperSide;
+  qty: number;
+  orderType: string;
+  price?: number;
+  sl?: number;
+  tp?: number;
+  note?: string;
+};
+
+export type PaperOrderResult =
+  | { ok: true; fill: PaperFill; account: PaperAccount; trade: TradeExecution }
+  | { ok: false; error: string };
+
+/** Place a simulated order, append the fill to the shared Trade Journal and
+ *  dispatch both change events. Caller renders the chart levels. */
+export async function placePaperOrder(input: PaperOrderInput): Promise<PaperOrderResult> {
+  const account = loadPaperAccount();
+  if (account.killSwitch) return { ok: false, error: "Kill switch is on — paper orders are blocked." };
+  const symbol = bareSymbol(input.symbol);
+  if (!symbol) return { ok: false, error: "No active chart symbol." };
+  if (!(input.qty > 0) || !Number.isFinite(input.qty)) return { ok: false, error: "Quantity must be greater than zero." };
+  let price = Number(input.price);
+  if (!(price > 0) || !Number.isFinite(price)) {
+    const quote = await loadQuote(symbol);
+    price = quote.price;
+  }
+  if (!(price > 0) || !Number.isFinite(price)) return { ok: false, error: "Could not get a fill price." };
+
+  const now = Date.now();
+  const fee = price * input.qty * 0.0005;
+  const id = crypto.randomUUID();
+  const fill: PaperFill = {
+    id,
+    symbol,
+    side: input.side,
+    qty: input.qty,
+    price,
+    orderType: input.orderType,
+    ...(input.sl && input.sl > 0 ? { sl: input.sl } : {}),
+    ...(input.tp && input.tp > 0 ? { tp: input.tp } : {}),
+    time: now,
+    fee,
+  };
+  const position: PaperPosition = {
+    id: `pos-${id}`,
+    symbol,
+    side: input.side,
+    qty: input.qty,
+    entry: price,
+    ...(input.sl && input.sl > 0 ? { sl: input.sl } : {}),
+    ...(input.tp && input.tp > 0 ? { tp: input.tp } : {}),
+    orderType: input.orderType,
+    openedAt: now,
+  };
+  const nextAccount: PaperAccount = {
+    ...account,
+    balance: account.balance - fee,
+    positions: [position, ...account.positions],
+    fills: [fill, ...account.fills].slice(0, 200),
+  };
+
+  const iso = new Date(now).toISOString();
+  const trade: TradeExecution = {
+    id: `paper-${id}`,
+    symbol,
+    side: input.side === "buy" ? "LONG" : "SHORT",
+    entryPrice: price,
+    exitPrice: price,
+    size: input.qty,
+    fees: fee,
+    pnl: 0,
+    openedAt: iso,
+    closedAt: iso,
+    setupTag: "Paper fill",
+    notes:
+      input.note ??
+      `Paper ${input.side === "buy" ? "Buy" : "Sell"} ${input.qty} ${symbol} at ${input.orderType} @ ${formatPrice(price)}`,
+  };
+  try {
+    const trades = loadTrades();
+    saveTrades([trade, ...trades]);
+  } catch {
+    /* storage blocked: the paper account still updates */
+  }
+  savePaperAccount(nextAccount);
+  emitJournalChanged();
+  return { ok: true, fill, account: nextAccount, trade };
+}
+
+export function resetPaperAccount(): PaperAccount {
+  const current = loadPaperAccount();
+  const cleared: PaperAccount = {
+    balance: 100_000,
+    positions: [],
+    fills: [],
+    askBefore: current.askBefore,
+    killSwitch: false,
+    quickBar: current.quickBar,
+  };
+  savePaperAccount(cleared);
+  return cleared;
+}
+
+/** EMA and RSI helpers for indicator alerts. */
+export function ema(values: number[], period: number): number[] {
+  if (!values.length) return [];
+  const k = 2 / (period + 1);
+  const out: number[] = [values[0]];
+  for (let index = 1; index < values.length; index += 1) {
+    out.push(values[index] * k + out[index - 1] * (1 - k));
+  }
+  return out;
+}
+
+export function rsi(values: number[], period = 14): number[] {
+  if (values.length <= period) return values.map(() => 50);
+  const out: number[] = new Array(values.length).fill(50);
+  let gain = 0;
+  let loss = 0;
+  for (let index = 1; index <= period; index += 1) {
+    const diff = values[index] - values[index - 1];
+    if (diff >= 0) gain += diff;
+    else loss -= diff;
+  }
+  let avgGain = gain / period;
+  let avgLoss = loss / period;
+  out[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  for (let index = period + 1; index < values.length; index += 1) {
+    const diff = values[index] - values[index - 1];
+    avgGain = (avgGain * (period - 1) + Math.max(diff, 0)) / period;
+    avgLoss = (avgLoss * (period - 1) + Math.max(-diff, 0)) / period;
+    out[index] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  }
+  return out;
+}

@@ -1,0 +1,1191 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  Bookmark,
+  Loader2,
+  Pause,
+  Play,
+  RotateCcw,
+  Save,
+  SkipForward,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import {
+  VelaPineChart,
+  type VelaPineChartHandle,
+  type VelaReplayUiState,
+  type VelaTemplateIndicator,
+} from "@/components/charts/VelaPineChart";
+import {
+  getActiveRightPanel,
+  getMarketsPanel,
+  resetMarketsPanel,
+  setMarketsPanel,
+  setPineRunner,
+  subscribeActiveRightPanel,
+  subscribeMarketsPanel,
+  type ActiveRightPanel,
+  type MarketsPanel,
+} from "@/lib/velaKova";
+import {
+  LSE_API_KEY_PROMPT,
+  LSE_SOURCE_LABEL,
+  LSE_STATUS_EVENT,
+  PAPER_EVENT,
+  bareSymbol,
+  formatPrice,
+  getLseStatus,
+  isCryptoSymbol,
+  loadPaperAccount,
+  loadQuote,
+  placePaperOrder,
+  seedQuoteCache,
+  type LseStatusDetail,
+} from "@/lib/velaKovaMarket";
+
+/* Palette: #000000 page · #0B0B0D surfaces · #141418 editor · #232329 borders
+   #F5F5F7 text · #8E8E95 muted · #E50914 CTA · #38BDF8 accent. */
+
+type SavedWorkspace = { id: string; name: string; savedAt: string; state: unknown };
+type ChartTab = { id: string; symbol: string; timeframe: string; state?: unknown };
+type IndicatorTemplate = {
+  id: string;
+  name: string;
+  savedAt: string;
+  indicators: VelaTemplateIndicator[];
+};
+
+type FavoriteIndicator = { id: string; name: string; type: string; inputs?: Record<string, string | number | boolean> };
+
+const FAVORITE_INDICATORS: FavoriteIndicator[] = [
+  { id: "volume", name: "Volume", type: "volume" },
+  { id: "ema-9", name: "EMA 9", type: "moving-average", inputs: { maType: "EMA", length: 9 } },
+  { id: "ema-21", name: "EMA 21", type: "moving-average", inputs: { maType: "EMA", length: 21 } },
+  { id: "rsi-14", name: "RSI 14", type: "rsi", inputs: { length: 14 } },
+  { id: "macd", name: "MACD", type: "macd" },
+  { id: "bollinger", name: "Bollinger Bands", type: "bollinger-bands" },
+  { id: "vwap", name: "VWAP", type: "vwap" },
+];
+
+const WORKSPACE_KEY = "kova_vela_workspaces";
+const TEMPLATE_KEY = "kova_vela_indicator_templates";
+const CHART_TABS_KEY = "kova_vela_chart_tabs_v1";
+
+const DEFAULT_CHART_TABS: ChartTab[] = [
+  { id: "tab-btc", symbol: "BTCUSDT", timeframe: "60" },
+  { id: "tab-eurusd", symbol: "EURUSD", timeframe: "60" },
+];
+
+function loadChartTabsState(): { activeTabId: string; tabs: ChartTab[] } {
+  try {
+    const raw = window.localStorage.getItem(CHART_TABS_KEY);
+    if (!raw) return { activeTabId: DEFAULT_CHART_TABS[0].id, tabs: DEFAULT_CHART_TABS };
+    const parsed = JSON.parse(raw) as { activeTabId?: unknown; tabs?: unknown } | null;
+    if (!parsed || !Array.isArray(parsed.tabs)) {
+      return { activeTabId: DEFAULT_CHART_TABS[0].id, tabs: DEFAULT_CHART_TABS };
+    }
+    const valid = parsed.tabs.filter(
+      (entry): entry is ChartTab =>
+        Boolean(entry) &&
+        typeof (entry as ChartTab).id === "string" &&
+        typeof (entry as ChartTab).symbol === "string" &&
+        typeof (entry as ChartTab).timeframe === "string",
+    );
+    if (valid.length === 0) {
+      return { activeTabId: DEFAULT_CHART_TABS[0].id, tabs: DEFAULT_CHART_TABS };
+    }
+    const active =
+      typeof parsed.activeTabId === "string" && valid.some((t) => t.id === parsed.activeTabId)
+        ? parsed.activeTabId
+        : valid[0].id;
+    return { activeTabId: active, tabs: valid };
+  } catch {
+    return { activeTabId: DEFAULT_CHART_TABS[0].id, tabs: DEFAULT_CHART_TABS };
+  }
+}
+
+const fieldClass =
+  "w-full rounded-md border border-[#232329] bg-[#141418] px-2.5 py-1.5 text-sm text-[#F5F5F7] outline-none transition placeholder:text-[#5E5E66] focus:border-[#38BDF8]";
+
+function readStoredList<T>(key: string): T[] {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredList(key: string, rows: unknown[]): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(rows));
+  } catch {
+    /* storage full or blocked: keep the in-memory list for this session */
+  }
+}
+
+function loadWorkspaces(): SavedWorkspace[] {
+  return readStoredList<SavedWorkspace>(WORKSPACE_KEY).filter(
+    (entry) =>
+      entry &&
+      typeof entry.id === "string" &&
+      typeof entry.name === "string" &&
+      typeof entry.savedAt === "string" &&
+      entry.state != null,
+  );
+}
+
+function loadTemplates(): IndicatorTemplate[] {
+  return readStoredList<IndicatorTemplate>(TEMPLATE_KEY).filter(
+    (entry) =>
+      entry &&
+      typeof entry.id === "string" &&
+      typeof entry.name === "string" &&
+      typeof entry.savedAt === "string" &&
+      Array.isArray(entry.indicators),
+  );
+}
+
+function formatSavedAt(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatTimeframe(timeframe: string): string {
+  const map: Record<string, string> = {
+    "1": "1m",
+    "5": "5m",
+    "15": "15m",
+    "30": "30m",
+    "60": "1h",
+    "240": "4h",
+    D: "1D",
+  };
+  return map[timeframe] ?? timeframe;
+}
+
+function formatReplayTime(value: number | null): string {
+  if (value == null) return "—";
+  return new Date(value).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function ToolButton({
+  label,
+  onClick,
+  children,
+  className,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#232329] bg-[#141418] text-[#8E8E95] transition-colors hover:border-[#3A3A44] hover:text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E50914]/60",
+        className,
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function MarketsPage() {
+  const chartRef = useRef<VelaPineChartHandle>(null);
+  // ONE right-rail state shared with Vela's exclusive side-panel dock. The
+  // dock opens a drawer to the left of the far-right icon strip and closes any
+  // other drawer, so two panels can never be open together.
+  const [activeRightPanel, setActiveRightPanelState] = useState<ActiveRightPanel>(() => getActiveRightPanel());
+  useEffect(() => subscribeActiveRightPanel(setActiveRightPanelState), []);
+  // The Pine drawer runs scripts through the active workspace handle.
+  useEffect(() => {
+    setPineRunner((source) =>
+      chartRef.current?.runIndicator(source) ??
+      Promise.resolve({ ok: false, error: "The chart is still loading." }),
+    );
+    return () => setPineRunner(null);
+  }, []);
+
+  // LSE Data provider status for the Stocks & FX chart header and API-key prompt.
+  useEffect(() => {
+    const onStatus = (event: Event) => {
+      const detail = (event as CustomEvent<LseStatusDetail>).detail;
+      if (detail && typeof detail === "object") setLseTick((tick) => tick + 1);
+    };
+    window.addEventListener(LSE_STATUS_EVENT, onStatus);
+    return () => window.removeEventListener(LSE_STATUS_EVENT, onStatus);
+  }, []);
+
+  // Toolbar overlays share one store with the Vela topbar actions.
+  const [panel, setPanel] = useState<MarketsPanel>(() => getMarketsPanel());
+  useEffect(() => subscribeMarketsPanel(setPanel), []);
+
+  const initialTabStateRef = useRef<{ activeTabId: string; tabs: ChartTab[] } | null>(null);
+  if (initialTabStateRef.current === null) {
+    initialTabStateRef.current = loadChartTabsState();
+  }
+  const initialActiveTab =
+    initialTabStateRef.current.tabs.find((t) => t.id === initialTabStateRef.current?.activeTabId) ??
+    initialTabStateRef.current.tabs[0];
+  const [symbol, setSymbol] = useState(initialActiveTab.symbol);
+  const [activeTimeframe, setActiveTimeframe] = useState(initialActiveTab.timeframe);
+  const [tabs, setTabs] = useState<ChartTab[]>(() => initialTabStateRef.current!.tabs);
+  const [activeTabId, setActiveTabId] = useState(() => initialTabStateRef.current!.activeTabId);
+  const tabsRef = useRef(tabs);
+  const activeTabIdRef = useRef(activeTabId);
+  const switchingTabRef = useRef(false);
+  const switchSeqRef = useRef(0);
+  const bootSyncedRef = useRef(false);
+  tabsRef.current = tabs;
+  activeTabIdRef.current = activeTabId;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CHART_TABS_KEY, JSON.stringify({ activeTabId, tabs }));
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [activeTabId, tabs]);
+  const [, setLseTick] = useState(0);
+  const [dismissedLse, setDismissedLse] = useState<string | null>(null);
+  const [chartError, setChartError] = useState<string | null>(null);
+  const [quickBar, setQuickBar] = useState(() => loadPaperAccount().quickBar);
+  const [quickBarBusy, setQuickBarBusy] = useState(false);
+  const [quickBarStatus, setQuickBarStatus] = useState<string | null>(null);
+  const [quickBarRight, setQuickBarRight] = useState(12);
+  const quickStatusTimer = useRef<number | null>(null);
+
+  const [replay, setReplay] = useState<VelaReplayUiState | null>(null);
+  const [replayStarting, setReplayStarting] = useState(false);
+  const [replayError, setReplayError] = useState<string | null>(null);
+
+  const [workspaces, setWorkspaces] = useState<SavedWorkspace[]>(loadWorkspaces);
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [workspaceStatus, setWorkspaceStatus] = useState<string | null>(null);
+
+  const [templates, setTemplates] = useState<IndicatorTemplate[]>(loadTemplates);
+  const [templateName, setTemplateName] = useState("");
+  const [templateStatus, setTemplateStatus] = useState<string | null>(null);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [indicatorStatus, setIndicatorStatus] = useState<string | null>(null);
+
+  const refreshReplay = () => setReplay(chartRef.current?.getReplayState() ?? null);
+
+  // Entering replay rewinds the loaded history once, then polls the workspace
+  // replay state while the compact control bar is open. Leaving stops replay so
+  // the chart returns to live data.
+  useEffect(() => {
+    if (panel !== "replay") return;
+    const chart = chartRef.current;
+    if (!chart) return;
+    let cancelled = false;
+
+    setReplayError(null);
+    const current = chart.getReplayState();
+    if (!current?.active) {
+      setReplayStarting(true);
+      void chart
+        .startReplay()
+        .then((started) => {
+          if (cancelled) return;
+          if (!started) setReplayError("No loaded history to replay yet.");
+          setReplay(chart.getReplayState());
+        })
+        .catch((err) => {
+          if (!cancelled) setReplayError(errorText(err));
+        })
+        .finally(() => {
+          if (!cancelled) setReplayStarting(false);
+        });
+    }
+
+    const sync = () => {
+      if (!cancelled) setReplay(chart.getReplayState());
+    };
+    sync();
+    const timer = window.setInterval(sync, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      chart.stopReplay();
+    };
+  }, [panel]);
+
+  // Menus close on outside click or Escape. The topbar button itself is exempt
+  // so its own click can toggle the menu shut.
+  useEffect(() => {
+    if (panel !== "workspaces" && panel !== "templates" && panel !== "indicators") {
+      return;
+    }
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (
+        target?.closest("[data-kova-menu]") ||
+        target?.closest('[data-action-id="kova.workspaces"]') ||
+        target?.closest('[data-action-id="kova.templates"]') ||
+        target?.closest('[data-action-id="kova.favorites"]') ||
+        target?.closest('[data-action-id="kova.trade"]')
+      ) {
+        return;
+      }
+      setMarketsPanel(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMarketsPanel(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [panel]);
+
+  // Leaving the page clears toolbar overlays and restores live history.
+  useEffect(
+    () => () => {
+      chartRef.current?.stopReplay();
+      resetMarketsPanel();
+      if (quickStatusTimer.current != null) window.clearTimeout(quickStatusTimer.current);
+    },
+    [],
+  );
+
+  // The floating chart quick-trade bar follows the Order Panel's toggle.
+  useEffect(() => {
+    const sync = () => setQuickBar(loadPaperAccount().quickBar);
+    window.addEventListener(PAPER_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(PAPER_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  // Keep the quick-trade bar in the chart's top-right corner, clear of the
+  // docked rail panel and the right-edge icon rail.
+  useEffect(() => {
+    const update = () => {
+      const root = document.querySelector(".kova-vela");
+      if (!root) {
+        setQuickBarRight(12);
+        return;
+      }
+      const sidebar = root.querySelector(".vela-sidebar");
+      let offset = (sidebar?.getBoundingClientRect().width ?? 0) + 10;
+      const panels = Array.from(root.querySelectorAll(".vela-panel")) as HTMLElement[];
+      for (const panel of panels) {
+        if (panel.hidden || window.getComputedStyle(panel).display === "none") continue;
+        offset += panel.getBoundingClientRect().width;
+      }
+      setQuickBarRight(Math.round(offset));
+    };
+    update();
+    const root = document.querySelector(".kova-vela");
+    const observer = new MutationObserver(update);
+    if (root) {
+      observer.observe(root, { subtree: true, attributes: true, attributeFilter: ["hidden", "style", "class"], childList: true });
+    }
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+
+  const handleMarketChange = (nextSymbol: string, nextTimeframe: string) => {
+    if (switchingTabRef.current) return;
+    const nextBare = bareSymbol(nextSymbol) || nextSymbol;
+    if (nextBare) setSymbol(nextBare);
+    if (nextTimeframe) setActiveTimeframe(nextTimeframe);
+    const id = activeTabIdRef.current;
+    const prev = tabsRef.current;
+    const current = prev.find((tab) => tab.id === id);
+    if (!bootSyncedRef.current) {
+      bootSyncedRef.current = true;
+      if (current && current.symbol !== nextBare) {
+        const matching = prev.find((tab) => tab.symbol === nextBare && tab.id !== id);
+        if (matching) {
+          activeTabIdRef.current = matching.id;
+          setActiveTabId(matching.id);
+          return;
+        }
+      }
+    }
+    if (current && (current.symbol !== nextBare || current.timeframe !== nextTimeframe)) {
+      const next = prev.map((tab) =>
+        tab.id === id ? { ...tab, symbol: nextBare, timeframe: nextTimeframe } : tab,
+      );
+      tabsRef.current = next;
+      setTabs(next);
+    }
+  };
+
+  const switchChartTab = (targetId: string) => {
+    if (targetId === activeTabIdRef.current) return;
+    const chart = chartRef.current;
+    const currentState = chart?.getWorkspaceState();
+    const previousId = activeTabIdRef.current;
+    const withSaved = tabsRef.current.map((tab) =>
+      tab.id === previousId && currentState != null ? { ...tab, state: currentState } : tab,
+    );
+    const target = withSaved.find((tab) => tab.id === targetId);
+    if (!target) return;
+    const seq = ++switchSeqRef.current;
+    switchingTabRef.current = true;
+    tabsRef.current = withSaved;
+    setTabs(withSaved);
+    activeTabIdRef.current = targetId;
+    setActiveTabId(targetId);
+    setSymbol(bareSymbol(target.symbol) || target.symbol);
+    setActiveTimeframe(target.timeframe);
+    if (!chart) {
+      switchingTabRef.current = false;
+      return;
+    }
+    if (target.state != null) {
+      chart.applyWorkspaceState(target.state);
+      queueMicrotask(() => {
+        if (switchSeqRef.current === seq) switchingTabRef.current = false;
+      });
+      return;
+    }
+    const qualified = target.symbol.includes(":")
+      ? target.symbol
+      : isCryptoSymbol(target.symbol)
+        ? target.symbol
+        : `lse:${target.symbol}`;
+    chart.setLayout("1");
+    void chart
+      .setMarket({ symbol: qualified, timeframe: target.timeframe })
+      .catch(() => {
+        /* fallback keeps selected tab metadata */
+      })
+      .finally(() => {
+        if (switchSeqRef.current === seq) switchingTabRef.current = false;
+      });
+  };
+
+  const addChartTab = () => {
+    const chart = chartRef.current;
+    const currentState = chart?.getWorkspaceState();
+    const previousId = activeTabIdRef.current;
+    const current = tabsRef.current.find((tab) => tab.id === previousId);
+    const id = `tab-${crypto.randomUUID()}`;
+    let snapshot: unknown;
+    if (currentState != null) {
+      try {
+        snapshot = JSON.parse(JSON.stringify(currentState)) as unknown;
+      } catch {
+        snapshot = undefined;
+      }
+    }
+    const next = [
+      ...tabsRef.current.map((tab) =>
+        tab.id === previousId && currentState != null ? { ...tab, state: currentState } : tab,
+      ),
+      {
+        id,
+        symbol: current?.symbol ?? symbol,
+        timeframe: current?.timeframe ?? activeTimeframe,
+        ...(snapshot !== undefined ? { state: snapshot } : {}),
+      },
+    ];
+    tabsRef.current = next;
+    setTabs(next);
+    activeTabIdRef.current = id;
+    setActiveTabId(id);
+  };
+
+  const tradeQuick = async (side: "buy" | "sell") => {
+    if (quickBarBusy) return;
+    setQuickBarBusy(true);
+    setQuickBarStatus(null);
+    const sym = bareSymbol(symbol) || "BTCUSDT";
+    try {
+      const quote = await loadQuote(sym);
+      seedQuoteCache([quote]);
+      const result = await placePaperOrder({
+        symbol: sym,
+        side,
+        qty: 0.1,
+        orderType: "market",
+        price: quote.price,
+      });
+      if (!result.ok) {
+        setQuickBarStatus(result.error);
+      } else {
+        chartRef.current?.drawTradeLevels({ side, entry: result.fill.price });
+        setQuickBarStatus(
+          `${side === "buy" ? "Buy" : "Sell"} 0.1 ${sym} filled @ ${formatPrice(result.fill.price)}`,
+        );
+        if (quickStatusTimer.current != null) window.clearTimeout(quickStatusTimer.current);
+        quickStatusTimer.current = window.setTimeout(() => setQuickBarStatus(null), 3500);
+      }
+    } catch (err) {
+      setQuickBarStatus(errorText(err));
+    } finally {
+      setQuickBarBusy(false);
+    }
+  };
+
+  const replayPlayPause = () => {
+    chartRef.current?.toggleReplayPlay();
+    refreshReplay();
+  };
+
+  const replayStep = () => {
+    chartRef.current?.stepReplay();
+    refreshReplay();
+  };
+
+  const replayStop = () => {
+    chartRef.current?.stopReplay();
+    refreshReplay();
+  };
+
+  const replayRestart = async () => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    setReplayStarting(true);
+    setReplayError(null);
+    try {
+      const started = await chart.startReplay();
+      if (!started) setReplayError("No loaded history to replay yet.");
+    } catch (err) {
+      setReplayError(errorText(err));
+    } finally {
+      setReplayStarting(false);
+      refreshReplay();
+    }
+  };
+
+  const saveWorkspace = () => {
+    const state = chartRef.current?.getWorkspaceState();
+    if (state == null) {
+      setWorkspaceStatus("The chart is still loading.");
+      return;
+    }
+    const name = workspaceName.trim() || `Workspace ${workspaces.length + 1}`;
+    const entry: SavedWorkspace = {
+      id: crypto.randomUUID(),
+      name,
+      savedAt: new Date().toISOString(),
+      state,
+    };
+    const next = [entry, ...workspaces.filter((item) => item.name.toLowerCase() !== name.toLowerCase())];
+    setWorkspaces(next);
+    writeStoredList(WORKSPACE_KEY, next);
+    setWorkspaceName("");
+    setWorkspaceStatus(`Saved “${name}”.`);
+  };
+
+  const loadWorkspace = (entry: SavedWorkspace) => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    try {
+      chart.applyWorkspaceState(entry.state);
+      setWorkspaceStatus(`Loaded “${entry.name}”.`);
+    } catch (err) {
+      setWorkspaceStatus(`Could not load: ${errorText(err)}`);
+    }
+  };
+
+  const deleteWorkspace = (entry: SavedWorkspace) => {
+    const next = workspaces.filter((item) => item.id !== entry.id);
+    setWorkspaces(next);
+    writeStoredList(WORKSPACE_KEY, next);
+    setWorkspaceStatus(`Deleted “${entry.name}”.`);
+  };
+
+  const applyLayout = (layout: string, label: string) => {
+    chartRef.current?.setLayout(layout);
+    setWorkspaceStatus(`Layout: ${label}.`);
+  };
+
+  const saveTemplate = () => {
+    const indicators = chartRef.current?.getIndicators() ?? [];
+    if (!indicators.length) {
+      setTemplateError("Add an indicator to the chart first.");
+      setTemplateStatus(null);
+      return;
+    }
+    const name = templateName.trim() || `Template ${templates.length + 1}`;
+    const entry: IndicatorTemplate = {
+      id: crypto.randomUUID(),
+      name,
+      savedAt: new Date().toISOString(),
+      indicators,
+    };
+    const next = [entry, ...templates.filter((item) => item.name.toLowerCase() !== name.toLowerCase())];
+    setTemplates(next);
+    writeStoredList(TEMPLATE_KEY, next);
+    setTemplateName("");
+    setTemplateError(null);
+    setTemplateStatus(
+      `Saved “${name}” with ${indicators.length} indicator${indicators.length === 1 ? "" : "s"}.`,
+    );
+  };
+
+  const applyTemplate = async (entry: IndicatorTemplate) => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    setTemplateError(null);
+    setTemplateStatus(null);
+    const result = await chart.applyIndicatorTemplate(entry.indicators);
+    if (result.ok) setTemplateStatus(`Applied “${entry.name}”.`);
+    else setTemplateError(result.error);
+  };
+
+  const deleteTemplate = (entry: IndicatorTemplate) => {
+    const next = templates.filter((item) => item.id !== entry.id);
+    setTemplates(next);
+    writeStoredList(TEMPLATE_KEY, next);
+    setTemplateError(null);
+    setTemplateStatus(`Deleted “${entry.name}”.`);
+  };
+
+  const addFavoriteIndicator = (item: FavoriteIndicator) => {
+    const added = chartRef.current?.addNativeIndicator(item.type, item.inputs ? { inputs: item.inputs } : undefined);
+    setIndicatorStatus(added ? `Added ${item.name} to the chart.` : "The chart is still loading.");
+  };
+
+  const activeBare = bareSymbol(symbol);
+  const isLseSymbol = Boolean(activeBare) && !isCryptoSymbol(activeBare);
+  const activeLseStatus = isLseSymbol ? getLseStatus(activeBare) : null;
+  const lsePromptMessage =
+    isLseSymbol && activeLseStatus && activeLseStatus.ok === false
+      ? activeLseStatus.needsApiKey
+        ? LSE_API_KEY_PROMPT
+        : activeLseStatus.message || `LSE Data could not load ${activeBare}.`
+      : null;
+  const lsePromptKey = `${activeBare}:${activeLseStatus?.needsApiKey ? "key" : "error"}:${lsePromptMessage ?? ""}`;
+  const showLseBanner = Boolean(lsePromptMessage) && dismissedLse !== lsePromptKey;
+
+  return (
+    <div
+      className="flex min-h-[560px] flex-1 flex-col bg-black"
+      data-active-right-panel={activeRightPanel ?? "none"}
+    >
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="flex min-h-[420px] min-w-0 flex-1 flex-col bg-black">
+          <div
+            role="tablist"
+            aria-label="Chart tabs"
+            className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-[#232329] bg-[#0B0B0D] px-2"
+          >
+            {tabs.map((tab) => {
+              const selected = tab.id === activeTabId;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => switchChartTab(tab.id)}
+                  className={cn(
+                    "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border px-2 font-mono text-[10.5px] font-semibold transition-colors",
+                    selected
+                      ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 text-[#F5F5F7]"
+                      : "border-transparent bg-transparent text-[#8E8E95] hover:border-[#232329] hover:bg-[#141418] hover:text-[#F5F5F7]",
+                  )}
+                >
+                  <span>{tab.symbol}</span>
+                  <span className="text-[9.5px] font-medium text-[#8E8E95]">
+                    {formatTimeframe(tab.timeframe)}
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={addChartTab}
+              aria-label="New chart tab"
+              title="New chart tab"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-transparent text-[14px] leading-none text-[#8E8E95] transition-colors hover:border-[#232329] hover:bg-[#141418] hover:text-[#F5F5F7]"
+            >
+              +
+            </button>
+          </div>
+          <div className="relative min-h-0 flex-1 bg-black">
+            <VelaPineChart
+              ref={chartRef}
+              className="h-full w-full"
+              onError={(message) => setChartError(message)}
+              onMarketChange={handleMarketChange}
+            />
+
+            <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+            {isLseSymbol && (
+              <div className="pointer-events-none absolute left-1/2 top-14 z-20 -translate-x-1/2">
+                <span
+                  role="status"
+                  data-testid="lse-source-badge"
+                  title={`Chart data source: ${LSE_SOURCE_LABEL}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#232329] bg-[#0B0B0D]/95 px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#F5F5F7] shadow-lg"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block h-1.5 w-1.5 rounded-full ${
+                      activeLseStatus?.ok
+                        ? "bg-[#22C55E]"
+                        : activeLseStatus
+                          ? "bg-[#E50914]"
+                          : "bg-[#38BDF8]"
+                    }`}
+                  />
+                  {LSE_SOURCE_LABEL}
+                </span>
+              </div>
+            )}
+            {showLseBanner && lsePromptMessage && (
+              <div
+                role="status"
+                data-testid="lse-data-banner"
+                className="pointer-events-auto absolute left-1/2 top-24 z-40 flex w-[min(92%,540px)] -translate-x-1/2 items-start gap-2 rounded-lg border border-[#38BDF8]/45 bg-[#0B0B0D] px-3 py-2 text-[11.5px] leading-relaxed text-[#F5F5F7] shadow-2xl"
+              >
+                <span className="flex-1">
+                  {lsePromptMessage}
+                  {activeLseStatus?.needsApiKey && (
+                    <>
+                      {" "}
+                      <Link to="/settings" className="font-semibold text-[#38BDF8] underline hover:text-[#5CC8FF]">
+                        Open Settings
+                      </Link>
+                    </>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Dismiss LSE Data notice"
+                  onClick={() => setDismissedLse(lsePromptKey)}
+                  className="rounded p-0.5 text-[#8E8E95] transition-colors hover:bg-white/5 hover:text-[#F5F5F7]"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+            {chartError && (
+              <p
+                role="alert"
+                className="pointer-events-auto absolute left-3 top-14 z-40 max-w-[360px] rounded-md border border-[#E50914]/50 bg-[#0B0B0D] px-3 py-2 text-[11px] text-[#F5F5F7]"
+              >
+                {chartError}
+              </p>
+            )}
+            {quickBar && (
+              <div
+                className="pointer-events-auto absolute top-14 z-20 flex items-center gap-2"
+                style={{ right: quickBarRight }}
+              >
+                <div className="kova-quick-bar" role="group" aria-label="Quick paper trade">
+                  <button
+                    type="button"
+                    className="kova-quick-sell"
+                    disabled={quickBarBusy}
+                    onClick={() => void tradeQuick("sell")}
+                  >
+                    Sell Market
+                  </button>
+                  <span className="kova-quick-qty">0.1 lots</span>
+                  <button
+                    type="button"
+                    className="kova-quick-buy"
+                    disabled={quickBarBusy}
+                    onClick={() => void tradeQuick("buy")}
+                  >
+                    Buy Market
+                  </button>
+                  {quickBarStatus && <span className="kova-quick-status">{quickBarStatus}</span>}
+                </div>
+              </div>
+            )}
+            <AnimatePresence>
+              {panel === "replay" && (
+                <motion.div
+                  key="replay-bar"
+                  role="group"
+                  aria-label="Bar replay controls"
+                  initial={{ opacity: 0, scale: 0.97, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.97, y: 6 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                  className="pointer-events-auto absolute left-3 top-14 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-xl border border-[#232329] bg-[#0B0B0D]/95 px-3 py-2 shadow-2xl backdrop-blur"
+                >
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F5F5F7]">
+                    &lt;&lt; Replay
+                  </span>
+
+                  {replayStarting ? (
+                    <span className="flex items-center gap-1.5 text-[11px] text-[#8E8E95]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      Rewinding history…
+                    </span>
+                  ) : replay?.active ? (
+                    <>
+                      <span className="font-mono text-[11px] tabular-nums text-[#8E8E95]">
+                        {formatReplayTime(replay.cursorTime)} · {replay.remaining} left
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <ToolButton
+                          label={replay.playing ? "Pause replay" : "Play replay"}
+                          onClick={replayPlayPause}
+                        >
+                          {replay.playing ? (
+                            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </ToolButton>
+                        <ToolButton label="Step one bar forward" onClick={replayStep}>
+                          <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+                        </ToolButton>
+                        <ToolButton label="Stop replay" onClick={replayStop}>
+                          <Square className="h-3 w-3" aria-hidden="true" />
+                        </ToolButton>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[11px] text-[#8E8E95]">
+                        {replayError ?? "Replay ended."}
+                      </span>
+                      <ToolButton label="Restart replay" onClick={() => void replayRestart()}>
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      </ToolButton>
+                    </>
+                  )}
+
+                  <ToolButton
+                    label="Close replay controls"
+                    onClick={() => setMarketsPanel(null)}
+                    className="ms-auto"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </ToolButton>
+                </motion.div>
+              )}
+
+              {panel === "workspaces" && (
+                <motion.div
+                  key="workspaces-menu"
+                  data-kova-menu
+                  role="menu"
+                  aria-label="Workspaces"
+                  initial={{ opacity: 0, scale: 0.97, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.97, y: 6 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                  className="pointer-events-auto absolute right-3 top-14 w-[300px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-[#232329] bg-[#0B0B0D] shadow-2xl"
+                >
+                  <div className="flex items-center justify-between border-b border-[#232329] px-3 py-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8E8E95]">
+                      Workspaces
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMarketsPanel(null)}
+                      aria-label="Close workspaces"
+                      className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#141418] hover:text-[#F5F5F7]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 p-3">
+                    <div className="flex gap-1.5">
+                      <input
+                        value={workspaceName}
+                        onChange={(event) => setWorkspaceName(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") saveWorkspace();
+                        }}
+                        placeholder="Workspace name"
+                        aria-label="Workspace name"
+                        className={fieldClass}
+                      />
+                      <button
+                        type="button"
+                        onClick={saveWorkspace}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#E50914] px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#FF2230]"
+                      >
+                        <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                        Save
+                      </button>
+                    </div>
+
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8E8E95]">
+                        Layout presets
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {[
+                          ["1", "1 chart"],
+                          ["2h", "2 side by side"],
+                          ["4", "4 grid"],
+                        ].map(([layout, label]) => (
+                          <button
+                            key={layout}
+                            type="button"
+                            onClick={() => applyLayout(layout, label)}
+                            className="rounded-md border border-[#232329] bg-[#141418] px-2 py-1 text-[11px] font-medium text-[#8E8E95] transition-colors hover:border-[#38BDF8]/60 hover:text-[#F5F5F7]"
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {workspaces.length ? (
+                      <div className="max-h-52 space-y-1.5 overflow-auto pe-0.5">
+                        {workspaces.map((entry) => (
+                          <div
+                            key={entry.id}
+                            className="flex items-center gap-1.5 rounded-lg border border-[#232329] bg-[#141418] p-1.5"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => loadWorkspace(entry)}
+                              className="min-w-0 flex-1 rounded px-1.5 py-1 text-start transition-colors hover:bg-white/5"
+                            >
+                              <span className="block truncate text-xs font-medium text-[#F5F5F7]">
+                                {entry.name}
+                              </span>
+                              <span className="block text-[10px] text-[#8E8E95]">
+                                {formatSavedAt(entry.savedAt)}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${entry.name}`}
+                              title={`Delete ${entry.name}`}
+                              onClick={() => deleteWorkspace(entry)}
+                              className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#E50914]/15 hover:text-[#E50914]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] leading-relaxed text-[#8E8E95]">
+                        No saved workspaces yet. Save the current layout and symbols to reuse
+                        them later.
+                      </p>
+                    )}
+
+                    {workspaceStatus && (
+                      <p role="status" className="text-[11px] leading-relaxed text-[#38BDF8]">
+                        {workspaceStatus}
+                      </p>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+
+              {panel === "templates" && (
+                <motion.div
+                  key="templates-menu"
+                  data-kova-menu
+                  role="menu"
+                  aria-label="Indicator templates"
+                  initial={{ opacity: 0, scale: 0.97, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.97, y: 6 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                  className="pointer-events-auto absolute right-3 top-14 w-[300px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-[#232329] bg-[#0B0B0D] shadow-2xl"
+                >
+                  <div className="flex items-center justify-between border-b border-[#232329] px-3 py-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8E8E95]">
+                      Indicator Templates
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMarketsPanel(null)}
+                      aria-label="Close indicator templates"
+                      className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#141418] hover:text-[#F5F5F7]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 p-3">
+                    <div className="flex gap-1.5">
+                      <input
+                        value={templateName}
+                        onChange={(event) => setTemplateName(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") saveTemplate();
+                        }}
+                        placeholder="Template name"
+                        aria-label="Template name"
+                        className={fieldClass}
+                      />
+                      <button
+                        type="button"
+                        onClick={saveTemplate}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#232329] bg-[#141418] px-2.5 py-1.5 text-xs font-semibold text-[#F5F5F7] transition-colors hover:border-[#38BDF8]/60"
+                      >
+                        <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                        Save
+                      </button>
+                    </div>
+                    <p className="text-[10.5px] leading-relaxed text-[#8E8E95]">
+                      Saves the active chart&apos;s indicators and inputs. Applying a template
+                      replaces its current indicators.
+                    </p>
+
+                    {templates.length ? (
+                      <div className="max-h-52 space-y-1.5 overflow-auto pe-0.5">
+                        {templates.map((entry) => (
+                          <div
+                            key={entry.id}
+                            className="flex items-center gap-1.5 rounded-lg border border-[#232329] bg-[#141418] p-1.5"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void applyTemplate(entry)}
+                              className="min-w-0 flex-1 rounded px-1.5 py-1 text-start transition-colors hover:bg-white/5"
+                            >
+                              <span className="block truncate text-xs font-medium text-[#F5F5F7]">
+                                {entry.name}
+                              </span>
+                              <span className="block text-[10px] text-[#8E8E95]">
+                                {entry.indicators.length} indicator
+                                {entry.indicators.length === 1 ? "" : "s"} ·{" "}
+                                {formatSavedAt(entry.savedAt)}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${entry.name}`}
+                              title={`Delete ${entry.name}`}
+                              onClick={() => deleteTemplate(entry)}
+                              className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#E50914]/15 hover:text-[#E50914]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="flex items-start gap-2 rounded-lg border border-dashed border-[#232329] p-2.5 text-[11px] leading-relaxed text-[#8E8E95]">
+                        <Bookmark className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        No templates yet. Add indicators to the chart, then save them here.
+                      </div>
+                    )}
+
+                    {templateError && (
+                      <p role="alert" className="text-[11px] leading-relaxed text-[#E50914]">
+                        {templateError}
+                      </p>
+                    )}
+                    {templateStatus && (
+                      <p role="status" className="text-[11px] leading-relaxed text-[#38BDF8]">
+                        {templateStatus}
+                      </p>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+
+              {panel === "indicators" && (
+                <motion.div
+                  key="indicators-menu"
+                  data-kova-menu
+                  role="menu"
+                  aria-label="Favorite indicators"
+                  initial={{ opacity: 0, scale: 0.97, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.97, y: 6 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                  className="pointer-events-auto absolute left-3 top-14 w-[260px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-[#232329] bg-[#0B0B0D] shadow-2xl"
+                >
+                  <div className="flex items-center justify-between border-b border-[#232329] px-3 py-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8E8E95]">
+                      Favorite indicators
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMarketsPanel(null)}
+                      aria-label="Close favorite indicators"
+                      className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#141418] hover:text-[#F5F5F7]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="space-y-3 p-3">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8E8E95]">
+                        Quick favorites
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        {FAVORITE_INDICATORS.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => addFavoriteIndicator(item)}
+                            className="rounded-md border border-[#232329] bg-[#141418] px-2 py-1.5 text-start text-[11px] font-medium text-[#F5F5F7] transition-colors hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/10"
+                          >
+                            + {item.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIndicatorStatus(null);
+                        setMarketsPanel("templates");
+                      }}
+                      className="w-full rounded-md border border-[#232329] bg-[#141418] px-2 py-1.5 text-start text-[11px] font-semibold text-[#38BDF8] transition-colors hover:border-[#38BDF8]/60"
+                    >
+                      Manage indicator templates →
+                    </button>
+                    {indicatorStatus && (
+                      <p role="status" className="text-[11px] leading-relaxed text-[#38BDF8]">
+                        {indicatorStatus}
+                      </p>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+
+            </AnimatePresence>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default MarketsPage;
