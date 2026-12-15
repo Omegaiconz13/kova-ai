@@ -114,6 +114,9 @@ function renderLayout() {
 describe("Layout accessibility", () => {
   beforeEach(() => {
     window.localStorage.removeItem("qa-sidebar");
+    // The sidebar now boots as a 60px hover-reveal rail. These cases exercise
+    // the expanded sidebar, so start from the saved pinned preference.
+    window.localStorage.setItem("qa-sidebar", "expanded");
     useSessionsStore.getState().reset();
     vi.mocked(toast.error).mockClear();
     vi.mocked(api.listSessions).mockReset().mockResolvedValue(sessions as never);

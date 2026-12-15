@@ -1,8 +1,11 @@
 import { Suspense, lazy, type ComponentType } from "react";
-import { createBrowserRouter } from "react-router";
+import { createBrowserRouter, Navigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Layout } from "@/components/layout/Layout";
 
+const LandingPage = lazy(() =>
+  import("@/pages/LandingPage").then((m) => ({ default: m.LandingPage })),
+);
 const Home = lazy(() => import("@/pages/Home").then((m) => ({ default: m.Home })));
 const Agent = lazy(() => import("@/pages/Agent").then((m) => ({ default: m.Agent })));
 const Desk = lazy(() => import("@/pages/Desk").then((m) => ({ default: m.Desk })));
@@ -14,7 +17,6 @@ const RunDetail = lazy(() =>
 const Compare = lazy(() =>
   import("@/pages/Compare").then((m) => ({ default: m.Compare })),
 );
-const HistoryStorage = lazy(() => import("./components/settings/HistoryStorageSettings").then(m => ({ default: m.HistoryStorageSettings })));
 const Settings = lazy(() =>
   import("@/pages/Settings").then((m) => ({ default: m.Settings })),
 );
@@ -44,6 +46,15 @@ const AlphaZoo = lazy(() =>
 const OptionsLab = lazy(() =>
   import("@/pages/OptionsLab").then((m) => ({ default: m.OptionsLab })),
 );
+const MarketsPage = lazy(() =>
+  import("@/pages/MarketsPage").then((m) => ({ default: m.MarketsPage })),
+);
+const JournalPage = lazy(() =>
+  import("@/pages/JournalPage").then((m) => ({ default: m.JournalPage })),
+);
+const EdgeLabPage = lazy(() =>
+  import("@/pages/EdgeLabPage").then((m) => ({ default: m.EdgeLabPage })),
+);
 
 function PageLoader() {
   const { t } = useTranslation();
@@ -63,10 +74,12 @@ function wrap(Component: ComponentType) {
 }
 
 export const router = createBrowserRouter([
+  // Public landing page. It sits outside <Layout /> so it has no sidebar.
+  { path: "/", element: wrap(LandingPage) },
   {
     element: <Layout />,
     children: [
-      { path: "/", element: wrap(Agent) },
+      { path: "/app", element: wrap(Agent) },
       { path: "/about", element: wrap(Home) },
       { path: "/agent", element: wrap(Agent) },
       { path: "/desk", element: wrap(Desk) },
@@ -81,11 +94,15 @@ export const router = createBrowserRouter([
       { path: "/paper-trading", element: wrap(PaperTrading) },
       { path: "/portfolio", element: wrap(Portfolio) },
       { path: "/settings", element: wrap(Settings) },
-      { path: "/history-storage", element: wrap(HistoryStorage) },
+      { path: "/history-storage", element: <Navigate to="/settings#history-storage" replace /> },
       { path: "/runs/:runId", element: wrap(RunDetail) },
       { path: "/compare", element: wrap(Compare) },
       { path: "/correlation", element: wrap(Correlation) },
       { path: "/options", element: wrap(OptionsLab) },
+      { path: "/charts", element: wrap(MarketsPage) },
+      { path: "/markets", element: <Navigate to="/charts" replace /> },
+      { path: "/journal", element: wrap(JournalPage) },
+      { path: "/edge-lab", element: wrap(EdgeLabPage) },
       { path: "/alpha-zoo", element: wrap(AlphaZoo) },
       { path: "/alpha-zoo/bench", element: wrap(AlphaZoo) },
       { path: "/alpha-zoo/compare", element: wrap(AlphaZoo) },

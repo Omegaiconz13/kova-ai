@@ -67,7 +67,7 @@ export function PersonalStrategy() {
       {!rows.length ? (
         <Link
           className="text-primary"
-          to="/"
+          to="/app"
           state={{ paperDraft: t("paper.learn") }}
         >
           {t("paper.learn")} · {t("paper.askAgent")} →
@@ -154,7 +154,7 @@ export function PersonalStrategy() {
                 ].map((text) => (
                   <Link
                     key={text}
-                    to="/"
+                    to="/app"
                     state={{
                       paperDraft:
                         text +

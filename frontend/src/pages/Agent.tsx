@@ -322,6 +322,18 @@ export function Agent() {
     reset: resetLlmUsage,
   } = useLlmUsageCounter();
 
+  // Another page can hand a ready prompt to the assistant (the trade journal
+  // does). Fill the composer instead of sending, so the user still confirms
+  // the turn and its cost.
+  const urlPrompt = searchParams.get("prompt");
+  useEffect(() => {
+    if (!urlPrompt) return;
+    composerRef.current?.fill(urlPrompt);
+    const next = new URLSearchParams(searchParams);
+    next.delete("prompt");
+    setSearchParams(next, { replace: true });
+  }, [urlPrompt, searchParams, setSearchParams]);
+
   const urlSessionId = searchParams.get("session");
   const visibleRuntimeIdentity = runtimeIdentity.sessionId === urlSessionId
     ? runtimeIdentity
@@ -1694,15 +1706,6 @@ export function Agent() {
 
   return (
     <div className="flex flex-col flex-1 min-w-0 overflow-hidden h-full">
-      <ModelRuntimeBar
-        settings={llmSettings}
-        runtimeProvider={visibleRuntimeIdentity.provider}
-        runtimeModel={visibleRuntimeIdentity.model}
-        runtimeReasoningEffort={visibleRuntimeIdentity.reasoningEffort}
-        sessionModel={sessionModel}
-        onSelectionChange={changeSessionModel}
-        onClearSelection={clearSessionModel}
-      />
       {sessionId && (
         <div className="flex items-center justify-between gap-3 border-b border-border/40 px-6 py-1">
           <ProjectAttachControl sessionId={sessionId} refreshKey={projectRefresh} />
@@ -1942,6 +1945,18 @@ export function Agent() {
               canExport={messages.length > 0}
               goalComposerActive={goalComposerActive}
               swarmMode={swarmMode}
+              toolbar={
+                <ModelRuntimeBar
+                  variant="composer"
+                  settings={llmSettings}
+                  runtimeProvider={visibleRuntimeIdentity.provider}
+                  runtimeModel={visibleRuntimeIdentity.model}
+                  runtimeReasoningEffort={visibleRuntimeIdentity.reasoningEffort}
+                  sessionModel={sessionModel}
+                  onSelectionChange={changeSessionModel}
+                  onClearSelection={clearSessionModel}
+                />
+              }
               panels={
                 goalSnapshot && !goalComposerActive ? (
                   <GoalPanel

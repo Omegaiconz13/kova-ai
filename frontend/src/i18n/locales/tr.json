@@ -534,6 +534,9 @@
     "noEquityData": "Henüz hesap değeri eğrisi yok; önce geriye dönük test çalıştırın"
   },
   "layout": {
+    "journal": "İşlem günlüğü",
+    "edgeLab": "Avantaj laboratuvarı",
+    "markets": "Canlı piyasalar",
     "home": "Ana Sayfa",
     "agent": "Ajan",
     "runtime": "Çalışma Zamanı",
@@ -563,7 +566,8 @@
     "sessionsLoadFailed": "Konuşmalar yüklenemiyor.",
     "paperTrading": "Sanal işlem",
     "projects": "Araştırma projeleri",
-    "researchLab": "Araştırma laboratuvarı"
+    "researchLab": "Araştırma laboratuvarı",
+    "desk": "Desk"
   },
   "projects": {
     "title": "Araştırma projeleri",
@@ -1851,6 +1855,10 @@
     "apiKey": "API anahtarı",
     "tushareTokenDesc": "Çin A hisseleri, vadeli işlemler, fon ve makro veriler için kullanılır. Ayarlanmamışsa, mümkün olan yerlerde AKShare kullanılır.",
     "gildataTokenDesc": "İsteğe bağlı Gildata verileri: düzeltilmiş A hissesi günlük fiyatları, ham Hong Kong/endeks fiyatları, borsa dışı fonların net varlık değerleri ve Çin makroekonomi, duyuru ve araştırma araçları.",
+    "lseApiKey": "London Strategic Edge API anahtarı",
+    "clearLseApiKey": "Kayıtlı LSE API anahtarını sil",
+    "lseApiKeyDesc": "İsteğe bağlı: London Strategic Edge Data (lse-data) ile OHLCV mumları, makro seriler ve opsiyon zincirleri. Ücretli akışlar (CME Globex, Nasdaq TotalView) daha üst bir plan gerektirir.",
+    "lseSdkMissing": "lse-data paketi kurulu değil. Çalıştırın: pip install \"lse-data[frames]\"",
     "reasoningEffortXhigh": "Çok yüksek",
     "reasoningEffortReset": "Seçilen model {{level}} düzeyini desteklemiyor; sağlayıcı varsayılanına sıfırlandı.",
     "timeDisplay": {
@@ -3220,13 +3228,16 @@
     "menu": "Özelliklere göz at",
     "close": "Özellik menüsünü kapat",
     "groups": {
+      "trade": "Trade",
       "research": "Günlük araştırma",
-      "analysis": "Uzmanlık analizleri",
-      "automation": "Otomasyon ve kurulum"
+      "system": "System"
     },
     "howTo": "{{feature}} nasıl kullanılır",
     "startResearch": "Araştırma asistanıyla başlayın",
     "descriptions": {
+      "journal": "Her işlemi kaydet, avantajını gözden geçir ve davranış hatalarını bul.",
+      "edgeLab": "Kurulumlarını olasılık olarak test et ve prop firm sınavını bunlarla değerlendir.",
+      "markets": "Kripto, ABD hisseleri ve döviz için canlı TradingView grafikleri.",
       "agent": "Araştırma sorunuzu sorun veya stratejinizi kendi sözcüklerinizle anlatın.",
       "reports": "Tamamlanan geriye dönük testleri inceleyin ve karşılaştırın.",
       "portfolio": "Bağlı hesapların bakiyelerini ve varlıklarını görün.",
@@ -3238,9 +3249,13 @@
       "settings": "Modelleri, veri kaynaklarını ve aracı kurum bağlantılarını yapılandırın.",
       "paperTrading": "Günlük işlemleri sanal fonlarla deneyin. Aracı kuruma emir gönderilmez.",
       "projects": "Hipotezleri, stratejileri, faktörleri ve notları arkalarındaki çalıştırmalarla birlikte tutun.",
-      "researchLab": "Maliyetleri, sabitlenmiş örneklem dışı parametreleri, faktör tanımlarını ve kaydedilmiş kanıtları sınayın."
+      "researchLab": "Maliyetleri, sabitlenmiş örneklem dışı parametreleri, faktör tanımlarını ve kaydedilmiş kanıtları sınayın.",
+      "desk": "Run a multi-step research playbook and follow its progress."
     },
     "instructions": {
+      "journal": "Bir işlem kaydet veya CSV içe aktar, sonra takvimde bir gün seçip not yaz ve Kova AI'dan değerlendirme iste.",
+      "edgeLab": "Bir soru seç, koşullarını ayarla ve her sayının yanındaki örneklem büyüklüğünü oku. Buradaki hiçbir şey geleceği tahmin etmez.",
+      "markets": "Grafiği değiştirmek için bir sembol seçin. Şerit izleme listesini gösterir. Grafikler yalnızca piyasa verisidir, yatırım tavsiyesi değildir.",
       "reports": "Önce araştırma asistanından bir stratejiyi geriye dönük test etmesini isteyin, ardından sonuçları burada açın. PDF ve diğer sohbet belgelerini özgün konuşmadan indirin.",
       "portfolio": "Bir hesap kaynağı ekleyip etkinleştirin, ardından varlıklarını yenileyin. Bu sayfa salt okunur bir hesap özeti sunar.",
       "alphaZoo": "Faktör tanımını okuyun, ardından sinyalleri değerlendirmek veya karşılaştırmak için piyasa ve tarih aralığı seçin. Adayları geriye dönük testle doğrulayın.",
@@ -3251,7 +3266,8 @@
       "settings": "Başlamak için bir model yapılandırın. Gerektikçe veri kaynakları veya aracı kurum bağlantıları ekleyin; kamuya açık piyasa araştırması için aracı kurum hesabı gerekmez.",
       "paperTrading": "Etkinse günlük mutabakat kapanıştan yaklaşık 30 dakika sonra yapılır. Yapay zekâ yalnızca sorunları inceler.",
       "projects": "Bir proje oluşturun ya da araştırma asistanının araştırmayı kaydederken başlatmasına izin verin. Fikir ve not eklemek, not revizyonlarını karşılaştırıp dışa aktarmak için bir projeyi açın. Sohbetin üstündeki çubuktan bir sohbete proje bağlayın.",
-      "researchLab": "Maliyetleri, sabitlenmiş örneklem dışı parametreleri, faktör tanımlarını ve kaydedilmiş kanıtları sınayın."
+      "researchLab": "Maliyetleri, sabitlenmiş örneklem dışı parametreleri, faktör tanımlarını ve kaydedilmiş kanıtları sınayın.",
+      "desk": "Describe the research goal and start a playbook. Open a run to follow each step and read its report."
     }
   },
   "analysis": {
@@ -3473,7 +3489,8 @@
     "dayReturn": "Günlük getiri",
     "fx": "Döviz işlemi",
     "convert": "Çevir",
-    "lots": "HK lot başına hisse"
+    "lots": "HK lot başına hisse",
+    "manageAutomations": "Manage in Automations ↗"
   },
   "shannon": {
     "regionLabel": "Shannon portföy analizi",

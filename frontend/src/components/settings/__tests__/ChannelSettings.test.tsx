@@ -842,7 +842,7 @@ describe("ChannelSettings config panel", () => {
     expect(screen.getByText(/create an app password/)).toBeInTheDocument();
     expect(screen.getByText(/it probes the IMAP login, the mailbox folder, and the SMTP login/)).toBeInTheDocument();
     expect(screen.getByText(/Tick Consent granted, then enable the channel/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open the Vibe-Trading docs" }))
+    expect(screen.getByRole("link", { name: "Open the Kova AI docs" }))
       .toHaveAttribute("href", "https://vibetrading.wiki/docs/");
 
     fireEvent.click(guideToggle);
@@ -889,7 +889,7 @@ describe("ChannelSettings config panel", () => {
     expect(screen.getByText(/ws:\/\/host:port\/path\?client_id=\.\.\.&token=\.\.\./)).toBeInTheDocument();
     expect(screen.getByText(/hot-swaps the server/)).toBeInTheDocument();
     expect(screen.getByText(/validates the SSL certificate\/key material/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open the Vibe-Trading docs" }))
+    expect(screen.getByRole("link", { name: "Open the Kova AI docs" }))
       .toHaveAttribute("href", "https://vibetrading.wiki/docs/");
 
     fireEvent.click(guideToggle);

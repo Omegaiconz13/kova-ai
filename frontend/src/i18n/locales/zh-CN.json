@@ -531,13 +531,16 @@
     "menu": "浏览功能",
     "close": "关闭功能菜单",
     "groups": {
+      "trade": "Trade",
       "research": "日常研究",
-      "analysis": "专项分析",
-      "automation": "自动化与设置"
+      "system": "System"
     },
     "howTo": "{{feature}}怎么用",
     "startResearch": "从研究助手开始",
     "descriptions": {
+      "journal": "记录每笔交易，复盘你的优势，找出行为漏洞。",
+      "edgeLab": "把交易形态当作概率来检验，并用它评估自营交易挑战。",
+      "markets": "加密货币、美股与外汇的 TradingView 实时图表。",
       "agent": "用自己的话提出研究问题，或描述要回测的策略。",
       "reports": "查看并比较已完成的回测结果。",
       "portfolio": "汇总已连接账户的资金和持仓。",
@@ -549,9 +552,13 @@
       "settings": "配置模型、数据源和券商连接。",
       "paperTrading": "使用模拟资金测试每日交易，不向券商发送订单。",
       "projects": "把假设、策略、因子和笔记连同背后的运行结果放在一起。",
-      "researchLab": "检验交易成本、锁定参数的样本外表现、因子定义和已保存的研究证据。"
+      "researchLab": "检验交易成本、锁定参数的样本外表现、因子定义和已保存的研究证据。",
+      "desk": "Run a multi-step research playbook and follow its progress."
     },
     "instructions": {
+      "journal": "记录一笔交易或导入 CSV，然后在日历中选择一天写笔记，并让 Kova AI 做复盘。",
+      "edgeLab": "选择问题、设置条件，并查看每个数字的样本量。这里的内容不预测未来。",
+      "markets": "点击品种标签切换图表。行情条显示自选列表。图表仅为行情数据，不构成投资建议。",
       "reports": "先在研究助手中描述策略并完成回测，再到这里打开结果。聊天生成的 PDF 等文档在原对话中下载。",
       "portfolio": "先添加并启用账户来源，再刷新获取持仓。此页为账户数据的只读汇总。",
       "alphaZoo": "先看因子定义，再选择市场和日期范围进行评测或比较。候选信号还需经过回测验证。",
@@ -562,10 +569,14 @@
       "settings": "初次使用先配置模型。按任务需要添加数据源或券商连接；研究公开行情无需连接券商账户。",
       "paperTrading": "启用后台后，收盘约 30 分钟后按日结算。常规结算不调用模型，异常时才由 Agent 诊断。",
       "projects": "可以新建课题，也可以让研究助手在保存研究时自动创建。打开课题即可添加想法和笔记、比较笔记修订并导出。在对话上方的栏中可以把课题关联到当前对话。",
-      "researchLab": "检验交易成本、锁定参数的样本外表现、因子定义和已保存的研究证据。"
+      "researchLab": "检验交易成本、锁定参数的样本外表现、因子定义和已保存的研究证据。",
+      "desk": "Describe the research goal and start a playbook. Open a run to follow each step and read its report."
     }
   },
   "layout": {
+    "journal": "交易日志",
+    "edgeLab": "优势实验室",
+    "markets": "实时行情",
     "home": "首页",
     "agent": "研究助手",
     "runtime": "交易状态",
@@ -595,7 +606,8 @@
     "sessionsLoadFailed": "无法加载会话。",
     "paperTrading": "模拟交易",
     "projects": "研究课题",
-    "researchLab": "研究实验室"
+    "researchLab": "研究实验室",
+    "desk": "Desk"
   },
   "projects": {
     "title": "研究课题",
@@ -1885,6 +1897,10 @@
     "apiKey": "API 密钥",
     "tushareTokenDesc": "用于中国 A 股、期货、基金和宏观数据。没填的话会自动改用 AKShare 的免费数据。",
     "gildataTokenDesc": "可选的海量数据：A 股复权日线、港股及指数原始行情、场外基金净值，以及中国宏观、公告和研报工具。",
+    "lseApiKey": "London Strategic Edge API 密钥",
+    "clearLseApiKey": "清除已保存的 LSE API 密钥",
+    "lseApiKeyDesc": "可选：London Strategic Edge Data（lse-data），提供 OHLCV K 线、宏观序列和期权链。付费数据源（CME Globex、Nasdaq TotalView）需要更高套餐。",
+    "lseSdkMissing": "未安装 lse-data 包。请运行：pip install \"lse-data[frames]\"",
     "timeDisplay": {
       "title": "时间显示",
       "description": "日内 K 线的时间带有交易所的时区。可以按你自己的时区显示，也可以按交易所时间显示。日线始终显示交易日日期。",
@@ -3473,7 +3489,8 @@
     "dayReturn": "单日涨跌幅",
     "fx": "模拟换汇",
     "convert": "兑换",
-    "lots": "港股每手股数"
+    "lots": "港股每手股数",
+    "manageAutomations": "Manage in Automations ↗"
   },
   "shannon": {
     "regionLabel": "香农持仓诊断",

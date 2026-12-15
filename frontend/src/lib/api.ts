@@ -770,6 +770,22 @@ export interface LabJob {
 export interface ScanJob { id: string; state: string; total: number; completed: number; failed: number; remaining: number; retries: number; last_error: string | null }
 export interface HistoryStorage { quota_bytes: number; retention_days: number; used_bytes: number; reserved_bytes: number; path: string }
 export interface HistorySpec { codes: string[]; start_date: string; end_date: string; interval: string; source?: string }
+export interface GatewayBarsRequest { codes: string[]; start_date: string; end_date: string; interval: string; max_rows?: number; source?: string }
+export interface GatewayBarRow { trade_date?: string; timestamp?: string; time?: string; open: number; high: number; low: number; close: number; volume?: number }
+export interface GatewayBarsResponse {
+  ok: boolean;
+  error?: string;
+  data?: Record<string, GatewayBarRow[] | { data?: GatewayBarRow[]; rows?: number; returned?: number; truncated?: boolean; policy?: string }>;
+}
+export interface MarketBarsResponse {
+  ok: boolean;
+  source?: string;
+  symbol?: string;
+  timeframe?: string;
+  needsApiKey?: boolean;
+  message?: string;
+  bars?: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }>;
+}
 export interface HistoryJob { auto_resume?: number; retry_at?: number; retry_count?: number; sources?: string[]; id: string; state: string; pinned: number; error: string | null; spec?: HistorySpec; rows?: number; completed_chunks?: number; total_chunks?: number }
 export interface GatewayCapabilities { history_datasets: { markets: string[]; intervals: string[]; sources: Array<{ source: string; markets: string[]; intervals: string[] | null; requires_auth: boolean }> } }
 export interface HistoryPlan { routes?: Record<string, { market: string; candidates: string[] }>; chunks: number; estimated_max_rows: number; estimated_uncompressed_bytes: number; storage: HistoryStorage }
@@ -783,6 +799,12 @@ export interface SoftwareUpdate {
 }
 
 export const api = {
+  gatewayBars: (body: GatewayBarsRequest) =>
+    request<GatewayBarsResponse>("/data/bars", { method: "POST", body: JSON.stringify(body) }, 60_000),
+  marketBars: (symbol: string, timeframe: string, limit = 1000) => {
+    const params = new URLSearchParams({ symbol, timeframe, limit: String(limit) });
+    return request<MarketBarsResponse>(`/api/markets/bars?${params}`, {}, 60_000);
+  },
   dataScans: () => request<ScanJob[]>("/data/scans"),
   createDataScan: (spec: HistorySpec) => request<ScanJob>("/data/scans", { method: "POST", body: JSON.stringify(spec) }),
   cancelDataScan: (id: string) => request<ScanJob>(`/data/scans/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
@@ -1474,6 +1496,9 @@ export interface DataSourceSettings {
   tushare_token_hint?: string | null;
   gildata_token_configured: boolean;
   gildata_token_hint?: string | null;
+  lse_api_key_configured?: boolean;
+  lse_api_key_hint?: string | null;
+  lse_sdk_installed?: boolean;
   baostock_supported: boolean;
   baostock_installed: boolean;
   baostock_message: string;
@@ -1487,6 +1512,8 @@ export interface UpdateDataSourceSettingsRequest {
   clear_tushare_token?: boolean;
   gildata_token?: string;
   clear_gildata_token?: boolean;
+  lse_api_key?: string;
+  clear_lse_api_key?: boolean;
   source_orders?: SourceOrderUpdate[];
 }
 

@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useSearchParams } from "react-router";
-import { Check, ChevronDown, Languages, Moon, Sun, Plus, Trash2, Pencil, MessageSquare, ChevronsLeft, ChevronsRight, Loader2, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Check, ChevronDown, Languages, Menu, Moon, Sun, Plus, Trash2, Pencil, MessageSquare, ChevronsLeft, ChevronsRight, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { safeGet, safeSet } from "@/lib/storage";
@@ -13,6 +14,8 @@ import { SUPPORTED_LANGUAGES } from "@/i18n";
 import { toast } from "sonner";
 import { SidebarNavigation } from "./SidebarNavigation";
 import { PageHelp } from "./PageHelp";
+
+type NavMode = "rail" | "pinned" | "hidden";
 
 // APP_VERSION is sourced from i18n locale files (app.version key) to keep a
 // single source of truth across the footer and every localised README.
@@ -31,7 +34,18 @@ export function Layout() {
   const pendingSessionActions = useRef(new Set<string>());
   const sseStatus = useAgentStore(s => s.sseStatus);
   const sseRetryAttempt = useAgentStore(s => s.sseRetryAttempt);
-  const [collapsed, setCollapsed] = useState(() => safeGet("qa-sidebar") === "collapsed");
+  // Sidebar state machine: icon rail (hover-reveal), pinned (locked open) or
+  // hidden. The saved `qa-sidebar` value keeps older tabs in sync.
+  const [navMode, setNavMode] = useState<NavMode>(() => {
+    const saved = safeGet("qa-sidebar");
+    if (saved === "expanded" || saved === "pinned") return "pinned";
+    if (saved === "hidden") return "hidden";
+    return "rail";
+  });
+  const [isHovered, setIsHovered] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const suppressHoverRef = useRef(false);
+  const isExpanded = navMode === "pinned" || (navMode === "rail" && isHovered);
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const sessionsPanelRef = useRef<HTMLDivElement>(null);
   const sessionsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -60,21 +74,66 @@ export function Layout() {
   }, [sessionsOpen]);
 
   useEffect(() => {
-    safeSet("qa-sidebar", collapsed ? "collapsed" : "expanded");
-  }, [collapsed]);
+    safeSet(
+      "qa-sidebar",
+      navMode === "pinned" ? "expanded" : navMode === "hidden" ? "hidden" : "collapsed",
+    );
+  }, [navMode]);
 
   useEffect(() => {
     const syncSidebarPreference = (event: StorageEvent) => {
       if (event.key !== null && event.key !== "qa-sidebar") return;
-      setCollapsed(safeGet("qa-sidebar") === "collapsed");
+      const saved = safeGet("qa-sidebar");
+      setIsHovered(false);
+      setNavMode(
+        saved === "expanded" || saved === "pinned" ? "pinned" : saved === "hidden" ? "hidden" : "rail",
+      );
     };
     window.addEventListener("storage", syncSidebarPreference);
     return () => window.removeEventListener("storage", syncSidebarPreference);
   }, []);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
+
+  // Selecting a nav option always drops the drawer back to the 60px icon rail.
+  const collapseToRail = () => {
+    setIsHovered(false);
+    if (navMode === "pinned") setNavMode("rail");
+    setMobileOpen(false);
+  };
+
+  const cycleNavMode = () => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setMobileOpen((open) => !open);
+      return;
+    }
+    setIsHovered(false);
+    setNavMode((prev) => {
+      const next = prev === "rail" ? "pinned" : prev === "pinned" ? "hidden" : "rail";
+      suppressHoverRef.current = next === "rail";
+      return next;
+    });
+  };
+
+  const handleSidebarEnter = () => {
+    if (navMode === "rail" && !suppressHoverRef.current) setIsHovered(true);
+  };
+
+  const handleSidebarLeave = () => {
+    setIsHovered(false);
+    suppressHoverRef.current = false;
+  };
+
   const loadSessions = useCallback(() => { void refreshSessions(); }, [refreshSessions]);
 
-  const isAgentPage = pathname === "/" || pathname.startsWith("/agent");
+  const isAgentPage = pathname === "/app" || pathname === "/agent" || pathname.startsWith("/agent/");
   const previousRoute = useRef<{ isAgentPage: boolean; sessionId: string | null } | null>(null);
   useEffect(() => {
     const previous = previousRoute.current;
@@ -134,30 +193,50 @@ export function Layout() {
       >
         {t('layout.skipToMain', { defaultValue: 'Skip to main content' })}
       </a>
-      {/* Sidebar */}
-      <aside
+      {/* Sidebar: 60px icon rail, hover-reveals to 260px, collapses on select. */}
+      <motion.aside
         aria-label={t('layout.sidebar', { defaultValue: 'Kova AI sidebar' })}
+        aria-hidden={navMode === "hidden" || undefined}
+        data-nav-mode={navMode}
+        data-expanded={isExpanded ? "true" : "false"}
+        onMouseEnter={handleSidebarEnter}
+        onMouseLeave={handleSidebarLeave}
+        initial={false}
+        animate={{
+          width: navMode === "hidden" ? "0px" : isExpanded ? "260px" : "60px",
+          opacity: navMode === "hidden" ? 0 : 1,
+        }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         className={cn(
-          "max-md:w-12 border-e border-border/60 bg-card flex flex-col shrink-0 transition-all duration-200 overflow-visible",
-          collapsed ? "w-12" : "w-64"
+          "hidden md:flex border-e border-border/60 bg-card flex-col shrink-0",
+          navMode === "hidden" ? "pointer-events-none overflow-hidden border-e-0" : "overflow-visible",
+          isExpanded ? "w-64" : "w-12",
+          "max-md:w-12",
         )}
       >
         {/* Brand */}
-        <div className={cn("border-b border-border/60", collapsed ? "p-2 flex justify-center" : "p-4 max-md:p-2 max-md:flex max-md:justify-center")}>
+        <div className={cn("border-b border-border/60", isExpanded ? "p-4" : "p-2 flex justify-center")}>
           <Link
-            to="/"
+            to="/app"
             aria-label="Kova AI"
-            className={cn("flex items-center", collapsed ? "justify-center" : "gap-2 max-md:justify-center")}
+            className={cn("flex items-center", isExpanded ? "gap-2" : "justify-center")}
           >
             <BrandMark className="h-6 w-6 shrink-0" />
-            {!collapsed && (
-              <span className="text-[15px] font-semibold tracking-tight max-md:hidden">Kova AI</span>
+            {isExpanded && (
+              <motion.span
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.15 }}
+                className="whitespace-nowrap text-[15px] font-semibold tracking-tight"
+              >
+                Kova AI
+              </motion.span>
             )}
           </Link>
         </div>
 
         {/* Nav */}
-        <SidebarNavigation collapsed={collapsed} />
+        <SidebarNavigation collapsed={!isExpanded} onNavigate={collapseToRail} allowFeatureMenu={false} />
 
         <button
           ref={sessionsTriggerRef}
@@ -167,20 +246,20 @@ export function Layout() {
           aria-controls="sidebar-sessions"
           title={t("layout.sessions")}
           onClick={() => setSessionsOpen((open) => !open)}
-          className={cn("mx-1 mt-2 flex items-center justify-center rounded-md border-t p-2 text-muted-foreground hover:bg-muted", !collapsed && "md:hidden")}
+          className={cn("mx-1 mt-2 flex items-center justify-center rounded-md border-t p-2 text-muted-foreground hover:bg-muted", isExpanded && "hidden")}
         >
           <MessageSquare className="h-4 w-4" />
         </button>
 
-        {/* Compact layouts keep history and new-chat actions in a disclosure. */}
-        {(!collapsed || sessionsOpen) && (
+        {/* Rail keeps history and new-chat actions in a disclosure; expanded shows them inline. */}
+        {(isExpanded || sessionsOpen) && (
           <div
             ref={sessionsPanelRef}
             id="sidebar-sessions"
             aria-label={t("layout.sessions")}
             className={cn("overflow-auto flex flex-col border-border/60", sessionsOpen
               ? "fixed inset-y-0 start-12 z-40 w-[min(18rem,calc(100vw-3rem))] border-e bg-card shadow-xl"
-              : "flex-1 border-t mt-2 max-md:hidden")}
+              : "flex-1 border-t mt-2")}
           >
             <div className="flex items-center justify-between px-4 py-2">
               <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -189,7 +268,7 @@ export function Layout() {
               </span>
               <Link
                 to="/agent"
-                onClick={() => setSessionsOpen(false)}
+                onClick={() => { setSessionsOpen(false); collapseToRail(); }}
                 aria-label={t('layout.newChat')}
                 className="flex items-center gap-1 p-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
                 title={t('layout.newChat')}
@@ -235,7 +314,7 @@ export function Layout() {
                     ) : (
                       <Link
                         to={`/agent?session=${s.session_id}`}
-                        onClick={() => setSessionsOpen(false)}
+                        onClick={() => { setSessionsOpen(false); collapseToRail(); }}
                         className={cn(
                           "flex-1 min-w-0 ps-3 pe-14 py-1.5 rounded-md text-xs transition-colors truncate block border-s-2",
                           isActive
@@ -289,17 +368,17 @@ export function Layout() {
           </div>
         )}
 
-        {/* Spacer when collapsed */}
-        {collapsed && <div className="flex-1" />}
+        {/* Spacer when compact */}
+        {!isExpanded && <div className="flex-1" />}
 
         {/* Footer */}
-        <div className={cn("mt-auto border-t border-border/60", collapsed ? "p-1 flex flex-col items-center gap-1" : "p-3 space-y-2 max-md:p-1 max-md:flex max-md:flex-col max-md:items-center max-md:gap-1 max-md:space-y-0")}>
-          {collapsed ? (
+        <div className={cn("mt-auto border-t border-border/60", !isExpanded ? "p-1 flex flex-col items-center gap-1" : "p-3 space-y-2")}>
+          {!isExpanded ? (
             <>
               <button onClick={toggle} className="p-1.5 text-muted-foreground hover:text-foreground rounded transition-colors" title={dark ? t('layout.light') : t('layout.dark')}>
                 {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
               </button>
-              <button onClick={() => setCollapsed(false)} className="p-1.5 text-muted-foreground hover:text-foreground rounded transition-colors" title={t('layout.expand')}>
+              <button onClick={() => { suppressHoverRef.current = false; setNavMode("pinned"); }} className="p-1.5 text-muted-foreground hover:text-foreground rounded transition-colors" title={t('layout.expand')}>
                 <ChevronsRight className="h-3.5 w-3.5 rtl:rotate-180" />
               </button>
               <LanguageSwitcher compact />
@@ -316,7 +395,7 @@ export function Layout() {
                 </button>
                 <div className="flex items-center gap-1 max-md:hidden">
                   <button
-                    onClick={() => setCollapsed(true)}
+                    onClick={() => { setIsHovered(false); setNavMode("rail"); }}
                     className="p-1.5 text-muted-foreground hover:text-foreground rounded transition-colors"
                     title={t('layout.collapse')}
                   >
@@ -339,10 +418,28 @@ export function Layout() {
             </>
           )}
         </div>
-      </aside>
+      </motion.aside>
 
       {/* Main */}
       <div className="relative flex-1 flex flex-col overflow-hidden">
+        {/* Sticky header with the Menu toggle: rail -> pinned -> hidden -> rail. */}
+        <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2.5">
+          <button
+            type="button"
+            aria-label="Menu"
+            title={
+              navMode === "rail"
+                ? "Pin navigation"
+                : navMode === "pinned"
+                  ? "Hide navigation"
+                  : "Show navigation"
+            }
+            onClick={cycleNavMode}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          >
+            <Menu className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </header>
         {sessionsError ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs">
             <span className="font-medium">{t("layout.sessionsLoadFailed")}</span>
@@ -353,11 +450,72 @@ export function Layout() {
             <Link to="/settings" className="text-primary underline">{t("layout.settings")}</Link>
           </div>
         ) : <ConnectionBanner status={sseStatus} retryAttempt={sseRetryAttempt} />}
-        <main id="main" className="flex-1 min-h-0 overflow-auto">
+        <main id="main" className="flex flex-1 min-h-0 flex-col overflow-auto">
           <PageHelp />
           <Outlet />
         </main>
       </div>
+
+      {/* Mobile drawer: full navigation on small screens, closed by X, backdrop or a link. */}
+      <AnimatePresence>
+        {mobileOpen && (
+          <div className="fixed inset-0 z-50 md:hidden">
+            <motion.div
+              aria-hidden="true"
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => setMobileOpen(false)}
+            />
+            <motion.aside
+              aria-label="Mobile navigation"
+              data-mobile-sidebar
+              initial={{ x: -280 }}
+              animate={{ x: 0 }}
+              exit={{ x: -280 }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute inset-y-0 start-0 flex w-[260px] max-w-[85vw] flex-col overflow-hidden border-e border-border/60 bg-card shadow-xl"
+            >
+              <div className="flex h-14 shrink-0 items-center justify-between border-b border-border/60 px-3">
+                <Link
+                  to="/app"
+                  aria-label="Kova AI"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex items-center gap-2"
+                >
+                  <BrandMark className="h-6 w-6 shrink-0" />
+                  <span className="text-[15px] font-semibold tracking-tight">Kova AI</span>
+                </Link>
+                <button
+                  type="button"
+                  aria-label="Close navigation"
+                  onClick={() => setMobileOpen(false)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                <SidebarNavigation collapsed={false} allowFeatureMenu={false} drawer onNavigate={() => setMobileOpen(false)} />
+              </div>
+              <div className="shrink-0 border-t border-border/60 p-2">
+                <div className="flex items-center justify-between">
+                  <button
+                    onClick={toggle}
+                    className="flex items-center gap-1.5 rounded p-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                    <span>{dark ? t('layout.light') : t('layout.dark')}</span>
+                  </button>
+                  <LanguageSwitcher />
+                </div>
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

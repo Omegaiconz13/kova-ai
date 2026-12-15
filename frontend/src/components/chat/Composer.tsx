@@ -72,6 +72,8 @@ interface Props {
   goalComposerActive: boolean;
   swarmMode: boolean;
   panels?: ReactNode;
+  /** Compact controls (provider, model, reasoning effort) shown inside the input box toolbar. */
+  toolbar?: ReactNode;
   onSubmit: (prompt: string, attachments: ComposerAttachment[]) => void;
   onCancel: () => void;
   onExport: () => void;
@@ -91,6 +93,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
   goalComposerActive,
   swarmMode,
   panels,
+  toolbar,
   onSubmit,
   onCancel,
   onExport,
@@ -326,7 +329,13 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
         </div>
       )}
       <LiveRuntimeControl />
-      <div className="flex items-end gap-2 rounded-2xl border border-border/60 bg-background p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_-12px_rgba(0,0,0,0.12)] transition-shadow focus-within:ring-2 focus-within:ring-primary/25 dark:bg-card">
+      {/* Input box: the textarea takes the full first line, the controls share a
+          toolbar row under it so neither squeezes the other on narrow screens. */}
+      <div className="flex items-center gap-2 rounded-2xl border border-border/60 bg-background p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_-12px_rgba(0,0,0,0.12)] transition-shadow focus-within:ring-2 focus-within:ring-primary/25 dark:bg-card">
+        {/* Textarea on the full first row; attach, model controls and export on
+            the second row. The send button sits outside this grid, pinned to the
+            far right and vertically centred against the whole input box. */}
+        <div className="shrink-0 self-center">
         <div className="relative" ref={uploadMenuRef}>
           <button
             ref={uploadMenuTriggerRef}
@@ -345,7 +354,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
             <div
               id="agent-more-options-menu"
               role="menu"
-              className="absolute bottom-full left-0 mb-2 w-52 rounded-xl border bg-background/95 backdrop-blur-sm shadow-lg py-1 z-50"
+              className="absolute bottom-full end-0 mb-2 w-52 rounded-xl border bg-background/95 backdrop-blur-sm shadow-lg py-1 z-50"
             >
               <button
                 type="button"
@@ -414,6 +423,8 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
             </div>
           )}
         </div>
+        </div>
+        <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
         <input
           ref={fileInputRef}
           type="file"
@@ -469,22 +480,29 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
           aria-label={t("agent.messageInputLabel")}
           aria-readonly={inputLocked}
           className={[
-            "min-h-[52px] flex-1 resize-none overflow-y-auto bg-transparent px-3 py-3 text-sm outline-none max-h-32",
+            "col-span-2 row-start-1 min-h-[52px] w-full resize-none overflow-y-auto bg-transparent px-3 py-3 text-sm outline-none max-h-32",
             inputLocked ? "cursor-not-allowed text-muted-foreground/70" : "",
           ].join(" ")}
           readOnly={inputLocked}
         />
+        {toolbar && (
+          <div data-composer-toolbar className="col-start-1 row-start-2 flex min-w-0 items-center gap-1">
+            {toolbar}
+          </div>
+        )}
         {showExport && (
           <button
             type="button"
             onClick={onExport}
             disabled={!canExport}
-            className="h-10 px-3 rounded-xl border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:pointer-events-none"
+            className="col-start-2 row-start-2 h-10 justify-self-end rounded-xl border px-3 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
             title={t("agent.exportChat")}
           >
             <Download className="h-4 w-4" />
           </button>
         )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1 self-center">
         {streaming && canQueue && input.trim() && (
           <button
             type="submit"
@@ -516,6 +534,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
             <Send className="h-4 w-4" />
           </button>
         )}
+        </div>
       </div>
       <p className="px-1 text-[11px] text-muted-foreground">{t("agent.inputHint")}</p>
     </form>

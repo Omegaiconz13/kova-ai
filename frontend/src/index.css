@@ -4,15 +4,22 @@
 
 @layer base {
   :root {
-    /* Kova AI palette (Concept B — Aligned Axis)
-       Obsidian #0A0E17 · Slate Terminal #111827 · Signal Emerald #10B981
-       Electric Cyan #06B6D4 · Cloud White #F8FAFC · Muted Steel #64748B */
-    --kova-obsidian: #0a0e17;
-    --kova-slate: #111827;
-    --kova-emerald: #10b981;
-    --kova-cyan: #06b6d4;
-    --kova-cloud: #f8fafc;
-    --kova-steel: #64748b;
+    /* Kova AI palette — Pure Black 60-30-10
+       60% Base        Pure Black   #000000
+       30% Surfaces    Carbon Panel #0B0B0D · Graphite Lift #141418
+                       Borders #232329
+       10% Accents     Netflix Red #E50914 · Ice Blue #38BDF8
+       Text            #F5F5F7 · Muted #8E8E95 · Gain #22C55E · Loss #E50914 */
+    --kova-pure-black: #000000;
+    --kova-carbon-panel: #0b0b0d;
+    --kova-graphite-lift: #141418;
+    --kova-border: #232329;
+    --kova-red: #e50914;
+    --kova-ice: #38bdf8;
+    --kova-text: #f5f5f7;
+    --kova-muted: #8e8e95;
+    --kova-gain: #22c55e;
+    --kova-loss: #e50914;
 
     /* Light mode surfaces */
     --background: 210 20% 98%;
@@ -27,9 +34,9 @@
     --popover: 0 0% 100%;
     --popover-foreground: 222 39% 8%;
 
-    /* Brand accent — Signal Emerald. Dark ink on it keeps 6.9:1 contrast. */
-    --primary: 160 84% 39%;
-    --primary-foreground: 222 39% 6%;
+    /* Brand accent — Netflix Red. White on it measures 4.8:1. */
+    --primary: 357 92% 47%;
+    --primary-foreground: 0 0% 100%;
 
     --muted: 215 16% 95%;
     --muted-foreground: 215 16% 40%;
@@ -39,10 +46,10 @@
     --radius: 0.5rem;
 
     /* Semantic colors */
-    --success: 160 84% 33%;
-    --danger: 0 84% 60%;
+    --success: 142 71% 39%;
+    --danger: 357 92% 42%;
     --warning: 38 92% 50%;
-    --info: 189 95% 40%;
+    --info: 198 93% 42%;
 
     /* Chart tokens */
     --chart-grid: 215 16% 90%;
@@ -56,37 +63,36 @@
     /* Dark mode: 4-level surface system. Keep >=5 lightness points between
        adjacent surfaces — smaller deltas are indistinguishable on most
        panels (sidebar vs main blended at 5%/8%). */
-    --background: 222 39% 6%;      /* Obsidian #0A0E17 */
-    --foreground: 210 3% 98%;      /* Cloud White #F8FAFC */
-    --card: 221 39% 11%;           /* Slate Terminal #111827 */
-    --card-foreground: 210 3% 98%;
+    --background: 0 0% 0%;         /* 60% Pure Black #000000 */
+    --foreground: 240 1% 96.5%;    /* #F5F5F7 */
+    --card: 240 1% 4.7%;           /* 30% Carbon Panel #0B0B0D */
+    --card-foreground: 240 1% 96.5%;
 
-    --popover: 221 34% 14%;        /* slightly lighter than card */
-    --popover-foreground: 210 3% 98%;
+    --popover: 240 2% 8.6%;        /* 30% Graphite Lift #141418 */
+    --popover-foreground: 240 1% 96.5%;
 
-    --primary: 160 84% 45%;        /* Signal Emerald */
-    /* Dark ink, not white: white on emerald measures 2.5:1, below the 3:1
-       floor for a control; this ink measures 8.6:1. */
-    --primary-foreground: 222 39% 6%;
+    --primary: 357 92% 47%;        /* 10% Netflix Red #E50914 */
+    /* White on Netflix Red measures 4.8:1, above the 4.5:1 text floor. */
+    --primary-foreground: 0 0% 100%;
 
-    --muted: 221 30% 16%;          /* surface-2 */
-    --muted-foreground: 215 16% 65%;  /* Muted Steel, lifted for dark bg */
-    --destructive: 0 62% 60%;
-    --destructive-foreground: 222 39% 6%;
-    --border: 221 25% 22%;         /* surface-3 */
+    --muted: 240 2% 8.6%;          /* Graphite Lift — hover / elevated input */
+    --muted-foreground: 240 3% 57%;    /* Muted #8E8E95 */
+    --destructive: 357 92% 47%;    /* Loss #E50914 */
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 3% 14.9%;        /* #232329 */
 
     /* Semantic colors */
-    --success: 160 84% 45%;
-    --danger: 0 62% 55%;
+    --success: 142 71% 45%;        /* Gain #22C55E */
+    --danger: 357 92% 47%;         /* Loss #E50914 */
     --warning: 38 92% 55%;
-    --info: 189 95% 55%;           /* Electric Cyan */
+    --info: 198 93% 60%;           /* Ice Blue #38BDF8 */
 
     /* Chart tokens */
-    --chart-grid: 221 25% 16%;
-    --chart-text: 215 16% 55%;
-    --chart-axis: 221 25% 26%;
-    --chart-compare-a: #10b981;
-    --chart-compare-b: #06b6d4;
+    --chart-grid: 240 3% 10%;
+    --chart-text: 240 3% 57%;
+    --chart-axis: 240 3% 21%;
+    --chart-compare-a: #22c55e;
+    --chart-compare-b: #38bdf8;
   }
 
   * { @apply border-border; }

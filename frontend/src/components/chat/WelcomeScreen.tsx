@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, ChevronDown, TrendingUp, Globe, Sparkles, Users, UserCircle2, NotebookPen, Landmark, Gem, Search, WalletCards } from "lucide-react";
 import { BrandMark } from "@/components/common/BrandMark";
@@ -283,7 +284,7 @@ export function WelcomeScreen({ onExample }: Props) {
           {QUICK_ACTIONS.map((action) => {
             const isActive = action.titleKey === activeAction;
             return (
-              <button
+              <motion.button
                 key={action.titleKey}
                 type="button"
                 aria-pressed={isActive}
@@ -291,10 +292,13 @@ export function WelcomeScreen({ onExample }: Props) {
                   setActiveAction(action.titleKey);
                   onExample(t(action.promptKey as any));
                 }}
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.97 }}
+                transition={{ duration: 0.16 }}
                 className={
                   isActive
                     ? "group flex min-h-24 items-center justify-between rounded-xl border border-primary/35 bg-primary/[0.08] px-4 py-3 text-start text-primary shadow-sm transition-all hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                    : "group flex min-h-24 items-center justify-between rounded-xl border border-border/70 bg-card/70 px-4 py-3 text-start transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    : "group flex min-h-24 items-center justify-between rounded-xl border border-border/70 bg-card/70 px-4 py-3 text-start transition-all hover:border-primary/40 hover:bg-card hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 }
               >
                 <span className="flex items-center gap-2 text-sm font-medium">
@@ -304,7 +308,7 @@ export function WelcomeScreen({ onExample }: Props) {
                   {t(action.titleKey as any)}
                 </span>
                 <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" aria-hidden="true" />
-              </button>
+              </motion.button>
             );
           })}
         </div>

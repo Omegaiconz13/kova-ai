@@ -1,5 +1,4 @@
 import { PaperSnapshot } from "./PaperSnapshot";
-import { AutomationPanel } from "./AutomationPanel";
 import { PersonalStrategy, Curve } from "./PersonalStrategy";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -112,7 +111,7 @@ export function PaperTrading() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
         {!snapshot && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={automatic} onChange={e=>setAutomatic(e.target.checked)}/>{t("paper.daily")}</label>}
-        <Link className={primary} to="/" state={{ paperDraft: snapshot || automatic ? draft : draft+" · automatic=false" }}>
+        <Link className={primary} to="/app" state={{ paperDraft: snapshot || automatic ? draft : draft+" · automatic=false" }}>
           {run
             ? t("paper.fromRun")
             : snapshot && source
@@ -189,7 +188,7 @@ export function PaperTrading() {
                   {!account.daily && !account.comparison?.stopped && (
                     <Link
                       className="text-primary"
-                      to="/"
+                      to="/app"
                       state={{
                         paperDraft:
                           t("paper.updatePrompt") + " · id=" + account.id,
@@ -201,7 +200,7 @@ export function PaperTrading() {
                   {account.comparison && !account.comparison.stopped && (
                     <Link
                       className="text-muted-foreground"
-                      to="/"
+                      to="/app"
                       state={{
                         paperDraft:
                           t("paper.stopTracking") + " · id=" + account.id,
@@ -212,7 +211,11 @@ export function PaperTrading() {
                   )}
                 </div>
               </div>
-              {!account.comparison?.stopped && <AutomationPanel key={account.id} account={account.id} updated={()=>setRefresh(n=>n+1)} />}
+              {!account.comparison?.stopped && (
+                <Link to="/scheduled" className="inline-flex text-sm text-primary hover:underline">
+                  {t("paper.manageAutomations", { defaultValue: "Manage in Automations ↗" })}
+                </Link>
+              )}
               {(account.daily?.diagnosis || account.daily?.agent_error) && !account.comparison?.stopped && (
                 <section role="status" className="rounded-lg bg-muted/50 px-4 py-3">
                   {account.daily.diagnosis && <p>{account.daily.diagnosis}</p>}

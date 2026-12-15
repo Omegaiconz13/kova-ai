@@ -1,11 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { Menu, Workflow, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Menu, X } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { isNavigationActive, NAVIGATION_GROUPS } from "./navigation";
 
-export function SidebarNavigation({ collapsed }: { collapsed: boolean }) {
+export function SidebarNavigation({
+  collapsed,
+  onNavigate,
+  allowFeatureMenu = true,
+  drawer = false,
+}: {
+  collapsed: boolean;
+  /** Called after a destination is chosen — the sidebar uses it to collapse to the rail. */
+  onNavigate?: () => void;
+  /** Compact mode on mobile needs the browse-features disclosure; the icon rail does not. */
+  allowFeatureMenu?: boolean;
+  /** Mobile drawer: always show labels, even below the md breakpoint. */
+  drawer?: boolean;
+}) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -37,25 +51,52 @@ export function SidebarNavigation({ collapsed }: { collapsed: boolean }) {
     };
   }, [menuOpen]);
 
-  const groups = (compact: boolean, drawer = false) => NAVIGATION_GROUPS.map(({ id, items }) => (
-    <section key={id} aria-label={t(`navigation.groups.${id}`)} className={cn(id !== "research" && "border-t border-border/60 pt-2")}>
+  const handleNavigate = () => {
+    setMenuOpen(false);
+    onNavigate?.();
+  };
+
+  const groups = (compact: boolean, drawer = false) => NAVIGATION_GROUPS.map(({ id, items }, groupIndex) => (
+    <section key={id} aria-label={t(`navigation.groups.${id}`)} className={cn(groupIndex > 0 && "border-t border-border/60 pt-2")}>
       {!compact && <p className={cn("mb-1 px-3 text-[10px] font-medium text-muted-foreground/70", !drawer && "max-md:hidden")}>{t(`navigation.groups.${id}`)}</p>}
       <div className="space-y-0.5">
-        {(id === "research" ? [items[0], { id: "desk", to: "/desk", icon: Workflow } as const, ...items.slice(1)] : items)
+        {items
           .map(({ id: itemId, to, icon: Icon }) => {
-          const label = itemId === "desk" ? t("desk.title") : t(`layout.${itemId}`);
+          const label = t(`layout.${itemId}`);
           const active = isNavigationActive(to, pathname);
           return (
             <Link key={to} to={to} aria-label={label} aria-current={active ? "page" : undefined}
-              title={`${label} — ${itemId === "desk" ? t("desk.description") : t(`navigation.descriptions.${itemId}`)}`}
-              onClick={() => setMenuOpen(false)}
-              className={cn("flex items-center rounded-md text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+              title={`${label} — ${t(`navigation.descriptions.${itemId}`)}`}
+              onClick={handleNavigate}
+              className={cn("relative flex items-center rounded-md text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
                 compact ? "justify-center px-2 py-1.5" : "gap-3 px-3 py-1.5",
                 !compact && !drawer && "max-md:justify-center max-md:px-2",
-                active ? "bg-primary/10 text-primary font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
+                active ? "text-primary font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
             >
-              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {!compact && <span className={cn(!drawer && "max-md:hidden")}>{label}</span>}
+              {active ? (
+                <motion.span
+                  layoutId={drawer ? "sidebar-active-pill-drawer" : "sidebar-active-pill"}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-md"
+                  style={{ backgroundColor: "rgba(229,9,20,0.10)", borderInlineStart: "2px solid #E50914" }}
+                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                />
+              ) : null}
+              <Icon className="relative z-10 h-4 w-4 shrink-0" aria-hidden="true" />
+              <AnimatePresence initial={false}>
+                {!compact && (
+                  <motion.span
+                    key="label"
+                    initial={{ opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -6 }}
+                    transition={{ duration: 0.15 }}
+                    className={cn("relative z-10 whitespace-nowrap", !drawer && "max-md:hidden")}
+                  >
+                    {label}
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </Link>
           );
         })}
@@ -66,13 +107,15 @@ export function SidebarNavigation({ collapsed }: { collapsed: boolean }) {
   return (
     <>
       <nav aria-label={t("layout.mainNavigation")}
-        className={cn("max-h-[60vh] shrink-0 overflow-y-auto space-y-3", collapsed ? "p-1" : "p-2 max-md:p-1")}
+        className={cn("max-h-[60vh] shrink-0 overflow-y-auto overflow-x-hidden space-y-3", collapsed ? "p-1" : "p-2 max-md:p-1")}
       >
-        <button ref={triggerRef} type="button" aria-label={t("navigation.menu")} title={t("navigation.menu")}
-          aria-expanded={menuOpen} aria-controls="sidebar-feature-menu" onClick={() => setMenuOpen((open) => !open)}
-          className={cn("flex w-full justify-center rounded-md border border-border/60 p-2 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40", !collapsed && "md:hidden")}
-        ><Menu className="h-4 w-4" aria-hidden="true" /></button>
-        {groups(collapsed)}
+        {allowFeatureMenu && (
+          <button ref={triggerRef} type="button" aria-label={t("navigation.menu")} title={t("navigation.menu")}
+            aria-expanded={menuOpen} aria-controls="sidebar-feature-menu" onClick={() => setMenuOpen((open) => !open)}
+            className={cn("flex w-full justify-center rounded-md border border-border/60 p-2 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40", !collapsed && "md:hidden")}
+          ><Menu className="h-4 w-4" aria-hidden="true" /></button>
+        )}
+        {groups(collapsed, drawer)}
       </nav>
       {menuOpen && (
         <nav ref={panelRef} id="sidebar-feature-menu" aria-label={t("navigation.menu")}

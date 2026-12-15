@@ -60,6 +60,8 @@ export function Settings() {
   const [features, setFeatures] = useState<GildataFeature[]>([]);
   const [gildataToken, setGildataToken] = useState("");
   const [clearGildataToken, setClearGildataToken] = useState(false);
+  const [lseApiKey, setLseApiKey] = useState("");
+  const [clearLseApiKey, setClearLseApiKey] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dataSaving, setDataSaving] = useState(false);
@@ -279,6 +281,8 @@ export function Settings() {
         gildata_features: features,
         gildata_token: isDesktop ? undefined : gildataToken.trim() || undefined,
         clear_gildata_token: isDesktop ? false : clearGildataToken,
+        lse_api_key: isDesktop ? undefined : lseApiKey.trim() || undefined,
+        clear_lse_api_key: isDesktop ? false : clearLseApiKey,
       });
       if (desktop && (tushareToken.trim() || clearTushareToken)) {
         await desktop.setCredential(
@@ -292,13 +296,21 @@ export function Settings() {
           clearGildataToken ? null : gildataToken.trim(),
         );
       }
+      if (desktop && (lseApiKey.trim() || clearLseApiKey)) {
+        await desktop.setCredential(
+          "LSE_API_KEY",
+          clearLseApiKey ? null : lseApiKey.trim(),
+        );
+      }
       setDataSettings(updated);
       setTushareToken("");
       setClearTushareToken(false);
       setGildataToken("");
       setClearGildataToken(false);
+      setLseApiKey("");
+      setClearLseApiKey(false);
       toast.success(t("settings.dataSourceSettingsSaved"));
-      if (desktop && (tushareToken.trim() || clearTushareToken || gildataToken.trim() || clearGildataToken)) {
+      if (desktop && (tushareToken.trim() || clearTushareToken || gildataToken.trim() || clearGildataToken || lseApiKey.trim() || clearLseApiKey)) {
         toast.info(t("settings.desktopCredentialRestarting"));
         await desktop.restartBackend();
       }
@@ -398,6 +410,9 @@ export function Settings() {
     ? t("settings.configured")
     : t("settings.keepCurrentToken");
   const gildataStatus = dataSettings.gildata_token_configured
+    ? t("settings.configured")
+    : t("settings.keepCurrentToken");
+  const lseStatus = dataSettings.lse_api_key_configured
     ? t("settings.configured")
     : t("settings.keepCurrentToken");
 
@@ -724,6 +739,44 @@ export function Settings() {
                   {t("settings.clearGildataToken")}
                 </label>
               </div>
+            </label>
+
+            <label className="grid gap-2">
+              <span className={labelClass}>{t("settings.lseApiKey")}</span>
+              <div className="relative">
+                <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <input
+                  type="password"
+                  value={lseApiKey}
+                  onChange={(event) => setLseApiKey(event.target.value)}
+                  className={`${fieldClass} ps-9`}
+                  placeholder={lseStatus}
+                  autoComplete="current-password"
+                  disabled={clearLseApiKey}
+                />
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <span className={hintClass}>
+                  {t("settings.lseApiKeyDesc", {
+                    defaultValue: "Optional London Strategic Edge Data key.",
+                  })}
+                </span>
+                <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={clearLseApiKey}
+                    onChange={(event) => {
+                      setClearLseApiKey(event.target.checked);
+                      if (event.target.checked) setLseApiKey("");
+                    }}
+                    className="h-3.5 w-3.5 accent-primary"
+                  />
+                  {t("settings.clearLseApiKey")}
+                </label>
+              </div>
+              {dataSettings.lse_sdk_installed === false && (
+                <span className={hintClass}>{t("settings.lseSdkMissing")}</span>
+              )}
             </label>
 
             <fieldset id="gildata-settings" disabled={dataSaving} className="grid gap-2 rounded-md border p-3">

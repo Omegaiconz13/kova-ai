@@ -1,29 +1,61 @@
-import { FlaskConical, Activity, BarChart3, Bot, CalendarClock, CandlestickChart, FileText, FolderKanban, Layers, Settings, WalletCards } from "lucide-react";
+import {
+  Activity,
+  BookOpen,
+  Briefcase,
+  CalendarClock,
+  CandlestickChart,
+  FileBarChart,
+  FlaskConical,
+  FolderKanban,
+  Gauge,
+  GitCompareArrows,
+  Layers,
+  MessageSquare,
+  Settings,
+  Sliders,
+  Wallet,
+  Workflow,
+} from "lucide-react";
 
 export const NAVIGATION_GROUPS = [
-  { id: "research", items: [
-    { id: "agent", to: "/", icon: Bot },
-    { id: "reports", to: "/reports", icon: FileText },
-    { id: "projects", to: "/projects", icon: FolderKanban },
-    { id: "paperTrading", to: "/paper-trading", icon: FlaskConical },
-    { id: "portfolio", to: "/portfolio", icon: WalletCards },
-  ] },
-  { id: "analysis", items: [
-    { id: "alphaZoo", to: "/alpha-zoo", icon: Layers },
-    { id: "researchLab", to: "/research-lab", icon: FlaskConical },
-    { id: "optionsLab", to: "/options", icon: CandlestickChart },
-    { id: "correlation", to: "/correlation", icon: BarChart3 },
-  ] },
-  { id: "automation", items: [
-    { id: "scheduled", to: "/scheduled", icon: CalendarClock },
-    { id: "runtime", to: "/runtime", icon: Activity },
-    { id: "settings", to: "/settings", icon: Settings },
-  ] },
+  {
+    id: "trade",
+    items: [
+      { id: "agent", to: "/app", icon: MessageSquare },
+      { id: "markets", to: "/charts", icon: CandlestickChart },
+      { id: "paperTrading", to: "/paper-trading", icon: Wallet },
+      { id: "portfolio", to: "/portfolio", icon: Briefcase },
+      { id: "journal", to: "/journal", icon: BookOpen },
+    ],
+  },
+  {
+    id: "research",
+    items: [
+      { id: "desk", to: "/desk", icon: Workflow },
+      { id: "reports", to: "/reports", icon: FileBarChart },
+      { id: "projects", to: "/projects", icon: FolderKanban },
+      { id: "edgeLab", to: "/edge-lab", icon: Gauge },
+      { id: "researchLab", to: "/research-lab", icon: FlaskConical },
+      { id: "alphaZoo", to: "/alpha-zoo", icon: Layers },
+      { id: "optionsLab", to: "/options", icon: Sliders },
+      { id: "correlation", to: "/correlation", icon: GitCompareArrows },
+    ],
+  },
+  {
+    id: "system",
+    items: [
+      { id: "scheduled", to: "/scheduled", icon: CalendarClock },
+      { id: "runtime", to: "/runtime", icon: Activity },
+      { id: "settings", to: "/settings", icon: Settings },
+    ],
+  },
 ] as const;
 
 export type NavigationItem = typeof NAVIGATION_GROUPS[number]["items"][number];
 
 export function isNavigationActive(to: string, pathname: string): boolean {
-  return to === "/" ? pathname === "/" || pathname === "/agent"
-    : pathname === to || pathname.startsWith(`${to}/`);
+  if (to === "/app") {
+    return pathname === "/app" || pathname === "/agent" || pathname.startsWith("/agent/");
+  }
+  return pathname === to || pathname.startsWith(`${to}/`);
 }

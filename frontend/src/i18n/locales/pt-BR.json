@@ -537,13 +537,16 @@
     "menu": "Explorar recursos",
     "close": "Fechar menu de recursos",
     "groups": {
+      "trade": "Trade",
       "research": "Pesquisa cotidiana",
-      "analysis": "Análise especializada",
-      "automation": "Automação e configuração"
+      "system": "System"
     },
     "howTo": "Como usar {{feature}}",
     "startResearch": "Comece com o assistente de pesquisa",
     "descriptions": {
+      "journal": "Registre cada operação, revise sua vantagem e encontre falhas de comportamento.",
+      "edgeLab": "Teste seus setups como probabilidades e avalie com elas um desafio de prop firm.",
+      "markets": "Gráficos ao vivo do TradingView para cripto, ações dos EUA e câmbio.",
       "agent": "Faça uma pergunta de pesquisa ou descreva uma estratégia com suas palavras.",
       "reports": "Veja e compare backtests concluídos.",
       "portfolio": "Veja saldos e posições das contas conectadas.",
@@ -555,9 +558,13 @@
       "settings": "Configure modelos, fontes de dados e conexões de corretoras.",
       "paperTrading": "Teste operações diárias com recursos fictícios. Nenhuma ordem é enviada à corretora.",
       "projects": "Mantenha hipóteses, estratégias, fatores e notas junto com as execuções que as sustentam.",
-      "researchLab": "Verifique custos, parâmetros fixados fora da amostra, fórmulas de fatores e evidências salvas."
+      "researchLab": "Verifique custos, parâmetros fixados fora da amostra, fórmulas de fatores e evidências salvas.",
+      "desk": "Run a multi-step research playbook and follow its progress."
     },
     "instructions": {
+      "journal": "Registre uma operação ou importe um CSV, escolha um dia no calendário para escrever notas e peça ao Kova AI uma reflexão.",
+      "edgeLab": "Escolha uma pergunta, ajuste as condições e leia o tamanho da amostra em cada número. Nada aqui prevê o futuro.",
+      "markets": "Escolha um ativo para trocar o gráfico. A faixa mostra a lista. Os gráficos são dados de mercado, não recomendação.",
       "reports": "Primeiro peça ao assistente um backtest de uma estratégia e abra os resultados aqui. Baixe PDFs e documentos gerados no chat na conversa original.",
       "portfolio": "Adicione e habilite uma fonte de conta e atualize as posições. Esta página resume os dados das contas em modo somente leitura.",
       "alphaZoo": "Leia a definição do fator e escolha mercado e período para avaliar ou comparar sinais. Valide os candidatos com um backtest.",
@@ -568,10 +575,14 @@
       "settings": "Configure um modelo para começar. Adicione dados ou conexões de corretoras conforme necessário; pesquisas com dados públicos de mercado não exigem conta em corretora.",
       "paperTrading": "Quando ativada, a liquidação diária ocorre cerca de 30 minutos após o fechamento. A IA só analisa falhas.",
       "projects": "Crie um projeto ou deixe o assistente de pesquisa iniciar um ao salvar uma pesquisa. Abra um projeto para adicionar ideias e notas, comparar revisões de notas e exportá-las. Vincule um projeto a um chat pela barra acima da conversa.",
-      "researchLab": "Verifique custos, parâmetros fixados fora da amostra, fórmulas de fatores e evidências salvas."
+      "researchLab": "Verifique custos, parâmetros fixados fora da amostra, fórmulas de fatores e evidências salvas.",
+      "desk": "Describe the research goal and start a playbook. Open a run to follow each step and read its report."
     }
   },
   "layout": {
+    "journal": "Diário de operações",
+    "edgeLab": "Laboratório de vantagem",
+    "markets": "Mercados ao vivo",
     "home": "Início",
     "agent": "Assistente de pesquisa",
     "runtime": "Estado das operações",
@@ -601,7 +612,8 @@
     "sessionsLoadFailed": "Não foi possível carregar as conversas.",
     "paperTrading": "Negociação simulada",
     "projects": "Projetos de pesquisa",
-    "researchLab": "Laboratório de pesquisa"
+    "researchLab": "Laboratório de pesquisa",
+    "desk": "Desk"
   },
   "projects": {
     "title": "Projetos de pesquisa",
@@ -1891,6 +1903,10 @@
     "apiKey": "Chave de API",
     "tushareTokenDesc": "Usado para ações A da China, futuros, fundos e dados macro. Se não for definido, o projeto volta para o AKShare, quando disponível.",
     "gildataTokenDesc": "Dados opcionais da Gildata: preços diários ajustados de ações A, preços brutos de Hong Kong e índices, valores patrimoniais de fundos não negociados em bolsa e ferramentas de macroeconomia, comunicados e pesquisa da China.",
+    "lseApiKey": "Chave de API da London Strategic Edge",
+    "clearLseApiKey": "Apagar a chave de API da LSE salva",
+    "lseApiKeyDesc": "Opcional: London Strategic Edge Data (lse-data) para candles OHLCV, séries macro e cadeias de opções. Feeds pagos (CME Globex, Nasdaq TotalView) exigem um plano superior.",
+    "lseSdkMissing": "O pacote lse-data não está instalado. Execute: pip install \"lse-data[frames]\"",
     "timeDisplay": {
       "title": "Exibição de horário",
       "description": "Os horários das barras intradiárias incluem o fuso horário da bolsa. Mostre-os no seu próprio fuso ou no horário da bolsa. Barras diárias sempre mostram a data do pregão.",
@@ -3473,7 +3489,8 @@
     "dayReturn": "Retorno diário",
     "fx": "Câmbio",
     "convert": "Converter",
-    "lots": "Ações por lote de Hong Kong"
+    "lots": "Ações por lote de Hong Kong",
+    "manageAutomations": "Manage in Automations ↗"
   },
   "shannon": {
     "regionLabel": "Diagnóstico de carteira Shannon",

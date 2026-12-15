@@ -537,13 +537,16 @@
     "menu": "Jelajahi fitur",
     "close": "Tutup menu fitur",
     "groups": {
+      "trade": "Trade",
       "research": "Riset sehari-hari",
-      "analysis": "Analisis khusus",
-      "automation": "Otomatisasi & pengaturan"
+      "system": "System"
     },
     "howTo": "Cara menggunakan {{feature}}",
     "startResearch": "Mulai dengan asisten riset",
     "descriptions": {
+      "journal": "Catat setiap transaksi, tinjau keunggulan Anda, dan temukan kebocoran perilaku.",
+      "edgeLab": "Uji setup sebagai probabilitas, lalu nilai tantangan prop firm dengannya.",
+      "markets": "Grafik TradingView langsung untuk kripto, saham AS, dan valas.",
       "agent": "Ajukan pertanyaan riset atau jelaskan strategi dengan kata-kata sendiri.",
       "reports": "Lihat dan bandingkan backtest yang telah selesai.",
       "portfolio": "Lihat saldo dan posisi dari akun yang terhubung.",
@@ -555,9 +558,13 @@
       "settings": "Atur model, sumber data, dan koneksi broker.",
       "paperTrading": "Uji transaksi harian dengan dana virtual. Tidak ada pesanan yang dikirim ke broker.",
       "projects": "Simpan hipotesis, strategi, faktor, dan catatan bersama run yang mendasarinya.",
-      "researchLab": "Periksa biaya, parameter terkunci di luar sampel, rumus faktor, dan bukti tersimpan."
+      "researchLab": "Periksa biaya, parameter terkunci di luar sampel, rumus faktor, dan bukti tersimpan.",
+      "desk": "Run a multi-step research playbook and follow its progress."
     },
     "instructions": {
+      "journal": "Catat transaksi atau impor CSV, lalu pilih hari di kalender untuk menulis catatan dan minta Kova AI melakukan refleksi.",
+      "edgeLab": "Pilih pertanyaan, atur kondisinya, dan baca ukuran sampel pada setiap angka. Tidak ada yang memprediksi masa depan di sini.",
+      "markets": "Pilih chip simbol untuk mengganti grafik. Ticker menampilkan daftar pantau. Grafik hanya data pasar, bukan saran.",
       "reports": "Minta asisten melakukan backtest strategi terlebih dahulu, lalu buka hasilnya di sini. Unduh PDF dan dokumen yang dibuat di chat dari percakapan asal.",
       "portfolio": "Tambahkan dan aktifkan sumber akun, lalu perbarui posisi. Halaman ini merangkum data akun dalam mode baca saja.",
       "alphaZoo": "Baca definisi faktor, lalu pilih pasar dan rentang tanggal untuk mengevaluasi atau membandingkan sinyal. Validasi kandidat dengan backtest.",
@@ -568,10 +575,14 @@
       "settings": "Atur model untuk memulai. Tambahkan data atau koneksi broker sesuai kebutuhan; riset data pasar publik tidak memerlukan akun broker.",
       "paperTrading": "Jika aktif, penyelesaian harian berjalan sekitar 30 menit setelah penutupan. AI hanya menganalisis masalah.",
       "projects": "Buat proyek, atau biarkan asisten riset membuatnya saat menyimpan riset. Buka proyek untuk menambah ide dan catatan, membandingkan revisi catatan, dan mengekspornya. Tautkan proyek ke obrolan dari bilah di atas percakapan.",
-      "researchLab": "Periksa biaya, parameter terkunci di luar sampel, rumus faktor, dan bukti tersimpan."
+      "researchLab": "Periksa biaya, parameter terkunci di luar sampel, rumus faktor, dan bukti tersimpan.",
+      "desk": "Describe the research goal and start a playbook. Open a run to follow each step and read its report."
     }
   },
   "layout": {
+    "journal": "Jurnal transaksi",
+    "edgeLab": "Laboratorium edge",
+    "markets": "Pasar langsung",
     "home": "Beranda",
     "agent": "Asisten riset",
     "runtime": "Status perdagangan",
@@ -601,7 +612,8 @@
     "sessionsLoadFailed": "Percakapan tidak dapat dimuat.",
     "paperTrading": "Trading simulasi",
     "projects": "Proyek riset",
-    "researchLab": "Laboratorium riset"
+    "researchLab": "Laboratorium riset",
+    "desk": "Desk"
   },
   "projects": {
     "title": "Proyek riset",
@@ -1891,6 +1903,10 @@
     "apiKey": "API key",
     "tushareTokenDesc": "Digunakan untuk data A-share China, futures, fund, dan makro. Jika tidak diatur, proyek akan menggunakan AKShare sebagai fallback jika tersedia.",
     "gildataTokenDesc": "Data Gildata opsional: harga harian saham A yang disesuaikan, harga mentah saham Hong Kong/indeks, NAB reksa dana di luar bursa, serta alat makroekonomi, pengumuman, dan riset Tiongkok.",
+    "lseApiKey": "Kunci API London Strategic Edge",
+    "clearLseApiKey": "Hapus kunci API LSE yang tersimpan",
+    "lseApiKeyDesc": "Opsional: London Strategic Edge Data (lse-data) untuk candle OHLCV, seri makro, dan rantai opsi. Feed berbayar (CME Globex, Nasdaq TotalView) perlu paket lebih tinggi.",
+    "lseSdkMissing": "Paket lse-data belum terpasang. Jalankan: pip install \"lse-data[frames]\"",
     "timeDisplay": {
       "title": "Tampilan waktu",
       "description": "Waktu bar intrahari menyertakan zona waktu bursanya. Tampilkan dalam zona waktu Anda sendiri atau waktu bursa. Bar harian selalu menampilkan tanggal sesi.",
@@ -3473,7 +3489,8 @@
     "dayReturn": "Imbal hasil harian",
     "fx": "Tukar valuta",
     "convert": "Tukar",
-    "lots": "Saham per lot HK"
+    "lots": "Saham per lot HK",
+    "manageAutomations": "Manage in Automations ↗"
   },
   "shannon": {
     "regionLabel": "Diagnosis portofolio Shannon",

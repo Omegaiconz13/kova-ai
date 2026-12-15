@@ -531,13 +531,16 @@
     "menu": "機能を見る",
     "close": "機能メニューを閉じる",
     "groups": {
+      "trade": "Trade",
       "research": "日々のリサーチ",
-      "analysis": "専門分析",
-      "automation": "自動化と設定"
+      "system": "System"
     },
     "howTo": "{{feature}}の使い方",
     "startResearch": "リサーチアシスタントから始める",
     "descriptions": {
+      "journal": "すべてのトレードを記録し、優位性を振り返り、行動の癖を見つけます。",
+      "edgeLab": "セットアップを確率として検証し、その数字でプロップファームの挑戦を評価します。",
+      "markets": "暗号資産・米国株・FX の TradingView ライブチャート。",
       "agent": "調べたいことや検証したい戦略を自分の言葉で伝えます。",
       "reports": "完了したバックテストを確認・比較します。",
       "portfolio": "接続した口座の残高と保有資産をまとめて確認します。",
@@ -549,9 +552,13 @@
       "settings": "モデル、データソース、ブローカー接続を設定します。",
       "paperTrading": "仮想資金で日次取引を検証します。証券会社へ注文は送りません。",
       "projects": "仮説・戦略・ファクター・ノートを、その根拠となる実行結果と一緒に保管します。",
-      "researchLab": "取引コスト、固定パラメータによるサンプル外成績、ファクター定義と保存済み証拠を検証します。"
+      "researchLab": "取引コスト、固定パラメータによるサンプル外成績、ファクター定義と保存済み証拠を検証します。",
+      "desk": "Run a multi-step research playbook and follow its progress."
     },
     "instructions": {
+      "journal": "トレードを記録するか CSV を読み込み、カレンダーで日を選んでメモを書き、Kova AI に振り返りを依頼します。",
+      "edgeLab": "質問を選び、条件を設定して、各数値のサンプル数を確認します。ここに未来を予測するものはありません。",
+      "markets": "銘柄チップを選ぶとチャートが切り替わります。ティッカーはウォッチリストです。チャートは相場データであり、投資助言ではありません。",
       "reports": "まずアシスタントに戦略のバックテストを依頼し、ここで結果を開きます。会話で作成した PDF などは元の会話からダウンロードします。",
       "portfolio": "口座ソースを追加して有効にし、保有資産を更新します。このページは口座情報の読み取り専用の概要です。",
       "alphaZoo": "因子の定義を読み、市場と期間を選んで評価・比較します。候補のシグナルはバックテストで検証してください。",
@@ -562,10 +569,14 @@
       "settings": "まずモデルを設定します。必要に応じてデータソースやブローカー接続を追加します。公開市場のリサーチにはブローカー口座は不要です。",
       "paperTrading": "有効にすると毎日取引終了の約30分後に精算し、異常時のみAIが診断します。",
       "projects": "プロジェクトを作成するか、リサーチアシスタントが保存時に作成するのに任せます。プロジェクトを開くと、アイデアやノートの追加、ノートのリビジョン比較とエクスポートができます。会話の上のバーからチャットにプロジェクトを紐づけられます。",
-      "researchLab": "取引コスト、固定パラメータによるサンプル外成績、ファクター定義と保存済み証拠を検証します。"
+      "researchLab": "取引コスト、固定パラメータによるサンプル外成績、ファクター定義と保存済み証拠を検証します。",
+      "desk": "Describe the research goal and start a playbook. Open a run to follow each step and read its report."
     }
   },
   "layout": {
+    "journal": "トレード日誌",
+    "edgeLab": "エッジラボ",
+    "markets": "ライブ相場",
     "home": "ホーム",
     "agent": "リサーチアシスタント",
     "runtime": "取引の状態",
@@ -595,7 +606,8 @@
     "sessionsLoadFailed": "会話を読み込めません。",
     "paperTrading": "模擬取引",
     "projects": "リサーチプロジェクト",
-    "researchLab": "リサーチラボ"
+    "researchLab": "リサーチラボ",
+    "desk": "Desk"
   },
   "projects": {
     "title": "リサーチプロジェクト",
@@ -1885,6 +1897,10 @@
     "apiKey": "APIキー",
     "tushareTokenDesc": "中国A株・先物・ファンド・マクロデータに使用します。未設定の場合、利用可能なところではAKShareにフォールバックします。",
     "gildataTokenDesc": "任意の Gildata データ：A株の調整済み日足、香港株・指数の未調整価格、店頭投資信託の基準価額、中国のマクロ経済・公告・調査レポートツール。",
+    "lseApiKey": "London Strategic Edge APIキー",
+    "clearLseApiKey": "保存したLSE APIキーを削除",
+    "lseApiKeyDesc": "任意: London Strategic Edge Data（lse-data）。OHLCVローソク足、マクロ系列、オプションチェーンを取得します。有料フィード（CME Globex、Nasdaq TotalView）には上位プランが必要です。",
+    "lseSdkMissing": "lse-data パッケージが未インストールです。実行: pip install \"lse-data[frames]\"",
     "timeDisplay": {
       "title": "時刻の表示",
       "description": "日中足の時刻には取引所のタイムゾーンが含まれます。自分のタイムゾーンか取引所の時刻で表示できます。日足は常に取引日の日付を表示します。",
@@ -3473,7 +3489,8 @@
     "dayReturn": "日次収益率",
     "fx": "外貨両替",
     "convert": "両替",
-    "lots": "香港株の売買単位"
+    "lots": "香港株の売買単位",
+    "manageAutomations": "Manage in Automations ↗"
   },
   "shannon": {
     "regionLabel": "Shannon 保有銘柄診断",

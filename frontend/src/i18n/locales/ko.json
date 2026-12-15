@@ -531,13 +531,16 @@
     "menu": "기능 둘러보기",
     "close": "기능 메뉴 닫기",
     "groups": {
+      "trade": "Trade",
       "research": "일상 리서치",
-      "analysis": "전문 분석",
-      "automation": "자동화 및 설정"
+      "system": "System"
     },
     "howTo": "{{feature}} 사용 방법",
     "startResearch": "리서치 도우미로 시작하기",
     "descriptions": {
+      "journal": "모든 거래를 기록하고 우위를 점검하며 행동 습관을 찾습니다.",
+      "edgeLab": "셋업을 확률로 검증하고 그 수치로 프롭펌 챌린지를 평가합니다.",
+      "markets": "암호화폐, 미국 주식, FX의 TradingView 실시간 차트.",
       "agent": "리서치 질문이나 검증할 전략을 자연어로 설명하세요.",
       "reports": "완료된 백테스트를 확인하고 비교합니다.",
       "portfolio": "연결된 계좌의 잔고와 보유 자산을 모아 봅니다.",
@@ -549,9 +552,13 @@
       "settings": "모델, 데이터 소스, 브로커 연결을 설정합니다.",
       "paperTrading": "가상 자금으로 일별 거래를 테스트합니다. 증권사에 주문을 보내지 않습니다.",
       "projects": "가설, 전략, 팩터, 노트를 근거가 되는 실행 결과와 함께 보관합니다.",
-      "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다."
+      "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다.",
+      "desk": "Run a multi-step research playbook and follow its progress."
     },
     "instructions": {
+      "journal": "거래를 기록하거나 CSV를 가져온 뒤 달력에서 날짜를 골라 메모를 쓰고 Kova AI에 회고를 요청하세요.",
+      "edgeLab": "질문을 고르고 조건을 설정한 뒤 모든 수치에서 표본 크기를 확인하세요. 여기서 미래를 예측하지 않습니다.",
+      "markets": "종목 칩을 선택하면 차트가 바뀝니다. 티커 테이프는 관심 목록입니다. 차트는 시장 데이터일 뿐 투자 조언이 아닙니다.",
       "reports": "먼저 도우미에게 전략 백테스트를 요청한 후 여기에서 결과를 엽니다. 대화에서 생성한 PDF 등은 원래 대화에서 다운로드하세요.",
       "portfolio": "계좌 소스를 추가하고 활성화한 후 보유 자산을 새로 고칩니다. 이 페이지는 계좌 정보를 읽기 전용으로 요약합니다.",
       "alphaZoo": "팩터 정의를 읽고 시장과 날짜 범위를 선택하여 평가하거나 비교하세요. 후보 신호는 백테스트로 검증하세요.",
@@ -562,10 +569,14 @@
       "settings": "먼저 모델을 설정하세요. 필요에 따라 데이터 소스나 브로커 연결을 추가하면 됩니다. 공개 시장 리서치에는 브로커 계좌가 필요하지 않습니다.",
       "paperTrading": "활성화하면 매일 마감 약 30분 후 정산하며 이상 시에만 AI가 진단합니다.",
       "projects": "프로젝트를 만들거나, 리서치 어시스턴트가 연구를 저장할 때 만들도록 두세요. 프로젝트를 열면 아이디어와 노트를 추가하고 노트 수정본을 비교·내보낼 수 있습니다. 대화 위 막대에서 대화에 프로젝트를 연결합니다.",
-      "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다."
+      "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다.",
+      "desk": "Describe the research goal and start a playbook. Open a run to follow each step and read its report."
     }
   },
   "layout": {
+    "journal": "거래 일지",
+    "edgeLab": "엣지 랩",
+    "markets": "실시간 시장",
     "home": "홈",
     "agent": "리서치 도우미",
     "runtime": "거래 상태",
@@ -595,7 +606,8 @@
     "sessionsLoadFailed": "대화를 불러올 수 없습니다.",
     "paperTrading": "모의 거래",
     "projects": "리서치 프로젝트",
-    "researchLab": "리서치 실험실"
+    "researchLab": "리서치 실험실",
+    "desk": "Desk"
   },
   "projects": {
     "title": "리서치 프로젝트",
@@ -1885,6 +1897,10 @@
     "apiKey": "API 키",
     "tushareTokenDesc": "중국 A주·선물·펀드·거시 데이터에 사용됩니다. 설정하지 않으면 가능한 경우 AKShare로 대체됩니다.",
     "gildataTokenDesc": "선택적 Gildata 데이터: A주 수정 일봉, 홍콩 주식·지수의 원시 시세, 장외 펀드 순자산가치, 중국 거시경제·공시·리서치 도구.",
+    "lseApiKey": "London Strategic Edge API 키",
+    "clearLseApiKey": "저장된 LSE API 키 삭제",
+    "lseApiKeyDesc": "선택 사항: London Strategic Edge Data(lse-data)로 OHLCV 캔들, 거시 시계열, 옵션 체인을 가져옵니다. 유료 피드(CME Globex, Nasdaq TotalView)는 상위 요금제가 필요합니다.",
+    "lseSdkMissing": "lse-data 패키지가 설치되지 않았습니다. 실행: pip install \"lse-data[frames]\"",
     "timeDisplay": {
       "title": "시간 표시",
       "description": "분봉 시간에는 거래소의 시간대가 포함됩니다. 내 시간대 또는 거래소 시간으로 표시할 수 있습니다. 일봉은 항상 거래일 날짜를 표시합니다.",
@@ -3473,7 +3489,8 @@
     "dayReturn": "일일 수익률",
     "fx": "모의 환전",
     "convert": "환전",
-    "lots": "홍콩 주식 거래 단위"
+    "lots": "홍콩 주식 거래 단위",
+    "manageAutomations": "Manage in Automations ↗"
   },
   "shannon": {
     "regionLabel": "Shannon 포트폴리오 진단",

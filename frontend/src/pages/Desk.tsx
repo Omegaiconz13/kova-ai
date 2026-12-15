@@ -35,9 +35,9 @@ export function Desk() {
   const [catalog, setCatalog] = useState<DeskCatalog>();
   const [runs, setRuns] = useState<DeskRunSummary[]>();
   const definitionIds = useMemo(() => [
-    ...(catalog?.templates ?? []),
     ...(catalog?.definitions ?? []),
-    ...(runs?.filter((run) => run.revision === undefined).map((run) => deskDefinitionRef(run.definition_id)) ?? []),
+    ...(runs?.filter((run) => run.revision === undefined && !deskDefinitionRef(run.definition_id).startsWith("builtin/"))
+      .map((run) => deskDefinitionRef(run.definition_id)) ?? []),
   ], [catalog, runs]);
   const displayNames = useDeskDisplayNames(definitionIds);
   const [loadError, setLoadError] = useState<DeskErrorKey>();

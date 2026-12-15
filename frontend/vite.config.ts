@@ -55,6 +55,12 @@ export default defineConfig(({ mode }) => {
         // Overrides the plain PROXY_PATHS entry above.
         "/options": apiProxyWithHtmlFallback,
         "^/alpha(?:/|$)": apiProxy,
+        // Yahoo Finance chart proxy for delayed stock/FX watchlist quotes.
+        "/yahoo-chart": {
+          target: "https://query1.finance.yahoo.com",
+          changeOrigin: true,
+          rewrite: (p: string) => p.replace(/^\/yahoo-chart/, "/v8/finance/chart"),
+        },
       },
     },
     build: {

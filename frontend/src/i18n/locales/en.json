@@ -537,13 +537,17 @@
     "menu": "Browse features",
     "close": "Close feature menu",
     "groups": {
-      "research": "Everyday research",
-      "analysis": "Specialized analysis",
-      "automation": "Automation & setup"
+      "trade": "Trade",
+      "research": "Research",
+      "system": "System"
     },
     "howTo": "How to use {{feature}}",
     "startResearch": "Start with the research assistant",
     "descriptions": {
+      "journal": "Log every trade, review your edge and find behavioural leaks.",
+      "edgeLab": "Test setups as probabilities, and price a prop-firm challenge against them.",
+      "desk": "Run a multi-step research playbook and follow its progress.",
+      "markets": "Live TradingView charts for crypto, US equities and FX.",
       "agent": "Ask a research question or describe a strategy in your own words.",
       "reports": "Review and compare completed backtests.",
       "projects": "Keep hypotheses, strategies, factors and notes with the runs behind them.",
@@ -558,6 +562,10 @@
       "researchLab": "Test trading costs, frozen out-of-sample parameters, factor definitions and saved research evidence."
     },
     "instructions": {
+      "journal": "Log a trade or import a CSV, then pick a day in the calendar to write notes and ask Kova AI for a reflection.",
+      "edgeLab": "Pick a question, set its conditions, and read the sample size with every number. Nothing here predicts the future.",
+      "desk": "Describe the research goal and start a playbook. Open a run to follow each step and read its report.",
+      "markets": "Pick a symbol chip to switch the chart. The ticker tape shows the watchlist. Charts are market data only, not advice.",
       "reports": "Ask the research assistant to backtest a strategy first, then open its results here. Download PDFs and other chat-generated documents from the original conversation.",
       "projects": "Create a project, or let the research assistant start one when it saves research. Open a project to add ideas and notes, compare note revisions and export them. Attach a project to a chat from the bar above the conversation.",
       "portfolio": "Add and enable an account source, then refresh its holdings. This page provides a read-only account overview.",
@@ -572,17 +580,21 @@
     }
   },
   "layout": {
+    "journal": "Journal",
+    "edgeLab": "Edge Lab",
+    "markets": "Charts",
     "home": "Home",
-    "agent": "Research assistant",
+    "agent": "Chat",
     "runtime": "Trading status",
     "scheduled": "Automations",
-    "reports": "Backtest reports",
-    "projects": "Research projects",
-    "portfolio": "Account holdings",
-    "alphaZoo": "Factor research",
+    "reports": "Backtests",
+    "projects": "Projects",
+    "portfolio": "Portfolio",
+    "alphaZoo": "Factors",
     "settings": "Settings",
-    "correlation": "Asset correlation",
-    "optionsLab": "Options analysis",
+    "correlation": "Correlations",
+    "optionsLab": "Options",
+    "desk": "Desk",
     "sessions": "Sessions",
     "newChat": "New Chat",
     "noSessions": "No chats yet — press + to start one",
@@ -600,8 +612,8 @@
     "mainNavigation": "Main navigation",
     "about": "About",
     "sessionsLoadFailed": "Cannot load conversations.",
-    "paperTrading": "Paper trading",
-    "researchLab": "Research Lab"
+    "paperTrading": "Paper Trade",
+    "researchLab": "Quant Lab"
   },
   "projects": {
     "title": "Research projects",
@@ -1891,6 +1903,10 @@
     "apiKey": "API key",
     "tushareTokenDesc": "Used for China A-share, futures, fund, and macro data. If unset, the project falls back to AKShare where available.",
     "gildataTokenDesc": "Optional Gildata data: adjusted A-share daily bars, raw HK/index bars, OTC fund NAVs, and China macro, announcement and research tools.",
+    "lseApiKey": "London Strategic Edge API key",
+    "clearLseApiKey": "Clear saved LSE API key",
+    "lseApiKeyDesc": "Optional London Strategic Edge Data (lse-data): OHLCV candles, macro series and option chains. Paid feeds (CME Globex, Nasdaq TotalView) need a higher plan.",
+    "lseSdkMissing": "The lse-data package is not installed. Run: pip install \"lse-data[frames]\"",
     "timeDisplay": {
       "title": "Time display",
       "description": "Intraday bar times carry their exchange's time zone. Show them on your own clock or on the exchange's clock. Daily bars always show their session date.",
@@ -3360,6 +3376,7 @@
     "stopToEdit": "Stop the runner before editing these settings."
   },
   "paper": {
+    "manageAutomations": "Manage in Automations ↗",
     "snapshot": "Account snapshot",
     "previewOnly": "Simulate without saving",
     "matchInterval": "Matching interval",
