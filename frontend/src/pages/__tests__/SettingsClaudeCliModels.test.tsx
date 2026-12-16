@@ -301,6 +301,7 @@ it("saves only the explicitly selected Gildata feature for an existing token", a
   apiMock.getDataSourceSettings.mockResolvedValue(saved);
   apiMock.updateDataSourceSettings.mockResolvedValue({ ...saved, gildata_features: ["fin_query"] });
   render(<Settings />);
+  fireEvent.click(screen.getByRole("tab", { name: "Data & Markets" }));
   const query = await screen.findByRole("checkbox", { name: "Combined financial queries" });
   expect(query).not.toBeChecked();
   fireEvent.click(query);

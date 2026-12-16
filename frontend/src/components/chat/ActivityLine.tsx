@@ -51,7 +51,7 @@ export function formatActivityElapsed(milliseconds: number): string {
 
 function StateIcon({ state }: { state: AgentActivity["state"] }): JSX.Element {
   if (ACTIVE_STATES.has(state)) {
-    return <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />;
+    return <Loader2 className="h-3.5 w-3.5 animate-spin text-info" aria-hidden="true" />;
   }
   if (state === "done") {
     return <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" />;
@@ -165,7 +165,7 @@ export const ActivityLine = memo(function ActivityLine({
           <button
             type="button"
             onClick={action.onClick}
-            className="shrink-0 rounded-full border border-border/60 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-7 shrink-0 rounded-md border border-border/80 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
           >
             {action.label}
           </button>
@@ -180,8 +180,8 @@ export const ActivityLine = memo(function ActivityLine({
       aria-live="polite"
       aria-atomic="false"
       className={cn(
-        "overflow-hidden rounded-lg border border-border/40 bg-muted/5",
-        isActive && "border-primary/20 bg-primary/[0.025]",
+        "overflow-hidden rounded-lg border border-border/70 bg-card/60",
+        isActive && "border-info/30 bg-info/[0.04]",
       )}
     >
       <button
@@ -189,7 +189,7 @@ export const ActivityLine = memo(function ActivityLine({
         aria-controls={detailsId}
         aria-expanded={expanded}
         onClick={() => setUserOpen(!expanded)}
-        className="flex min-h-8 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-[13px] transition-colors hover:bg-muted/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex min-h-9 w-full min-w-0 items-center gap-2 px-3 py-2 text-[13px] transition-colors hover:bg-muted/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-info/40"
       >
         <span className="flex h-4 w-4 shrink-0 items-center justify-center">
           <StateIcon state={activity.state} />
@@ -206,34 +206,34 @@ export const ActivityLine = memo(function ActivityLine({
         {/* Live reasoning whisper — DeepTutor-style sub-trace of the current
             thought; disappears once the attempt leaves its active states. */}
         {isActive && reasoningTail && (
-          <div className="border-t border-border/30 px-3 py-2" aria-hidden="true">
-            <p className="line-clamp-3 border-s-2 border-border/40 ps-2 font-serif text-xs italic leading-relaxed text-muted-foreground/80">
+          <div className="border-t border-border/50 px-3 py-2.5" aria-hidden="true">
+            <p className="line-clamp-3 border-s-2 border-info/40 ps-2.5 text-xs leading-relaxed text-muted-foreground">
               {reasoningTail}
             </p>
           </div>
         )}
         {showSteps && activity.steps.length > 0 && (
-          <div className="border-t border-border/30 px-3 py-2">
+          <div className="border-t border-border/50 px-3 py-2.5">
             <ToolProgressIndicator toolCalls={activity.steps} />
           </div>
         )}
         {(activity.state === "stopped" && onContinue) && (
-          <div className="flex justify-end border-t border-border/30 px-3 py-2">
+          <div className="flex justify-end border-t border-border/50 px-3 py-2">
             <button
               type="button"
               onClick={onContinue}
-              className="rounded-full border border-border/60 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-7 rounded-md border border-border/80 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
             >
               {t("agent.activity.continue" as never)}
             </button>
           </div>
         )}
         {(activity.state === "timeout" && onReattach) && (
-          <div className="flex justify-end border-t border-border/30 px-3 py-2">
+          <div className="flex justify-end border-t border-border/50 px-3 py-2">
             <button
               type="button"
               onClick={onReattach}
-              className="rounded-full border border-border/60 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-7 rounded-md border border-border/80 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
             >
               {t("agent.activity.reattach" as never)}
             </button>

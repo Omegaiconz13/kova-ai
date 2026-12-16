@@ -7,7 +7,7 @@ import SplitText from "@/components/reactbits/SplitText/SplitText";
 import DotGrid from "@/components/reactbits/DotGrid/DotGrid";
 import Magnet from "@/components/reactbits/Magnet/Magnet";
 import SpotlightCard from "@/components/reactbits/SpotlightCard/SpotlightCard";
-import { TradingViewTickerTape } from "@/components/tradingview/TradingViewTickerTape";
+import { KovaMarketTicker } from "@/components/ultrafinance/KovaMarketTicker";
 
 /* Palette: 60% #000000 · 30% #0B0B0D / #141418 · borders #232329
    text #F5F5F7 · muted #8E8E95 · 10% #E50914 (CTA) and #38BDF8 (micro-accent). */
@@ -115,10 +115,10 @@ export function LandingPage() {
           </nav>
         </header>
 
-        {/* Live market strip: free TradingView tape, transparent on black. */}
-        <div className="border-b border-[#232329]/70 bg-black">
+        {/* Live market strip: UltraFinance ticker wired to Kova's quote loader. */}
+        <div className="bg-[#0d0d0d]">
           <div className="mx-auto w-full max-w-6xl px-5 sm:px-8">
-            <TradingViewTickerTape />
+            <KovaMarketTicker />
           </div>
         </div>
 

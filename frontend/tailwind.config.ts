@@ -18,6 +18,52 @@ export default {
         danger: "hsl(var(--danger))",
         warning: "hsl(var(--warning))",
         info: "hsl(var(--info))",
+        // UltraFinance UI kit tokens: resolve through the CSS variables set by UltraFinanceTheme.
+        page: "var(--page)",
+        panel: "var(--panel)",
+        canvas: "var(--canvas)",
+        well: "var(--well)",
+        raise: "var(--raise)",
+        hover: "var(--hover)",
+        thumb: "var(--thumb)",
+        scrim: "var(--scrim)",
+        ink: {
+          DEFAULT: "var(--ink)",
+          2: "var(--ink-2)",
+          3: "var(--ink-3)",
+          4: "var(--ink-4)",
+        },
+        strong: "var(--strong)",
+        edge: { DEFAULT: "var(--edge)", 2: "var(--edge-2)" },
+        line: {
+          1: "var(--line-1)",
+          2: "var(--line-2)",
+          3: "var(--line-3)",
+          4: "var(--line-4)",
+        },
+        accent: {
+          DEFAULT: "var(--accent)",
+          ink: "var(--accent-ink)",
+          soft: "var(--accent-soft)",
+        },
+        up: {
+          DEFAULT: "var(--up)",
+          ink: "var(--up-ink)",
+          soft: "var(--up-soft)",
+          strong: "var(--up-strong)",
+        },
+        down: {
+          DEFAULT: "var(--down)",
+          ink: "var(--down-ink)",
+          soft: "var(--down-soft)",
+          strong: "var(--down-strong)",
+        },
+        long: { DEFAULT: "var(--long)", ink: "var(--long-ink)" },
+        short: { DEFAULT: "var(--short)", ink: "var(--short-ink)" },
+        cta: { DEFAULT: "var(--cta)", ink: "var(--cta-ink)" },
+        good: "var(--good)",
+        warn: "var(--warn)",
+        bad: "var(--bad)",
       },
       fontFamily: {
         sans: ["Inter", "system-ui", "sans-serif"],
@@ -29,5 +75,11 @@ export default {
       borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 2px)", sm: "calc(var(--radius) - 4px)" },
     },
   },
-  plugins: [require("@tailwindcss/typography")],
+  plugins: [
+    require("@tailwindcss/typography"),
+    // UltraFinance kit components use `stroked:*` for the theme's stroke setting.
+    function ({ addVariant }: { addVariant: (name: string, definition: string) => void }) {
+      addVariant("stroked", '[data-uf-stroke="on"] &');
+    },
+  ],
 } satisfies Config;

@@ -78,11 +78,11 @@ function SelectionPopover({
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className="flex cursor-pointer items-center gap-1 rounded-lg border border-border/70 px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted"
+        className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
         title={t("agent.changeModel")}
         aria-label={`${t("agent.changeModel")}: ${providerLabel}`}
       >
-        <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <Settings2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         <span className="hidden sm:inline">{t("agent.changeModel")}</span>
       </button>
       <AnimatePresence>
@@ -90,16 +90,16 @@ function SelectionPopover({
       <motion.div
         role="dialog"
         aria-label={t("agent.changeModel")}
-        initial={{ opacity: 0, scale: 0.97, y: 6 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.97, y: 6 }}
-        transition={{ type: "spring", stiffness: 420, damping: 34 }}
-        className={`absolute ${anchor} ${position} z-30 w-[min(16rem,calc(100vw-5rem))] space-y-2 rounded-lg border border-border bg-popover p-3 text-start shadow-xl`}
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 4 }}
+        transition={{ duration: 0.15, ease: [0.2, 0, 0, 1] }}
+        className={`absolute ${anchor} ${position} z-30 w-[min(16rem,calc(100vw-5rem))] space-y-3 rounded-lg border border-border bg-popover p-3 text-start shadow-lg`}
       >
-        <label className="block text-[10px] text-muted-foreground">
+        <label className="block text-[11px] text-muted-foreground">
           {t("agent.provider")}
           <select
-            className="mt-1 w-full rounded border bg-background px-2 py-1 text-xs text-foreground"
+            className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-info"
             value={providerId}
             onChange={(event) => {
               const nextProvider = settings.providers.find((item) => item.name === event.target.value);
@@ -110,20 +110,20 @@ function SelectionPopover({
             {settings.providers.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
           </select>
         </label>
-        <label className="block text-[10px] text-muted-foreground">
+        <label className="block text-[11px] text-muted-foreground">
           {t("agent.model")}
           <select
-            className="mt-1 w-full rounded border bg-background px-2 py-1 text-xs text-foreground"
+            className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-info"
             value={model}
             onChange={(event) => onSelectionChange?.({ provider: providerId, model: event.target.value, reasoning_effort: reasoningEffort || "" })}
           >
             {Array.from(new Set([...(provider?.model_options || []), provider?.default_model || model])).filter(Boolean).map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>
-        <label className="block text-[10px] text-muted-foreground">
+        <label className="block text-[11px] text-muted-foreground">
           {t("agent.reasoningStrength")}
           <select
-            className="mt-1 w-full rounded border bg-background px-2 py-1 text-xs text-foreground"
+            className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-info"
             value={reasoningEffort || ""}
             onChange={(event) => onSelectionChange?.({ provider: providerId, model, reasoning_effort: event.target.value })}
           >
@@ -132,7 +132,7 @@ function SelectionPopover({
           </select>
         </label>
         {sessionModel?.source === "session" && onClearSelection && (
-          <button type="button" className="w-full rounded border px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted" onClick={onClearSelection}>
+          <button type="button" className="h-8 w-full rounded-md border border-border px-2 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" onClick={onClearSelection}>
             {t("agent.useInheritedModel")}
           </button>
         )}
@@ -183,11 +183,8 @@ export function ModelRuntimeBar({
   if (variant === "composer") {
     return (
       <div className="flex min-w-0 items-center gap-1.5 text-xs">
-        <span className="relative hidden h-2 w-2 shrink-0 sm:flex" aria-hidden="true">
-          <span className="absolute inline-flex h-full w-full rounded-full bg-success/30" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
-        </span>
-        <span className="hidden shrink-0 font-medium text-foreground sm:inline">{providerLabel}</span>
+        <span className="hidden h-1.5 w-1.5 shrink-0 rounded-full bg-success sm:block" aria-hidden="true" />
+        <span className="hidden shrink-0 text-[12px] font-medium text-foreground sm:inline">{providerLabel}</span>
         <span className="hidden shrink-0 text-muted-foreground/60 sm:inline">·</span>
         <span
           className="hidden max-w-[12rem] truncate font-mono text-[11px] text-muted-foreground sm:inline"
@@ -196,10 +193,10 @@ export function ModelRuntimeBar({
           {model}
         </span>
         <span
-          className="hidden shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[10px] text-muted-foreground md:inline-flex"
+          className="hidden shrink-0 items-center gap-1 text-[11px] text-muted-foreground md:inline-flex"
           title={`${t("agent.reasoningStrength")}: ${effortLabel}`}
         >
-          <Cpu className="h-3 w-3" aria-hidden="true" />
+          <Cpu className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           {effortLabel}
         </span>
         {onSelectionChange && popover}
@@ -208,20 +205,17 @@ export function ModelRuntimeBar({
   }
 
   return (
-    <div className="shrink-0 border-b border-border/70 bg-background/95 px-6 py-2 backdrop-blur-sm">
+    <div className="shrink-0 border-b border-border/70 bg-background px-4 py-2 sm:px-6">
       <div className="mx-auto flex max-w-3xl items-center gap-2 overflow-hidden text-xs">
-        <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-          <span className="absolute inline-flex h-full w-full rounded-full bg-success/30" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
-        </span>
-        <span className="shrink-0 font-medium text-foreground">{providerLabel}</span>
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
+        <span className="shrink-0 text-[12px] font-medium text-foreground">{providerLabel}</span>
         <span className="text-muted-foreground/60">·</span>
         <span className="truncate font-mono text-[11px] text-muted-foreground" title={model}>{model}</span>
-        <span className="shrink-0 text-[10px] text-muted-foreground">
+        <span className="shrink-0 text-[11px] text-muted-foreground">
           {sourceLabel}
         </span>
-        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/35 px-2 py-0.5 text-[10px] text-muted-foreground">
-          <Cpu className="h-3 w-3" aria-hidden="true" />
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+          <Cpu className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           {t("agent.reasoningStrength")}: {effortLabel}
         </span>
         {onSelectionChange && popover}

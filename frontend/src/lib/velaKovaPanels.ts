@@ -13,6 +13,7 @@ import { mountJournalDrawer } from "@/lib/kovaRailJournal";
 import { mountOrderBook } from "@/lib/kovaRailOrderBook";
 import { mountOrderPanel } from "@/lib/kovaRailOrder";
 import { mountPineEditor } from "@/components/markets/PineEditorPanel";
+import { mountChartAiPanel } from "@/components/markets/ChartAiPanel";
 import { mountTables } from "@/lib/kovaRailTables";
 import { mountTradingPanel } from "@/lib/kovaRailTrading";
 import { mountWatchlist } from "@/lib/kovaRailWatchlist";
@@ -22,6 +23,19 @@ let registered = false;
 export function registerKovaPanels(): void {
   if (registered) return;
   registered = true;
+
+  registerSidePanel({
+    id: "kova.ai",
+    title: "AI Copilot",
+    icon: "kova-ai",
+    order: 9,
+    width: 370,
+    resizable: true,
+    minWidth: 320,
+    maxWidth: 520,
+    maximizable: true,
+    mount: (_ctx, body, header) => mountChartAiPanel(body, header),
+  });
 
   registerSidePanel({
     id: "kova.watchlist",

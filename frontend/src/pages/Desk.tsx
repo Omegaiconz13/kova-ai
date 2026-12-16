@@ -180,7 +180,7 @@ export function Desk() {
       const definition = await api.desk.copy(selected, `user/${copyName.trim()}`);
       if (!isCurrent()) return;
       setCatalog((current) => current && { ...current, definitions: [...current.definitions, definition.definition_id] });
-      setQuery({ definition: definition.definition_id });
+      { const next = new URLSearchParams(query); next.set("definition", definition.definition_id); setQuery(next); }
     } catch (error) {
       if (isCurrent()) (blank ? setCreateError : setCopyError)(deskErrorKey(error));
     } finally {
@@ -199,14 +199,14 @@ export function Desk() {
     <div className={deskPage}>
       <header className="space-y-1 border-b pb-4">
         <h1 className="text-2xl font-semibold tracking-tight">{t("desk.title")}</h1>
-        <p className="text-sm text-muted-foreground">{t("desk.description")}</p>
+        <p className="text-[13px] text-muted-foreground">{t("desk.description")}</p>
       </header>
       <div className="grid min-w-0 gap-5 md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
         <div className="min-w-0 space-y-5">
           {loadError && <p role="alert" className="text-sm text-destructive">{t(loadError)}</p>}
-          {!catalog && !loadError && <p role="status">{t("desk.loading")}</p>}
+          {!catalog && !loadError && <p role="status" className="text-[13px] text-muted-foreground">{t("desk.loading")}</p>}
           {catalog && <form className="grid gap-2" onSubmit={composeWorkflow} aria-busy={composing}>
-            <label className="grid gap-2 text-sm font-semibold">{t("desk.playbook.task")}
+            <label className="grid gap-2 text-[13px] font-semibold">{t("desk.playbook.task")}
               <textarea className={`${deskField} resize-y font-normal`} dir="auto" rows={3} required
                 value={task} disabled={composing} onChange={(event) => setTask(event.target.value)} />
             </label>
@@ -230,8 +230,8 @@ export function Desk() {
           </details>}
           {catalog && ([["templates", catalog.templates], ["saved", catalog.definitions]] as const).map(([label, ids]) =>
             <section key={label} className="space-y-2">
-              <h2 className="text-sm font-semibold">{t(`desk.${label}`)}</h2>
-              {ids.length === 0 && <p className="text-sm text-muted-foreground">{t("desk.empty")}</p>}
+              <h2 className="text-[13px] font-semibold">{t(`desk.${label}`)}</h2>
+              {ids.length === 0 && <p className="text-[13px] text-muted-foreground">{t("desk.empty")}</p>}
               <ul className="max-h-60 divide-y overflow-y-auto rounded-lg border bg-card">
                 {ids.map((id) => {
                   const template = deskTemplateCopy(id, t);
@@ -241,10 +241,10 @@ export function Desk() {
                       aria-label={displayName ?? template?.title}
                       aria-description={displayName ? id : template?.description}
                       onClick={() => {
-                        setQuery({ definition: id });
+                        { const next = new URLSearchParams(query); next.set("definition", id); setQuery(next); }
                         planHeading.current?.focus();
                       }}
-                      className="min-h-11 w-full px-3 py-2 text-start text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary aria-pressed:bg-primary/10">
+                      className="min-h-10 w-full px-3 py-2 text-start text-[13px] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-info/50 aria-pressed:bg-info/10">
                       <bdi className={`break-words font-medium ${displayName || template ? "" : "capitalize"}`}>
                         {displayName ?? template?.title ?? definitionName(id)}
                       </bdi>
@@ -267,14 +267,14 @@ export function Desk() {
             </details>
           )}
           <section className="space-y-2">
-            <h2 className="text-sm font-semibold">{t("desk.runs")}</h2>
+            <h2 className="text-[13px] font-semibold">{t("desk.runs")}</h2>
             {runError && <p role="alert" className="text-sm text-destructive">{t(runError)}</p>}
-            {runs?.length === 0 && <p className="text-sm text-muted-foreground">{t("desk.empty")}</p>}
+            {runs?.length === 0 && <p className="text-[13px] text-muted-foreground">{t("desk.empty")}</p>}
             {runs?.map((run) => {
               const definitionId = deskDefinitionRef(run.definition_id);
               const displayName = deskDisplayName(run) ?? (run.revision === undefined ? displayNames.get(definitionId) : undefined);
               return <Link key={run.id} to={`/desk/runs/${encodeURIComponent(run.id)}`}
-                className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-sm hover:bg-muted">
+                className="flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 text-[13px] transition-colors hover:bg-muted">
                 <div className="min-w-0">
                   <bdi className="break-words">{displayName ?? deskTemplateCopy(run.definition_id, t)?.title ?? definitionName(run.definition_id)}</bdi>
                   {displayName && <bdi className={deskDefinitionIdClass}>{definitionId}</bdi>}
@@ -284,17 +284,17 @@ export function Desk() {
             })}
           </section>
         </div>
-        <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 [container-type:inline-size] sm:p-5">
-          <h2 ref={planHeading} tabIndex={-1} className="text-lg font-semibold">{t("desk.plan")}</h2>
-          {!selected && <p className="text-sm text-muted-foreground">{t("desk.choose")}</p>}
-          {selected && !plan && !planError && <p role="status">{t("desk.loading")}</p>}
+        <section className="min-w-0 space-y-4 rounded-lg border border-border bg-card p-4 [container-type:inline-size]">
+          <h2 ref={planHeading} tabIndex={-1} className="text-base font-semibold">{t("desk.plan")}</h2>
+          {!selected && <p className="text-[13px] text-muted-foreground">{t("desk.choose")}</p>}
+          {selected && !plan && !planError && <p role="status" className="text-[13px] text-muted-foreground">{t("desk.loading")}</p>}
           {planError && <p role="alert" className="break-words text-sm text-destructive">{t(planError)}</p>}
           {plan && plan.definition_id === selected && <>
             <div className="space-y-1">
               <h3 className="break-words font-semibold"><bdi>{selectedDisplayName ?? selectedTemplate?.title ?? definitionName(selected)}</bdi></h3>
               {selectedDisplayName && <bdi className={deskDefinitionIdClass}>{selected}</bdi>}
-              {selectedTemplate && <p className="text-sm text-muted-foreground" dir="auto">{selectedTemplate.description}</p>}
-              <p className="text-sm text-muted-foreground">
+              {selectedTemplate && <p className="text-[13px] text-muted-foreground" dir="auto">{selectedTemplate.description}</p>}
+              <p className="text-[13px] text-muted-foreground">
                 {t("desk.version", { revision: plan.revision, schema: plan.schema_version })}
               </p>
             </div>
@@ -320,8 +320,8 @@ export function Desk() {
               </div>)}
             </dl>
             <div className="space-y-2">
-              <h3 className="text-sm font-semibold">{t("desk.data")}</h3>
-              {plan.data_requirements.length === 0 && <p className="text-sm text-muted-foreground">{t("desk.empty")}</p>}
+              <h3 className="text-[13px] font-semibold">{t("desk.data")}</h3>
+              {plan.data_requirements.length === 0 && <p className="text-[13px] text-muted-foreground">{t("desk.empty")}</p>}
               <ul className="space-y-1 text-sm">
                 {plan.data_requirements.map((item) => <li key={JSON.stringify([item.data_surface, item.tool_name])}
                   className="flex flex-wrap gap-x-2 break-all">

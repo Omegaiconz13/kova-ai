@@ -47,12 +47,12 @@ function LayerStepper({
           className="sr-only"
           aria-label={t("deskRun.preparingLayers")}
         />
-        <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
-          <div className="h-full w-1/3 rounded-full bg-primary animate-[pulse-slide_2s_ease-in-out_infinite]" />
+        <div className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+          <div className="h-full w-1/3 rounded-full bg-info animate-[pulse-slide_2s_ease-in-out_infinite]" />
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] text-muted-foreground">
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
           <span
-            className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
+            className="h-1.5 w-1.5 rounded-full bg-info animate-pulse"
             aria-hidden="true"
           />
           {t("deskRun.preparingLayers")}
@@ -97,17 +97,17 @@ function LayerStepper({
           <span
             aria-hidden="true"
             className={[
-              "relative h-1.5 min-w-0 overflow-hidden rounded-full transition-colors duration-300",
+              "relative h-1 min-w-0 overflow-hidden rounded-full transition-colors duration-300",
               isDone
-                ? "bg-primary"
+                ? "bg-info"
                 : isCurrent
-                  ? "bg-primary/30"
+                  ? "bg-info/30"
                   : "bg-muted",
             ].join(" ")}
             key={index}
           >
             {isActive && isCurrent && (
-              <span className="absolute inset-0 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />
+              <span className="absolute inset-0 rounded-full bg-info animate-pulse motion-reduce:animate-none" />
             )}
           </span>
         );
@@ -148,18 +148,18 @@ function TokenUsageLine({
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
       <span
-        className="font-mono"
+        className="font-mono tabular-nums"
         title={`\u2191${String(status.total_input_tokens ?? "—")} \u2193${String(status.total_output_tokens ?? "—")}`}
       >
         {label}
       </span>
       {status.token_source === "estimated" && (
-        <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+        <span className="rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
           {t("deskStatus.estimated")}
         </span>
       )}
       {status.token_source == null && (
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium">
+        <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium">
           {t("deskStatus.tokenSourceUnlabeled")}
         </span>
       )}
@@ -170,13 +170,13 @@ function TokenUsageLine({
 function runTone(status: DeskRunStatus["status"]): string {
   switch (status) {
     case "completed":
-      return "text-emerald-600 dark:text-emerald-400";
+      return "text-success";
     case "failed":
       return "text-destructive";
     case "cancelled":
       return "text-muted-foreground";
     case "running":
-      return "text-primary";
+      return "text-info";
     case "pending":
     case "unknown":
     default:
@@ -253,13 +253,13 @@ export const DeskStatusCard = memo(function DeskStatusCard({ status: originalSta
 
   return (
     <div className="flex gap-3">
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <Users className="h-4 w-4" />
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-card text-info">
+        <Users className="h-4 w-4" strokeWidth={1.75} />
       </div>
-      <div className="min-w-0 flex-1 rounded-lg border bg-background p-3 shadow-sm">
+      <div className="min-w-0 flex-1 rounded-lg border border-border/80 bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <span className={`${displayName ? "min-w-0 break-words" : "truncate"} text-sm font-semibold text-foreground`}>
+            <span className={`${displayName ? "min-w-0 break-words" : "truncate"} text-[13px] font-semibold text-foreground`}>
               {displayName ? <bdi>{displayName}</bdi> : template?.title ?? localizePreset(definitionId, t)}
             </span>
             <span
@@ -291,10 +291,10 @@ export const DeskStatusCard = memo(function DeskStatusCard({ status: originalSta
 
         {displayName && <bdi className={deskDefinitionIdClass}>{deskDefinitionRef(definitionId)}</bdi>}
         {status.kind === "desk" && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+          <span className="rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
             {typedT(status.preview ? "desk.previewRun" : "desk.title")}
           </span>
-          <Link to={`/desk/runs/${encodeURIComponent(status.runId)}`} className="text-primary underline underline-offset-4">
+          <Link to={`/desk/runs/${encodeURIComponent(status.runId)}`} className="text-[11px] font-medium text-info hover:underline">
             {typedT("desk.viewRun")}
           </Link>
         </div>}

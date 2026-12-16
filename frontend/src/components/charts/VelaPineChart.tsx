@@ -12,6 +12,32 @@ import {
   type RightPanelController,
 } from "@/lib/velaKova";
 import { cryptoIconUrl, lseIconUrl } from "@/lib/velaKovaIcons";
+import type {
+  ChartAiPlan,
+  ChartDrawingSpec,
+  ChartDrawingsDocument,
+  ChartIndicatorSpec,
+} from "@/lib/chartAi";
+import {
+  setChartAiController,
+  type ChartAiApplyResult,
+  type ChartAiController,
+} from "@/lib/chartAiBridge";
+import { extractPineLocation, parsePineError } from "@/lib/kovaPineLogs";
+import {
+  createKovaPineEngineFactory,
+  type TrackedPineEngineFactory,
+} from "@/lib/kovaPineWorker";
+import {
+  loadCellPineIndicators,
+  saveCellPineIndicators,
+  snapshotCellPineIndicators,
+} from "@/lib/kovaPineIndicators";
+import {
+  loadSavedPineScripts,
+  PINE_SCRIPTS_CATEGORY,
+  PINE_SCRIPTS_CHANGED_EVENT,
+} from "@/lib/kovaPineScripts";
 import "./velaKova.css";
 
 /**
@@ -46,8 +72,75 @@ const GRID = "rgba(255, 255, 255, 0.055)";
 
 /** Persisted workspace key: the grid, drawings and indicators survive a reload. */
 const PERSIST_KEY = "kova-markets";
+const PINE_PANEL_ID = RIGHT_PANEL_TO_VELA.pine;
 
-export type VelaRunResult = { ok: true } | { ok: false; error: string };
+type PineManifestEntry = {
+  name: string;
+  script: string;
+  language: string;
+  enabled: boolean;
+  category: string;
+};
+
+/** My Scripts entries shown in the workspace Indicators picker. */
+function buildPineManifest(scripts = loadSavedPineScripts()): PineManifestEntry[] {
+  return scripts.map((script) => ({
+    name: script.name,
+    script: script.code,
+    language: "pine",
+    enabled: false,
+    category: PINE_SCRIPTS_CATEGORY,
+  }));
+}
+
+/** Drop a restored open Pine editor from saved state before the workspace boots. */
+function stripRestoredPinePanel(): void {
+  try {
+    const raw = window.localStorage.getItem(PERSIST_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw) as { panels?: { open?: string; widths?: unknown; pinned?: unknown } } | null;
+    if (!saved || typeof saved !== "object" || saved.panels?.open !== PINE_PANEL_ID) return;
+    delete saved.panels.open;
+    if (Object.keys(saved.panels).length === 0) delete saved.panels;
+    window.localStorage.setItem(PERSIST_KEY, JSON.stringify(saved));
+  } catch {
+    /* storage blocked or unknown saved shape; the post-boot close still applies */
+  }
+}
+
+export type VelaRunDiagnostic = {
+  severity: "error" | "warning";
+  message: string;
+  line?: number;
+  column?: number;
+};
+
+export type VelaRunSummary = {
+  title: string;
+  kind: "indicator" | "strategy";
+  overlay: boolean;
+  plots: number;
+  trades: number;
+  warnings: number;
+  variables: number;
+};
+
+export type VelaRunOptions = {
+  /** Cancel a run from caller code (for example the editor's Cancel button). */
+  signal?: AbortSignal;
+  /** Hard stop for a script that does not finish, in milliseconds. */
+  timeoutMs?: number;
+};
+
+export type VelaRunResult =
+  | { ok: true; summary?: VelaRunSummary; warnings?: VelaRunDiagnostic[] }
+  | {
+      ok: false;
+      error: string;
+      diagnostics?: VelaRunDiagnostic[];
+      timedOut?: boolean;
+      cancelled?: boolean;
+    };
 
 export type VelaReplayUiState = {
   active: boolean;
@@ -71,7 +164,7 @@ export type VelaTemplateApplyResult = { ok: true } | { ok: false; error: string 
 
 export type VelaPineChartHandle = {
   /** Run Pine Script on the active cell. Never throws. */
-  runIndicator: (source: string) => Promise<VelaRunResult>;
+  runIndicator: (source: string, options?: VelaRunOptions) => Promise<VelaRunResult>;
   /** Switch symbol and/or timeframe on the active cell. */
   setMarket: (next: { symbol?: string; timeframe?: string }) => Promise<void>;
   /** Active cell symbol, with any provider prefix. Empty before boot. */
@@ -110,6 +203,14 @@ export type VelaPineChartHandle = {
     sl?: number;
     tp?: number;
   }) => boolean;
+  /** Visible time range of the active chart, if known. */
+  getVisibleRange: () => { from: number; to: number } | null;
+  /** Current drawing document of the active chart. */
+  getDrawings: () => ChartDrawingsDocument;
+  /** Apply an AI/template drawing plan to the active chart. */
+  applyDrawingPlan: (plan: ChartAiPlan) => ChartAiApplyResult;
+  /** Restore a saved drawing document on the active chart. */
+  restoreDrawings: (document: ChartDrawingsDocument) => boolean;
 };
 
 type VelaPineChartProps = {
@@ -147,10 +248,227 @@ function formatError(error: unknown): string {
   }
 }
 
+const TEXT_ONLY_DRAWING_TYPES = new Set(["text", "note", "callout", "pricelabel"]);
+
+function cloneDrawingsDocument(document: ChartDrawingsDocument): ChartDrawingsDocument {
+  try {
+    return JSON.parse(JSON.stringify(document)) as ChartDrawingsDocument;
+  } catch {
+    return { drawings: [] };
+  }
+}
+
+function buildVelaDrawingInit(spec: ChartDrawingSpec): Record<string, unknown> | null {
+  if (!spec || typeof spec.type !== "string") return null;
+  const anchors = (spec.anchors ?? [])
+    .filter((anchor) => anchor && Number.isFinite(anchor.time) && Number.isFinite(anchor.price))
+    .map((anchor) => ({ time: Math.round(anchor.time), price: anchor.price }));
+  if (!anchors.length) return null;
+  const label = (spec.label ?? spec.text ?? "").trim();
+  if (TEXT_ONLY_DRAWING_TYPES.has(spec.type) && !label) return null;
+  const color = spec.color || ICE;
+  const lineStyle =
+    spec.lineStyle === "dashed" || spec.lineStyle === "dashdot"
+      ? "dashed"
+      : spec.lineStyle === "dotted"
+        ? "dotted"
+        : "solid";
+  const style: Record<string, unknown> = {
+    lineColor: color,
+    lineWidth: Math.max(1, Math.min(4, spec.lineWidth ?? 1)),
+    lineStyle,
+  };
+  if (spec.fillColor) style.fillColor = spec.fillColor;
+  const init: Record<string, unknown> = { anchors, style };
+  if (label) {
+    const text: Record<string, unknown> = {
+      value: label,
+      color: TEXT_ONLY_DRAWING_TYPES.has(spec.type) ? color : TEXT,
+      size: "small",
+      hAlign: "left",
+      vAlign: "bottom",
+      bold: true,
+    };
+    // Line tools read place/side; the placement pass picks them to avoid label collisions.
+    if (!TEXT_ONLY_DRAWING_TYPES.has(spec.type)) {
+      if (spec.labelPlace) text.place = spec.labelPlace;
+      if (spec.labelSide) text.side = spec.labelSide;
+    }
+    init.text = text;
+  }
+  return init;
+}
+
+function readVisibleRange(workspace: VelaWorkspace | null): { from: number; to: number } | null {
+  if (!workspace) return null;
+  try {
+    const range = workspace.chart.getVisibleRange();
+    if (range && Number.isFinite(range.from) && Number.isFinite(range.to)) {
+      return { from: range.from, to: range.to };
+    }
+  } catch {
+    /* chart still loading */
+  }
+  return null;
+}
+
+function readDrawings(workspace: VelaWorkspace | null): ChartDrawingsDocument {
+  if (!workspace) return { drawings: [] };
+  try {
+    return cloneDrawingsDocument(workspace.chart.drawings.toJSON() as unknown as ChartDrawingsDocument);
+  } catch {
+    return { drawings: [] };
+  }
+}
+
+function readIndicatorSpecs(workspace: VelaWorkspace | null): ChartIndicatorSpec[] {
+  if (!workspace) return [];
+  const specs: ChartIndicatorSpec[] = [];
+  try {
+    for (const handle of workspace.chart.indicators()) {
+      if (!handle.nativeType) continue;
+      const inputs: Record<string, string | number | boolean> = {};
+      try {
+        const values = handle.inputValues();
+        for (const [key, value] of Object.entries(values)) {
+          if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+            inputs[key] = value;
+          }
+        }
+      } catch {
+        /* input read is optional */
+      }
+      specs.push({ type: handle.nativeType, ...(Object.keys(inputs).length ? { inputs } : {}) });
+    }
+  } catch {
+    /* indicator list unavailable */
+  }
+  return specs;
+}
+
+function restoreIndicatorSpecs(workspace: VelaWorkspace | null, specs: ChartIndicatorSpec[]): boolean {
+  if (!workspace) return false;
+  const chart = workspace.chart;
+  try {
+    for (const handle of [...chart.indicators()]) {
+      if (!handle.nativeType) continue;
+      try {
+        handle.remove();
+      } catch {
+        /* already removed */
+      }
+    }
+    for (const spec of specs) {
+      if (!spec?.type) continue;
+      const options = spec.inputs
+        ? { inputs: spec.inputs as Record<string, InputValue> }
+        : undefined;
+      try {
+        workspace.context().addNativeIndicator(spec.type, options);
+      } catch {
+        try {
+          chart.addNativeIndicator(spec.type, options);
+        } catch {
+          /* unsupported native type */
+        }
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function restoreDrawingsDocument(workspace: VelaWorkspace | null, document: ChartDrawingsDocument): boolean {
+  if (!workspace) return false;
+  try {
+    workspace.chart.drawings.fromJSON(cloneDrawingsDocument(document));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function applyPlanToWorkspace(workspace: VelaWorkspace | null, plan: ChartAiPlan): ChartAiApplyResult {
+  if (!workspace) {
+    return { ok: false, error: "The chart is still loading.", addedDrawings: 0, addedIndicators: 0 };
+  }
+  const chart = workspace.chart;
+  try {
+    const drawings = chart.drawings;
+    const hasDrawingOps = Boolean(plan.clear || plan.remove?.length || plan.drawings?.length);
+    if (hasDrawingOps && !drawings.supported) {
+      return {
+        ok: false,
+        error: "This chart renderer does not support drawings.",
+        addedDrawings: 0,
+        addedIndicators: 0,
+      };
+    }
+    if (plan.clear) {
+      try {
+        drawings.clear();
+      } catch {
+        /* renderer without drawing support */
+      }
+    }
+    for (const id of plan.remove ?? []) {
+      if (typeof id !== "string" || !id) continue;
+      try {
+        drawings.remove(id);
+      } catch {
+        /* already removed */
+      }
+    }
+    let addedDrawings = 0;
+    for (const spec of plan.drawings ?? []) {
+      const init = buildVelaDrawingInit(spec);
+      if (!init) continue;
+      try {
+        const created = drawings.add(
+          spec.type as Parameters<typeof drawings.add>[0],
+          init as unknown as Parameters<typeof drawings.add>[1],
+        );
+        if (created) addedDrawings += 1;
+      } catch {
+        /* skip unsupported drawing type */
+      }
+    }
+    let addedIndicators = 0;
+    for (const spec of plan.indicators ?? []) {
+      if (!spec?.type) continue;
+      const options = spec.inputs
+        ? { inputs: spec.inputs as Record<string, InputValue> }
+        : undefined;
+      let added = false;
+      try {
+        const before = chart.indicators().length;
+        workspace.context().addNativeIndicator(spec.type, options);
+        if (chart.indicators().length > before) added = true;
+      } catch {
+        /* fall through to raw add */
+      }
+      if (!added) {
+        try {
+          const handle = chart.addNativeIndicator(spec.type, options);
+          if (handle) added = true;
+        } catch {
+          /* unsupported native indicator */
+        }
+      }
+      if (added) addedIndicators += 1;
+    }
+    return { ok: true, addedDrawings, addedIndicators };
+  } catch (error) {
+    return { ok: false, error: formatError(error), addedDrawings: 0, addedIndicators: 0 };
+  }
+}
+
 export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>(
   function VelaPineChart({ symbol = "BTCUSDT", timeframe = "60", bars = 600, className, onReady, onSymbolChange, onMarketChange, onError }, ref) {
     const containerRef = useRef<HTMLDivElement>(null);
     const workspaceRef = useRef<VelaWorkspace | null>(null);
+    const pineFactoryRef = useRef<TrackedPineEngineFactory | null>(null);
     const [ready, setReady] = useState(false);
     // Read the first props inside the mount effect without re-creating the workspace.
     const initialRef = useRef({ symbol, timeframe, bars });
@@ -164,8 +482,14 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
       let workspace: VelaWorkspace | null = null;
       let observer: ResizeObserver | null = null;
       let frame = 0;
+      let pineFrame = 0;
       let rightPanelController: RightPanelController | null = null;
       let offPanels: (() => void) | null = null;
+      let offCellCreated: (() => void) | null = null;
+      let offCellDestroyed: (() => void) | null = null;
+      let detachCellPersistence: (() => void) | null = null;
+      let aiBound = false;
+      let pineFactory: TrackedPineEngineFactory | null = null;
 
       void (async () => {
         try {
@@ -281,6 +605,14 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             },
           });
 
+          // Pine must be hidden on every visit, even if the last session left it open.
+          stripRestoredPinePanel();
+          // Official Vela PineTS Web Worker engine factory. Strategy props are
+          // published for the Properties tab; worker console logs are bridged
+          // to the editor Logs drawer; runaway workers can be terminated.
+          pineFactory = createKovaPineEngineFactory(PineWorkerEngine);
+          pineFactoryRef.current = pineFactory;
+          const activePineFactory = pineFactory;
           const initial = initialRef.current;
           workspace = new WorkspaceCtor(element, {
             // One chart at boot; the topbar layout dropdown grows the grid.
@@ -302,7 +634,10 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
               coinbase: makeCoinbase,
               hyperliquid: makeHyperliquid,
             },
-            engines: { pine: () => new PineWorkerEngine() },
+            engines: { pine: () => activePineFactory.make() },
+            // My Scripts appear in the topbar Indicators picker. They stay off
+            // by default until the user selects one.
+            indicators: buildPineManifest(),
             timeframes: ["1", "5", "15", "30", "60", "240", "D"],
             timezone: "exchange",
             // Keep the built-in chart controls and pin Kova's toolbar entries.
@@ -322,14 +657,15 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
                 "kova.replay",
                 "undo-redo",
               ],
-              // Workspaces, camera screenshot, Fullscreen and Trade sit on the right.
-              right: ["kova.workspaces", "screenshot", "fullscreen", "kova.trade"],
+              // AI Copilot, Workspaces, camera screenshot, Fullscreen and Trade sit on the right.
+              right: ["kova.ai", "kova.workspaces", "screenshot", "fullscreen", "kova.trade"],
             },
             // The far-right rail: market panels on top (watchlist, alerts, order,
             // order book, journal, calendar, Pine editor), inspection and tools at
             // the bottom (objects, data window, settings).
             sidebar: {
               top: [
+                "kova.ai",
                 "kova.watchlist",
                 "kova.alerts",
                 "kova.order",
@@ -352,6 +688,242 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           }
 
           workspaceRef.current = workspace;
+          const ws = workspace;
+          // Persist script indicators added through the Pine editor. Vela's
+          // workspace state keeps native/manifest indicators only, so keep the
+          // active cell's Pine scripts in their own localStorage map and
+          // restore them when a cell comes alive.
+          type CellLike = {
+            id: string;
+            chart: {
+              indicators(): Iterable<unknown>;
+              on(event: string, handler: () => void): () => void;
+              runIndicator(
+                source: string,
+                options?: Record<string, unknown>,
+              ): Promise<{
+                ok: boolean;
+                handle: { id?: string; setVisible(visible: boolean): void } | null;
+              }>;
+            };
+            instances?: ReadonlyArray<{
+              handle?: { id?: string; updateCode?(source: string): Promise<unknown> } | null;
+              entry?: { name?: string; script?: string };
+            }>;
+            setManifest?(list: readonly PineManifestEntry[], seedEnabled: boolean): void;
+          };
+          try {
+            let pineScripts = loadSavedPineScripts();
+            let pineManifest = buildPineManifest(pineScripts);
+            const cellBindings = new Map<
+              string,
+              { cell: CellLike; unsubs: Array<() => void> }
+            >();
+            // Weak sets follow cell identity, not cell id: a layout switch can
+            // destroy and recreate a cell with the same id and a new chart.
+            const restoredCells = new WeakSet<CellLike>();
+            const restoringCells = new WeakSet<CellLike>();
+            const isLiveCell = (cell: CellLike) => {
+              try {
+                return ws.cells().some(
+                  (item) => item.id === cell.id && item.chart === cell.chart,
+                );
+              } catch {
+                return false;
+              }
+            };
+            const applyManifestToCell = (cell: CellLike) => {
+              try {
+                cell.setManifest?.(pineManifest, false);
+              } catch {
+                /* cell not ready */
+              }
+            };
+            const syncPineManifest = () => {
+              const previous = new Map(pineScripts.map((script) => [script.id, script]));
+              pineScripts = loadSavedPineScripts();
+              pineManifest = buildPineManifest(pineScripts);
+              const renamed = new Map<string, (typeof pineScripts)[number]>();
+              for (const script of pineScripts) {
+                const old = previous.get(script.id);
+                if (old && old.name !== script.name) renamed.set(old.name, script);
+              }
+              // Keep the workspace copy current for cells created or restored later.
+              try {
+                (ws as unknown as { manifest?: unknown }).manifest = pineManifest;
+              } catch {
+                /* workspace manifest is best-effort */
+              }
+              for (const cell of ws.cells()) {
+                const liveCell = cell as unknown as CellLike;
+                if (renamed.size > 0) {
+                  // A picker instance is tracked by script name. Follow a rename so
+                  // the chart indicator and its saved ledger keep the new name.
+                  for (const instance of liveCell.instances ?? []) {
+                    const entry = instance.entry;
+                    if (!entry || typeof entry.name !== "string") continue;
+                    const script = renamed.get(entry.name);
+                    if (!script) continue;
+                    entry.name = script.name;
+                    entry.script = script.code;
+                    try {
+                      void instance.handle?.updateCode?.(script.code);
+                    } catch {
+                      /* live update is best-effort */
+                    }
+                  }
+                }
+                applyManifestToCell(liveCell);
+              }
+            };
+            const snapshotCell = (cell: CellLike) => {
+              if (restoringCells.has(cell) || !isLiveCell(cell)) return;
+              try {
+                // Scripts added from the Indicators picker are persisted by Vela's
+                // own workspace ledger. Exclude them here so they do not restore twice.
+                const managedIds = new Set<string>();
+                for (const instance of cell.instances ?? []) {
+                  const id = instance.handle?.id;
+                  if (typeof id === "string") managedIds.add(id);
+                }
+                saveCellPineIndicators(
+                  cell.id,
+                  snapshotCellPineIndicators(
+                    cell.chart as Parameters<typeof snapshotCellPineIndicators>[0],
+                    managedIds,
+                  ),
+                );
+              } catch {
+                /* cell already destroyed */
+              }
+            };
+            const detachCell = (id: string) => {
+              const binding = cellBindings.get(id);
+              if (!binding) return;
+              cellBindings.delete(id);
+              for (const off of binding.unsubs) {
+                try {
+                  off();
+                } catch {
+                  /* already gone */
+                }
+              }
+            };
+            const attachCell = (cell: CellLike) => {
+              const existing = cellBindings.get(cell.id);
+              if (existing) {
+                if (existing.cell === cell) return;
+                detachCell(cell.id);
+              }
+              const unsubs: Array<() => void> = [];
+              const snap = () => snapshotCell(cell);
+              try {
+                unsubs.push(
+                  cell.chart.on("indicator:added", snap),
+                  cell.chart.on("indicator:removed", snap),
+                  cell.chart.on("indicator:inputs", snap),
+                  cell.chart.on("indicator:visibility", snap),
+                );
+              } catch {
+                /* chart not ready */
+              }
+              cellBindings.set(cell.id, { cell, unsubs });
+            };
+            const restoreCell = async (cell: CellLike) => {
+              if (restoredCells.has(cell)) return;
+              restoredCells.add(cell);
+              const saved = loadCellPineIndicators(cell.id);
+              if (saved.length === 0) return;
+              restoringCells.add(cell);
+              try {
+                for (const item of saved) {
+                  if (!isLiveCell(cell)) break;
+                  try {
+                    const result = await cell.chart.runIndicator(item.source, {
+                      language: item.language ?? "pine",
+                      ...(item.inputs ? { inputs: item.inputs } : {}),
+                      ...(item.props ? { props: item.props } : {}),
+                    });
+                    if (result.ok && item.hidden && isLiveCell(cell)) {
+                      try {
+                        result.handle?.setVisible(false);
+                      } catch {
+                        /* hide is optional */
+                      }
+                    }
+                  } catch {
+                    /* skip one bad saved script and keep the rest */
+                  }
+                }
+              } finally {
+                restoringCells.delete(cell);
+                snapshotCell(cell);
+              }
+            };
+            const wireCell = (cell: CellLike) => {
+              applyManifestToCell(cell);
+              attachCell(cell);
+              void restoreCell(cell);
+            };
+            for (const cell of ws.cells()) {
+              try {
+                wireCell(cell as unknown as CellLike);
+              } catch {
+                /* cell still booting */
+              }
+            }
+            const onScriptsChanged = () => {
+              try {
+                syncPineManifest();
+              } catch {
+                /* manifest sync is best-effort */
+              }
+            };
+            window.addEventListener(PINE_SCRIPTS_CHANGED_EVENT, onScriptsChanged);
+            offCellCreated = ws.on("cell:created", ({ id }) => {
+              const cell = ws.cells().find((item) => item.id === id);
+              if (cell) wireCell(cell as unknown as CellLike);
+            });
+            offCellDestroyed = ws.on("cell:destroyed", ({ id }) => {
+              detachCell(id);
+            });
+            detachCellPersistence = () => {
+              window.removeEventListener(PINE_SCRIPTS_CHANGED_EVENT, onScriptsChanged);
+              for (const id of [...cellBindings.keys()]) detachCell(id);
+              cellBindings.clear();
+            };
+          } catch {
+            /* persistence is best-effort */
+          }
+          // Bind the AI Copilot panel to this workspace's active cell.
+          try {
+            const controller: ChartAiController = {
+              getMarket: () => {
+                try {
+                  return { symbol: ws.active.symbol ?? "", timeframe: ws.active.timeframe ?? "" };
+                } catch {
+                  return { symbol: "", timeframe: "" };
+                }
+              },
+              getVisibleRange: () => readVisibleRange(ws),
+              getDrawings: () => readDrawings(ws),
+              restoreDrawings: (document) => restoreDrawingsDocument(ws, document),
+              applyPlan: (plan) => applyPlanToWorkspace(ws, plan),
+              getIndicatorSpecs: () => readIndicatorSpecs(ws),
+              restoreIndicators: (specs) => restoreIndicatorSpecs(ws, specs),
+              captureScreenshot: () => {
+                try {
+                  return ws.screenshot();
+                } catch {
+                  return null;
+                }
+              },
+            };
+            setChartAiController(controller);
+            aiBound = true;
+          } catch {
+            /* chart bridge is optional */
+          }
           // Show the quick timeframe pills (1m 5m 15m 30m 1h 4h 1D) directly in the topbar.
           try {
             const favorites = ["1", "5", "15", "30", "60", "240", "D"];
@@ -365,6 +937,22 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           // Mirror Vela's exclusive side-panel dock into the unified right-panel store.
           try {
             const ctx = workspace.context();
+            // The persisted workspace can restore the Pine editor as open. The
+            // Pine code panel is closed by default on every visit; the rail
+            // button opens it on demand.
+            if (ctx.panels.openId() === PINE_PANEL_ID) {
+              ctx.togglePanel(PINE_PANEL_ID, false);
+            }
+            pineFrame = requestAnimationFrame(() => {
+              try {
+                const panelCtx = workspaceRef.current?.context() ?? ctx;
+                if (panelCtx.panels.openId() === PINE_PANEL_ID) {
+                  panelCtx.togglePanel(PINE_PANEL_ID, false);
+                }
+              } catch {
+                /* workspace torn down */
+              }
+            });
             const controller: RightPanelController = {
               closePanel: () => {
                 const open = ctx.panels.openId();
@@ -433,12 +1021,28 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
       return () => {
         cancelled = true;
         cancelAnimationFrame(frame);
+        cancelAnimationFrame(pineFrame);
         observer?.disconnect();
         observer = null;
         offPanels?.();
         offPanels = null;
+        offCellCreated?.();
+        offCellCreated = null;
+        offCellDestroyed?.();
+        offCellDestroyed = null;
+        try {
+          detachCellPersistence?.();
+        } catch {
+          /* already gone */
+        }
+        detachCellPersistence = null;
+        if (pineFactoryRef.current === pineFactory) pineFactoryRef.current = null;
         if (rightPanelController) unbindRightPanelController(rightPanelController);
         rightPanelController = null;
+        if (aiBound) {
+          setChartAiController(null);
+          aiBound = false;
+        }
         resetActiveRightPanel();
         setReady(false);
         workspaceRef.current = null;
@@ -452,18 +1056,78 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
     useImperativeHandle(
       ref,
       () => ({
-        async runIndicator(source: string): Promise<VelaRunResult> {
+        async runIndicator(source: string, options?: VelaRunOptions): Promise<VelaRunResult> {
           const workspace = workspaceRef.current;
           if (!workspace) return { ok: false, error: "The chart is still loading." };
-          try {
-            // `ws.chart` is the ACTIVE cell; a failed script is removed again, so
-            // the legend never keeps a dead row.
-            const result = await workspace.chart.runIndicator(source);
-            if (result.ok) {
-              // Raw runIndicator bypasses the workspace history; record a step
-              // so the topbar Undo/Redo buttons work for Pine editor runs too.
+          if (options?.signal?.aborted) {
+            const message = "Script cancelled.";
+            return {
+              ok: false,
+              error: message,
+              cancelled: true,
+              diagnostics: [{ severity: "error", message }],
+            };
+          }
+          const timeoutMs = Math.max(1000, options?.timeoutMs ?? 25_000);
+          let resolvedHandle: { remove(): void } | null = null;
+          let timer: ReturnType<typeof setTimeout> | null = null;
+          let onAbort: (() => void) | null = null;
+          const guard = new Promise<"timeout" | "abort">((resolve) => {
+            timer = setTimeout(() => resolve("timeout"), timeoutMs);
+            if (options?.signal) {
+              onAbort = () => resolve("abort");
+              options.signal.addEventListener("abort", onAbort, { once: true });
+            }
+          });
+          const runTask: Promise<VelaRunResult> = (async () => {
+            try {
+              // `ws.chart` is the ACTIVE cell; a failed script is removed again,
+              // so the legend never keeps a dead row.
+              // Vela logs every failed indicator to console.error. The editor
+              // already shows the structured error in Logs, so keep that one
+              // expected line out of the console while the run is in flight.
+              const nativeConsoleError = console.error;
+              console.error = (...args: unknown[]) => {
+                const first = typeof args[0] === "string" ? args[0] : "";
+                if (first.startsWith("[vela] indicator ") && first.includes("failed:")) return;
+                nativeConsoleError.apply(console, args);
+              };
+              let result;
+              try {
+                result = await workspace.chart.runIndicator(source);
+              } finally {
+                console.error = nativeConsoleError;
+              }
+              if (!result.ok) {
+                const parsed = parsePineError(result.error);
+                const diagnostics: VelaRunDiagnostic[] = [
+                  {
+                    severity: "error",
+                    message: parsed.message,
+                    ...(parsed.line != null ? { line: parsed.line } : {}),
+                    ...(parsed.column != null ? { column: parsed.column } : {}),
+                  },
+                ];
+                for (const warning of result.context?.warnings ?? []) {
+                  const text = String(warning?.message ?? warning ?? "");
+                  if (!text) continue;
+                  diagnostics.push({
+                    severity: "warning",
+                    message: text,
+                    ...extractPineLocation(text),
+                  });
+                }
+                return {
+                  ok: false,
+                  error: formatError(result.error),
+                  diagnostics,
+                };
+              }
               const handle = result.handle;
+              resolvedHandle = handle;
               if (handle) {
+                // Raw runIndicator bypasses the workspace history; record a step
+                // so the topbar Undo/Redo buttons work for Pine editor runs too.
                 let current: { remove(): void } | null = handle;
                 try {
                   workspace.active.history.push({
@@ -485,12 +1149,91 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
                   /* history is optional */
                 }
               }
-              return { ok: true };
+              // Read the running script state through the official handle
+              // context snapshot (worker-safe copy).
+              let summary: VelaRunSummary | undefined;
+              const warnings: VelaRunDiagnostic[] = [];
+              try {
+                const snapshot = handle ? await handle.context() : null;
+                if (snapshot) {
+                  const declaredStrategy = /^\s*strategy\s*\(/m.test(source);
+                  summary = {
+                    title: snapshot.meta?.title || "Script",
+                    kind:
+                      declaredStrategy || snapshot.strategy != null || (snapshot.trades?.length ?? 0) > 0
+                        ? "strategy"
+                        : "indicator",
+                    overlay: Boolean(snapshot.meta?.overlay),
+                    plots: Object.keys(snapshot.plots ?? {}).length,
+                    trades: snapshot.trades?.length ?? 0,
+                    warnings: snapshot.warnings?.length ?? 0,
+                    variables: Object.keys(snapshot.variables ?? {}).length,
+                  };
+                  for (const warning of snapshot.warnings ?? []) {
+                    const text = String(warning?.message ?? warning ?? "");
+                    if (!text) continue;
+                    warnings.push({
+                      severity: "warning",
+                      message: text,
+                      ...extractPineLocation(text),
+                    });
+                  }
+                }
+              } catch {
+                /* context snapshot is optional */
+              }
+              // `handle` stays referenced below when a timed-out run lands late.
+              if (handle) resolvedHandle = handle;
+              return {
+                ok: true,
+                ...(summary ? { summary } : {}),
+                ...(warnings.length ? { warnings } : {}),
+              };
+            } catch (error) {
+              const parsed = parsePineError(error);
+              return {
+                ok: false,
+                error: formatError(error),
+                diagnostics: [
+                  {
+                    severity: "error",
+                    message: parsed.message,
+                    ...(parsed.line != null ? { line: parsed.line } : {}),
+                    ...(parsed.column != null ? { column: parsed.column } : {}),
+                  },
+                ],
+              };
             }
-            return { ok: false, error: formatError(result.error) };
-          } catch (error) {
-            return { ok: false, error: formatError(error) };
+          })();
+          const outcome = await Promise.race([runTask, guard]);
+          if (timer) clearTimeout(timer);
+          if (onAbort && options?.signal) {
+            options.signal.removeEventListener("abort", onAbort);
           }
+          if (outcome === "timeout" || outcome === "abort") {
+            const didTimeout = outcome === "timeout";
+            const message = didTimeout
+              ? `Script stopped after ${Math.round(timeoutMs / 1000)}s without finishing. Check for an endless loop.`
+              : "Script cancelled.";
+            // Stop the runaway worker and swap in a fresh engine for the active chart.
+            pineFactoryRef.current?.cancelActive(workspace.chart);
+            // If the old run still lands later, remove its handle again.
+            void runTask.then(() => {
+              try {
+                resolvedHandle?.remove();
+              } catch {
+                /* already removed */
+              }
+            });
+            return {
+              ok: false,
+              error: message,
+              timedOut: didTimeout,
+              cancelled: !didTimeout,
+              diagnostics: [{ severity: "error", message }],
+            };
+          }
+          return outcome;
         },
         async setMarket(next) {
           const workspace = workspaceRef.current;
@@ -603,6 +1346,18 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           } catch {
             return false;
           }
+        },
+        getVisibleRange(): { from: number; to: number } | null {
+          return readVisibleRange(workspaceRef.current);
+        },
+        getDrawings(): ChartDrawingsDocument {
+          return readDrawings(workspaceRef.current);
+        },
+        applyDrawingPlan(plan: ChartAiPlan): ChartAiApplyResult {
+          return applyPlanToWorkspace(workspaceRef.current, plan);
+        },
+        restoreDrawings(document: ChartDrawingsDocument): boolean {
+          return restoreDrawingsDocument(workspaceRef.current, document);
         },
         async applyIndicatorTemplate(indicators: VelaTemplateIndicator[]): Promise<VelaTemplateApplyResult> {
           const workspace = workspaceRef.current;
@@ -723,14 +1478,14 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             color: ${TEXT};
           }
           .kova-vela .vela-widget-action[data-action-id="kova.trade"] {
-            height: 28px;
-            padding: 0 12px;
+            height: 26px;
+            padding: 0 11px;
             border: 1px solid ${RED};
-            border-radius: 7px;
+            border-radius: 6px;
             background: ${RED};
             color: #FFFFFF;
-            font-weight: 700;
-            letter-spacing: 0.01em;
+            font-weight: 600;
+            letter-spacing: 0;
           }
           .kova-vela .vela-widget-action[data-action-id="kova.trade"]:hover {
             border-color: #FF2230;
@@ -741,10 +1496,10 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           .kova-vela .kova-journal {
             display: flex;
             flex-direction: column;
-            gap: 10px;
-            padding: 10px;
+            gap: 8px;
+            padding: 10px 12px;
             color: ${TEXT};
-            font: 500 12px/1.35 Inter, system-ui, sans-serif;
+            font: 400 12px/1.4 Inter, system-ui, sans-serif;
           }
           .kova-vela .kova-journal-summary {
             display: flex;
@@ -777,11 +1532,11 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             justify-content: space-between;
             gap: 8px;
           }
-          .kova-vela .kova-journal-symbol { font-weight: 700; letter-spacing: 0.02em; }
+          .kova-vela .kova-journal-symbol { font-weight: 600; letter-spacing: 0; }
           .kova-vela .kova-journal-meta {
             margin-top: 3px;
             color: ${MUTED};
-            font-size: 10.5px;
+            font-size: 11px;
           }
           .kova-vela .kova-journal-empty {
             margin: 0;
@@ -797,48 +1552,34 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             text-decoration: none;
           }
           .kova-vela .kova-journal-link:hover { color: #5CC8FF; text-decoration: underline; }
-          /* Vela owns the symbol/timeframe markup, so these chips get the
-             same tactile press with CSS rather than a motion component. */
+          /* Vela owns the symbol/timeframe markup, so these chips settle on one
+             quiet colour transition and never shift layout on hover. */
           .kova-vela .vela-widget-symbol,
           .kova-vela .vela-bb-range,
           .kova-vela .kova-watchlist-row {
-            transition: transform 120ms ease, background-color 120ms ease, color 120ms ease;
-          }
-          .kova-vela .vela-widget-symbol:hover,
-          .kova-vela .vela-bb-range:hover {
-            transform: translateY(-1px);
-          }
-          .kova-vela .vela-widget-symbol:active,
-          .kova-vela .vela-bb-range:active,
-          .kova-vela .kova-watchlist-row:active {
-            transform: scale(0.97);
-          }
-          @media (prefers-reduced-motion: reduce) {
-            .kova-vela .vela-widget-symbol,
-            .kova-vela .vela-bb-range,
-            .kova-vela .kova-watchlist-row {
-              transition: none;
-            }
-            .kova-vela .vela-widget-symbol:hover,
-            .kova-vela .vela-bb-range:hover,
-            .kova-vela .vela-widget-symbol:active,
-            .kova-vela .vela-bb-range:active,
-            .kova-vela .kova-watchlist-row:active {
-              transform: none;
-            }
+            transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
           }
           /* Right-edge rail: separate it from the price axis. */
           .kova-vela .vela-sidebar {
             background: ${CARD};
             border-inline-start: 1px solid ${BORDER};
           }
-          /* Pine editor sits in the top rail and gets a crisp rounded border when on. */
-          .kova-vela .vela-sidebar-btn[data-panel-id="kova.pine"][data-active="1"] {
-            border: 1px solid ${ICE};
-            border-radius: 7px;
-            background: rgba(56, 189, 248, 0.14);
-            color: ${TEXT};
-            box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.15);
+          /* AI Copilot and Pine editor sit in the top rail and get a crisp rounded border when on. */
+          .kova-vela .vela-sidebar-btn[data-panel-id="kova.pine"][data-active="1"],
+          .kova-vela .vela-sidebar-btn[data-panel-id="kova.ai"][data-active="1"] {
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            border-radius: 6px;
+            background: rgba(56, 189, 248, 0.12);
+            color: ${ICE};
+            box-shadow: none;
+          }
+          .kova-vela .vela-widget-action[data-action-id="kova.ai"] {
+            color: ${ICE};
+            font-weight: 600;
+          }
+          .kova-vela .vela-widget-action[data-action-id="kova.ai"]:hover {
+            background: rgba(56, 189, 248, 0.12);
+            color: ${ICE};
           }
 
           /* Shared panel chrome for Kova rail panels. */

@@ -127,6 +127,7 @@ function channelsConfig() {
 
 describe("Settings IM channels panel", () => {
   beforeEach(() => {
+    window.history.replaceState({}, "", "/settings");
     apiMock.getLLMSettings.mockResolvedValue(llmSettings());
     apiMock.getDataSourceSettings.mockResolvedValue(dataSourceSettings());
     apiMock.getChannelStatus.mockResolvedValue(channelStatus());
@@ -143,6 +144,7 @@ describe("Settings IM channels panel", () => {
 
   it("renders channel runtime status and refreshes it", async () => {
     render(<Settings />);
+    fireEvent.click(screen.getByRole("tab", { name: "Channels" }));
 
     expect(await screen.findByText("IM Channels")).toBeInTheDocument();
     expect(await screen.findByText("websocket")).toBeInTheDocument();
@@ -156,6 +158,7 @@ describe("Settings IM channels panel", () => {
 
   it("starts channels from the settings control surface", async () => {
     render(<Settings />);
+    fireEvent.click(screen.getByRole("tab", { name: "Channels" }));
     // Start stays disabled until the runtime status lands, so wait for the row
     // the status request renders before clicking.
     await screen.findByText("websocket");
@@ -173,7 +176,9 @@ describe("Settings IM channels panel", () => {
     render(<Settings />);
 
     expect(await screen.findByText("LLM Settings")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Data & Markets" }));
     expect(screen.getByText("Data Source Settings")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Channels" }));
     expect(screen.getByText("IM Channels")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start channels" })).toBeDisabled();
@@ -207,10 +212,31 @@ describe("Settings IM channels panel", () => {
     expect(
       await screen.findByDisplayValue("https://api.githubcopilot.com"),
     ).toBeDisabled();
-    const authStatus = screen.getByText(
-      "This provider manages authentication. Run: gh auth login",
-    );
-    expect(authStatus.closest("label")?.querySelector("input")).toBeDisabled();
+    expect(
+      screen.getByText("This provider manages authentication. Run: gh auth login"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Authentication")).toBeDisabled();
+  });
+
+  it("switches tabs and keeps the active tab in the URL query", async () => {
+    render(<Settings />);
+    await screen.findByText("LLM Settings");
+    expect(screen.getByRole("tab", { name: "Models & AI" })).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Data & Markets" }));
+    expect(screen.getByRole("tab", { name: "Data & Markets" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Data Source Settings")).toBeVisible();
+    expect(screen.getByText("LLM Settings")).not.toBeVisible();
+    expect(window.location.search).toBe("?tab=data");
+  });
+
+  it("opens System & Storage from the history-storage hash", async () => {
+    window.history.replaceState({}, "", "/settings#history-storage");
+    render(<Settings />);
+
+    expect(await screen.findByText("Historical data storage")).toBeVisible();
+    expect(screen.getByRole("tab", { name: "System & Storage" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Models & AI" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("translates stable model-discovery warning codes in the frontend", async () => {

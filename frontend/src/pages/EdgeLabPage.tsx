@@ -33,7 +33,6 @@ import type { SimulationResponse } from "@/lib/propFirmWorker";
 // The Lab keeps the same fixed palette as the trade journal: pure black canvas,
 // carbon cards, Netflix red actions and ice blue highlights. It does not follow
 // the app light/dark theme, because statistics must read the same in both.
-const CANVAS = "#000000";
 const CARD = "#0B0B0D";
 const INPUT = "#141418";
 const BORDER = "#232329";
@@ -76,7 +75,7 @@ function Card({ children, style }: { children: React.ReactNode; style?: React.CS
       style={{
         background: CARD,
         border: `1px solid ${BORDER}`,
-        borderRadius: 12,
+        borderRadius: 8,
         padding: 16,
         ...style,
       }}
@@ -88,7 +87,7 @@ function Card({ children, style }: { children: React.ReactNode; style?: React.CS
 
 function Label({ children }: { children: React.ReactNode }) {
   return (
-    <span style={{ display: "block", fontSize: 11, color: MUTED, letterSpacing: 0.4, textTransform: "uppercase" }}>
+    <span style={{ display: "block", fontSize: 11, fontWeight: 500, color: MUTED }}>
       {children}
     </span>
   );
@@ -133,9 +132,10 @@ const inputStyle: React.CSSProperties = {
   width: "100%",
   background: INPUT,
   border: `1px solid ${BORDER}`,
-  borderRadius: 8,
+  borderRadius: 6,
   color: TEXT,
-  padding: "8px 10px",
+  minHeight: 34,
+  padding: "6px 10px",
   fontSize: 13,
   fontFamily: MONO,
   outline: "none",
@@ -178,9 +178,9 @@ function NumberInput({
 
 function Kpi({ label, value, tone = TEXT, hint }: { label: string; value: React.ReactNode; tone?: string; hint?: string }) {
   return (
-    <div style={{ background: INPUT, border: `1px solid ${BORDER}`, borderRadius: 10, padding: "10px 12px" }}>
+    <div style={{ background: INPUT, border: `1px solid ${BORDER}`, borderRadius: 6, padding: "10px 12px" }}>
       <Label>{label}</Label>
-      <p style={{ margin: "6px 0 0", fontFamily: MONO, fontSize: 20, color: tone, fontVariantNumeric: "tabular-nums" }}>
+      <p style={{ margin: "6px 0 0", fontFamily: MONO, fontSize: 19, color: tone, fontVariantNumeric: "tabular-nums" }}>
         {value}
       </p>
       {hint ? <p style={{ margin: "2px 0 0", fontSize: 11, color: MUTED }}>{hint}</p> : null}
@@ -225,7 +225,7 @@ function DistributionStrip({ result }: { result: EdgeResult }) {
   );
 }
 
-function EdgeStatsTab() {
+export function EdgeStatsTab() {
   const [dataset, setDataset] = useState<Dataset>(() => buildSampleDataset());
   const [params, setParams] = useState<EdgeQueryParams>(DEFAULT_EDGE_PARAMS);
   const [question, setQuestion] = useState<EdgeQuestionId>("gapFill");
@@ -360,8 +360,8 @@ function EdgeStatsTab() {
                 background: INPUT,
                 color: TEXT,
                 border: `1px solid ${BORDER}`,
-                borderRadius: 8,
-                padding: "8px 12px",
+                borderRadius: 6,
+                padding: "6px 12px",
                 fontSize: 12,
                 cursor: "pointer",
               }}
@@ -378,8 +378,8 @@ function EdgeStatsTab() {
                 background: INPUT,
                 color: TEXT,
                 border: `1px solid ${BORDER}`,
-                borderRadius: 8,
-                padding: "8px 12px",
+                borderRadius: 6,
+                padding: "6px 12px",
                 fontSize: 12,
                 cursor: "pointer",
               }}
@@ -418,13 +418,10 @@ function EdgeStatsTab() {
             <option value={90}>90 days</option>
             <option value={365}>1 year</option>
           </select>
-          <motion.button
+          <button
             type="button"
             onClick={() => void loadFromGateway()}
             disabled={loading}
-            whileHover={{ y: -1 }}
-            whileTap={{ scale: 0.97 }}
-            transition={{ duration: 0.16 }}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -432,17 +429,17 @@ function EdgeStatsTab() {
               background: RED,
               color: "#FFFFFF",
               border: "none",
-              borderRadius: 8,
-              padding: "8px 12px",
+              borderRadius: 6,
+              padding: "6px 12px",
               fontSize: 12,
-              fontWeight: 600,
+              fontWeight: 500,
               cursor: loading ? "wait" : "pointer",
               opacity: loading ? 0.8 : 1,
             }}
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Database size={14} />}
             {loading ? "Loading bars…" : "Load from backend"}
-          </motion.button>
+          </button>
         </div>
         {dataNote ? (
           <p style={{ margin: "8px 0 0", fontFamily: MONO, fontSize: 11, color: BLUE }}>{dataNote}</p>
@@ -458,28 +455,25 @@ function EdgeStatsTab() {
         {EDGE_QUESTIONS.map((item) => {
           const active = item.id === question;
           return (
-            <motion.button
+            <button
               key={item.id}
               type="button"
               onClick={() => setQuestion(item.id)}
               aria-pressed={active}
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.98 }}
-              transition={{ duration: 0.16 }}
               style={{
                 textAlign: "left",
-                background: active ? "#0F1B23" : CARD,
+                background: active ? "#0E1A21" : CARD,
                 border: `1px solid ${active ? BLUE : BORDER}`,
-                borderRadius: 10,
+                borderRadius: 6,
                 padding: "10px 12px",
                 cursor: "pointer",
               }}
             >
-              <span style={{ display: "block", fontSize: 13, color: active ? TEXT : "#C9C9CF" }}>{item.label}</span>
+              <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: active ? TEXT : "#C9C9CF" }}>{item.label}</span>
               <span style={{ display: "block", marginTop: 2, fontFamily: MONO, fontSize: 11, color: active ? BLUE : MUTED }}>
                 {item.hint}
               </span>
-            </motion.button>
+            </button>
           );
         })}
       </div>
@@ -583,7 +577,7 @@ function EdgeStatsTab() {
         </div>
 
         <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", marginTop: 14 }}>
-          <div style={{ background: INPUT, border: `1px solid ${BORDER}`, borderRadius: 10, padding: 12 }}>
+          <div style={{ background: INPUT, border: `1px solid ${BORDER}`, borderRadius: 6, padding: 12 }}>
             <Label>Condition</Label>
             <p style={{ margin: "4px 0 8px", fontSize: 12 }}>{result.condition}</p>
             <Label>Outcome</Label>
@@ -602,7 +596,7 @@ function EdgeStatsTab() {
             ) : null}
           </div>
 
-          <div style={{ background: INPUT, border: `1px solid ${BORDER}`, borderRadius: 10, padding: 12 }}>
+          <div style={{ background: INPUT, border: `1px solid ${BORDER}`, borderRadius: 6, padding: 12 }}>
             <Label>Stability: first half vs second half</Label>
             <p style={{ margin: "6px 0 0", fontFamily: MONO, fontSize: 13 }}>
               {pct(result.stability.firstHalf.estimate)} (n={result.stability.firstHalf.n}) vs{" "}
@@ -630,7 +624,7 @@ function EdgeStatsTab() {
           </div>
         </div>
 
-        <div style={{ marginTop: 14, background: INPUT, border: `1px solid ${BORDER}`, borderRadius: 10, padding: 12 }}>
+        <div style={{ marginTop: 14, background: INPUT, border: `1px solid ${BORDER}`, borderRadius: 6, padding: 12 }}>
           <Label>Distribution</Label>
           <div style={{ marginTop: 8 }}>
             <DistributionStrip result={result} />
@@ -645,7 +639,7 @@ function EdgeStatsTab() {
 
 // ── tab 2: prop-firm simulator ─────────────────────────────────
 
-function PropFirmTab() {
+export function PropFirmTab() {
   const [rules, setRules] = useState<FirmRuleset>(DEFAULT_RULESET);
   const [trader, setTrader] = useState<TraderStats>(DEFAULT_TRADER);
   const [paths, setPaths] = useState(4_000);
@@ -860,13 +854,10 @@ function PropFirmTab() {
           />
         </div>
 
-        <motion.button
+        <button
           type="button"
           onClick={run}
           disabled={running}
-          whileHover={{ y: -1 }}
-          whileTap={{ scale: 0.97 }}
-          transition={{ duration: 0.16 }}
           style={{
             marginTop: 16,
             width: "100%",
@@ -877,17 +868,18 @@ function PropFirmTab() {
             background: RED,
             color: "#FFFFFF",
             border: "none",
-            borderRadius: 8,
-            padding: "11px 14px",
+            borderRadius: 6,
+            height: 36,
+            padding: "0 14px",
             fontSize: 13,
-            fontWeight: 600,
+            fontWeight: 500,
             cursor: running ? "wait" : "pointer",
             opacity: running ? 0.8 : 1,
           }}
         >
           {running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}
-          {running ? `Simulating ${paths.toLocaleString()} paths…` : "Run Simulation"}
-        </motion.button>
+          {running ? `Simulating ${paths.toLocaleString()} paths…` : "Run simulation"}
+        </button>
         <p style={{ margin: "8px 0 0", fontSize: 11, color: MUTED }}>
           The simulation runs in a background worker, so the page stays responsive.
         </p>
@@ -974,67 +966,38 @@ export function EdgeLabPage() {
   ];
 
   return (
-    <div style={{ background: CANVAS, color: TEXT, padding: "1.5rem", minHeight: "calc(100vh - 3rem)" }}>
-      <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-        <header style={{ marginBottom: 18 }}>
-          <h1 style={{ margin: 0, fontSize: 22, letterSpacing: -0.3 }}>Edge Lab</h1>
-          <p style={{ margin: "6px 0 0", color: MUTED, fontSize: 13 }}>
+    <div className="min-h-[calc(100vh-3rem)] bg-black text-[#F5F5F7]">
+      <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+        <header className="border-b pb-4" style={{ borderColor: BORDER }}>
+          <h1 className="text-2xl font-semibold tracking-tight">Edge Lab</h1>
+          <p className="mt-1 text-[13px]" style={{ color: MUTED }}>
             Test your setup as a probability, then price the challenge fee against it.
           </p>
         </header>
 
-        <div role="tablist" aria-label="Edge Lab tabs" style={{ display: "flex", flexWrap: "wrap", gap: 4, borderBottom: `1px solid ${BORDER}`, marginBottom: 16 }}>
+        <div role="tablist" aria-label="Edge Lab tabs" className="flex flex-wrap items-center gap-1 border-b" style={{ borderColor: BORDER }}>
           {tabs.map(({ id, label, hint, icon: Icon }) => {
             const active = tab === id;
             return (
-              <motion.button
+              <button
                 key={id}
                 role="tab"
                 aria-selected={active}
                 type="button"
                 onClick={() => setTab(id)}
-                whileTap={{ scale: 0.98 }}
-                transition={{ duration: 0.16 }}
+                className="relative -mb-px inline-flex h-9 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-[13px] transition-colors"
                 style={{
-                  position: "relative",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                  background: "transparent",
-                  border: "none",
-                  color: active ? BLUE : MUTED,
-                  padding: "10px 12px",
-                  fontSize: 13,
-                  fontWeight: active ? 600 : 400,
-                  cursor: "pointer",
-                  marginBottom: -1,
-                  whiteSpace: "nowrap",
+                  borderColor: active ? BLUE : "transparent",
+                  color: active ? TEXT : MUTED,
+                  fontWeight: active ? 500 : 400,
                 }}
               >
-                {active ? (
-                  <motion.span
-                    layoutId="edge-lab-tab-pill"
-                    aria-hidden="true"
-                    style={{ position: "absolute", inset: 0, borderRadius: 8, background: INPUT }}
-                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  />
-                ) : null}
-                <span style={{ position: "relative", zIndex: 1, display: "inline-flex", alignItems: "center", gap: 8 }}>
-                  <Icon size={15} />
-                  <span>{label}</span>
-                  <span className="hidden sm:inline" style={{ fontSize: 11, color: active ? "rgba(56,189,248,0.7)" : MUTED }}>
-                    {hint}
-                  </span>
+                <Icon size={15} strokeWidth={1.75} color={active ? BLUE : MUTED} />
+                <span>{label}</span>
+                <span className="hidden text-[11px] sm:inline" style={{ color: MUTED }}>
+                  {hint}
                 </span>
-                {active ? (
-                  <motion.span
-                    layoutId="edge-lab-tab-underline"
-                    aria-hidden="true"
-                    style={{ position: "absolute", left: 8, right: 8, bottom: 0, height: 2, background: BLUE }}
-                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  />
-                ) : null}
-              </motion.button>
+              </button>
             );
           })}
         </div>
@@ -1042,10 +1005,10 @@ export function EdgeLabPage() {
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={tab}
-            initial={{ opacity: 0, y: 6 }}
+            initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.18 }}
+            transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
           >
             {tab === "edge" ? <EdgeStatsTab /> : <PropFirmTab />}
           </motion.div>

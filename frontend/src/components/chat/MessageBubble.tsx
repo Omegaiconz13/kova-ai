@@ -211,13 +211,13 @@ export const MessageBubble = memo(function MessageBubble({ msg, onRetry }: Props
     return (
       <div className="flex justify-end group">
         <div className="relative max-w-[72%]">
-          <div dir="auto" className="max-h-[40vh] overflow-y-auto break-words rounded-[18px] bg-muted px-4 py-3 pe-10 text-[15px] text-foreground leading-relaxed whitespace-pre-wrap">
+          <div dir="auto" className="max-h-[40vh] overflow-y-auto break-words whitespace-pre-wrap rounded-[18px] bg-muted !rounded-xl px-4 py-3 !py-2.5 pe-10 text-[15px] !text-sm leading-relaxed text-foreground">
             {meta && (attachments.length > 0 || meta.deskMode || meta.goalMode) && (
-              <div className="mb-1.5 flex flex-wrap justify-end gap-1.5 text-[10px] leading-none text-muted-foreground">
+              <div className="mb-1.5 flex flex-wrap justify-end gap-1.5 text-[11px] leading-none text-muted-foreground">
                 {attachments.map((attachment, index) => (
                   <span
                     key={`${attachment.filename}-${index}`}
-                    className="inline-flex max-w-full items-center gap-1 rounded-full bg-background/60 px-2 py-1 text-muted-foreground"
+                    className="inline-flex max-w-full items-center gap-1 rounded-md bg-background/60 px-2 py-1 text-muted-foreground"
                     title={i18n.t("agent.attachmentChip" as never)}
                   >
                     <Paperclip className="h-3 w-3 shrink-0" />
@@ -226,13 +226,13 @@ export const MessageBubble = memo(function MessageBubble({ msg, onRetry }: Props
                   </span>
                 ))}
                 {meta.deskMode && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-background/60 px-2 py-1 text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-background/60 px-2 py-1 text-muted-foreground">
                     <Users className="h-3 w-3" />
                     {i18n.t("agent.deskModeChip" as never)}
                   </span>
                 )}
                 {meta.goalMode && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-background/60 px-2 py-1 text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-background/60 px-2 py-1 text-muted-foreground">
                     <Target className="h-3 w-3" />
                     {i18n.t("agent.goalModeChip" as never)}
                   </span>
@@ -258,7 +258,7 @@ export const MessageBubble = memo(function MessageBubble({ msg, onRetry }: Props
           <CopyButton text={msg.content} />
           <MarkdownContent content={msg.content} />
           {msg.elapsed_ms != null && (
-            <div className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground/55">
+            <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
               <span className="inline-flex items-center gap-1 tabular-nums" title={i18n.t("messageBubble.elapsedTime")}>
                 <Clock3 className="h-3 w-3" aria-hidden="true" />
                 {formatElapsed(msg.elapsed_ms)}
@@ -278,7 +278,7 @@ export const MessageBubble = memo(function MessageBubble({ msg, onRetry }: Props
         <div className="flex-1 min-w-0 border-s-2 border-border/40 ps-3 text-muted-foreground [&_.prose]:text-muted-foreground [&_.prose_p]:text-[14.5px]">
           <MarkdownContent content={msg.content} />
           {msg.meta?.partial && (
-            <p className="mt-1 text-[11px] text-muted-foreground/70">
+            <p className="mt-1 text-[11px] text-muted-foreground">
               {i18n.t("agent.activity.partial" as never)}
             </p>
           )}
@@ -289,7 +289,7 @@ export const MessageBubble = memo(function MessageBubble({ msg, onRetry }: Props
 
   if (msg.type === "notice") {
     return (
-      <div role="note" className="flex items-center gap-3 text-[11px] text-muted-foreground/80" title={msg.content || undefined}>
+      <div role="note" className="flex items-center gap-3 text-[11px] text-muted-foreground" title={msg.content || undefined}>
         <span className="h-px flex-1 bg-border/60" aria-hidden="true" />
         <span>{i18n.t("agent.notice.compaction" as never)}</span>
         <span className="h-px flex-1 bg-border/60" aria-hidden="true" />
@@ -307,7 +307,7 @@ export const MessageBubble = memo(function MessageBubble({ msg, onRetry }: Props
       <div className="flex gap-3">
         <AgentAvatar />
         <div className="space-y-2">
-          <div className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/5 px-4 py-3">
+          <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3.5 py-3">
             <XCircle className="h-4 w-4 text-danger shrink-0 mt-0.5" />
             <p dir="auto" className="text-sm text-danger leading-relaxed">{msg.content}</p>
           </div>
@@ -316,7 +316,7 @@ export const MessageBubble = memo(function MessageBubble({ msg, onRetry }: Props
               <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>
               <button
                 onClick={() => onRetry(msg)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-muted/80 border border-transparent hover:border-border transition-all"
+                className="flex h-8 items-center gap-1.5 rounded-md border border-border/80 bg-card px-2.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 title={i18n.t("messageBubble.retry" as never)}
               >
                 <RefreshCw className="h-3 w-3" />

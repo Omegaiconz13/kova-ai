@@ -322,6 +322,10 @@ register_options_routes(app)
 # --- Markets chart data (LSE Data stocks & FX) ---
 from src.api.markets_routes import register_markets_routes  # noqa: E402
 register_markets_routes(app, require_auth)
+
+# --- AI chart drawing (drawings from natural language + screenshot) ---
+from src.api.chart_ai_routes import register_chart_ai_routes  # noqa: E402
+register_chart_ai_routes(app, require_auth)
 from src.api.journal_routes import register_journal_routes  # noqa: E402
 register_journal_routes(app, require_auth)
 

@@ -11,6 +11,7 @@
 
 /** The one right-rail drawer that is open, if any. */
 export type ActiveRightPanel =
+  | "ai"
   | "watchlist"
   | "alerts"
   | "order"
@@ -27,6 +28,7 @@ export type ActiveRightPanel =
 
 /** Maps the unified state to Vela's side-panel ids. */
 export const RIGHT_PANEL_TO_VELA: Record<Exclude<ActiveRightPanel, null | "settings">, string> = {
+  ai: "kova.ai",
   watchlist: "kova.watchlist",
   alerts: "kova.alerts",
   order: "kova.order",
@@ -193,8 +195,13 @@ export function resetMarketsPanel(): void {
 }
 
 /** The chart runner used by the Pine Script drawer (set by MarketsPage). */
-export type PineRunResult = { ok: true } | { ok: false; error: string };
-type PineRunner = (source: string) => Promise<PineRunResult>;
+import type {
+  VelaRunOptions,
+  VelaRunResult,
+} from "@/components/charts/VelaPineChart";
+
+export type PineRunResult = VelaRunResult;
+type PineRunner = (source: string, options?: VelaRunOptions) => Promise<PineRunResult>;
 
 let pineRunner: PineRunner | null = null;
 
@@ -202,7 +209,10 @@ export function setPineRunner(runner: PineRunner | null): void {
   pineRunner = runner;
 }
 
-export async function runPineScript(source: string): Promise<PineRunResult> {
+export async function runPineScript(
+  source: string,
+  options?: VelaRunOptions,
+): Promise<PineRunResult> {
   if (!pineRunner) return { ok: false, error: "The chart is still loading." };
-  return pineRunner(source);
+  return pineRunner(source, options);
 }

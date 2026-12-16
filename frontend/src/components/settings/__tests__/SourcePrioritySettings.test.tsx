@@ -205,8 +205,8 @@ describe("SourcePrioritySettings", () => {
 
     render(<SourcePrioritySettings />);
 
-    expect(
-      await screen.findByText(/MARKET_DATA_ORDER_A_SHARE is invalid/),
-    ).toBeInTheDocument();
+    const warning = await screen.findByTitle("MARKET_DATA_ORDER_A_SHARE");
+    expect(warning).toHaveTextContent(/invalid/i);
+    expect(warning).not.toHaveTextContent("MARKET_DATA_ORDER_A_SHARE");
   });
 });

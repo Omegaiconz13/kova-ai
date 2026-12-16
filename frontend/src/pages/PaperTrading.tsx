@@ -31,11 +31,22 @@ const percent = (n: number | null) =>
         maximumFractionDigits: 2,
       });
 
-export function PaperTrading() {
+export function PaperTrading({
+  embedded = false,
+  view,
+}: {
+  embedded?: boolean;
+  view?: "accounts" | "personal";
+} = {}) {
   const { t } = useTranslation();
   const [query] = useSearchParams();
   const [automatic, setAutomatic] = useState(true);
-  const [personal, setPersonal] = useState(query.has("personal"));
+  const [personal, setPersonal] = useState(
+    view ? view === "personal" : query.has("personal"),
+  );
+  useEffect(() => {
+    if (view) setPersonal(view === "personal");
+  }, [view]);
   const [accounts, setAccounts] = useState<PaperSummary[]>([]);
   const [hidden, showHidden] = useState(false);
   const [selected, select] = useState(query.get("account") ?? "");
@@ -122,20 +133,22 @@ export function PaperTrading() {
         </div>
       </header>
       {!accounts.length && <p className="text-xs text-muted-foreground">{t("automation.host")}</p>}
-      <div className="flex gap-2">
-        <button
-          className={!personal ? primary : button}
-          onClick={() => setPersonal(false)}
-        >
-          {t("paper.accounts")}
-        </button>
-        <button
-          className={personal ? primary : button}
-          onClick={() => setPersonal(true)}
-        >
-          {t("paper.personal")}
-        </button>
-      </div>
+      {!embedded && (
+        <div className="flex gap-2">
+          <button
+            className={!personal ? primary : button}
+            onClick={() => setPersonal(false)}
+          >
+            {t("paper.accounts")}
+          </button>
+          <button
+            className={personal ? primary : button}
+            onClick={() => setPersonal(true)}
+          >
+            {t("paper.personal")}
+          </button>
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-destructive">
           {error}

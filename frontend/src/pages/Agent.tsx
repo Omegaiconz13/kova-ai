@@ -31,6 +31,7 @@ import {
 } from "@/lib/threadItems";
 import {
   extractUploadedAttachments,
+  type UploadedAttachment,
 } from "@/lib/attachments";
 import { hasStoredMetrics, runCardFields } from "@/lib/runCards";
 import { buildChatPrompt, MAX_GOAL_CHARS, MAX_MESSAGE_CHARS, promptExceedsLimit, deskPromptPrefix } from "@/lib/chatPrompt";
@@ -39,7 +40,7 @@ import { QueuedInputs } from "@/components/chat/QueuedInputs";
 import { AgentAvatar } from "@/components/chat/AgentAvatar";
 import { WelcomeScreen } from "@/components/chat/WelcomeScreen";
 import { MarkdownContent, MessageBubble } from "@/components/chat/MessageBubble";
-import { ModelRuntimeBar } from "@/components/chat/ModelRuntimeBar";
+import { ChatComposerControls } from "@/components/chat/ChatComposerControls";
 import { ThinkingTimeline } from "@/components/chat/ThinkingTimeline";
 import { ConversationTimeline } from "@/components/chat/ConversationTimeline";
 import { ActivityLine } from "@/components/chat/ActivityLine";
@@ -251,11 +252,30 @@ export function Agent() {
   const composerRef = useRef<ComposerHandle>(null);
   const paperLocation = useLocation();
   const paperDraftKey = useRef<string | null>(null);
+  const pendingStrategyModelRef = useRef<{ provider: string; model: string; reasoning_effort: string } | null>(null);
   useEffect(() => {
-    const draft = paperLocation.state?.paperDraft;
-    if (typeof draft !== "string" || paperDraftKey.current === paperLocation.key) return;
+    if (paperLocation.key === paperDraftKey.current) return;
+    const state = paperLocation.state as {
+      strategyDraft?: string;
+      paperDraft?: string;
+      strategyAttachments?: UploadedAttachment[];
+      strategyModel?: { provider?: string; model?: string; reasoning_effort?: string };
+    } | null;
+    const draft = state?.strategyDraft ?? state?.paperDraft;
+    const draftAttachments = state?.strategyAttachments;
+    if (typeof draft !== "string" && !(Array.isArray(draftAttachments) && draftAttachments.length > 0)) return;
     paperDraftKey.current = paperLocation.key;
-    composerRef.current?.fill(draft);
+    if (typeof draft === "string") composerRef.current?.fill(draft);
+    if (Array.isArray(draftAttachments) && draftAttachments.length > 0) {
+      composerRef.current?.setAttachments(draftAttachments);
+    }
+    if (state?.strategyModel?.provider && state.strategyModel.model) {
+      pendingStrategyModelRef.current = {
+        provider: state.strategyModel.provider,
+        model: state.strategyModel.model,
+        reasoning_effort: state.strategyModel.reasoning_effort || "",
+      };
+    }
   }, [paperLocation]);
   const liveRuntimeRef = useRef<LiveRuntimePanelHandle>(null);
   const goalOpenRequestRef = useRef(0);
@@ -300,6 +320,7 @@ export function Agent() {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [runtimeIdentity, setRuntimeIdentity] = useState<RuntimeIdentity>({});
   const [sessionModel, setSessionModel] = useState<SessionModelSelection | null>(null);
+  const [pendingSessionModel, setPendingSessionModel] = useState<{ provider: string; model: string; reasoning_effort: string } | null>(null);
 
   const messages = useAgentStore(s => s.messages);
   const streamingText = useAgentStore(s => s.streamingText);
@@ -681,7 +702,11 @@ export function Agent() {
   }, [loadSessionMessages]);
 
   const changeSessionModel = useCallback(async (selection: { provider: string; model: string; reasoning_effort: string }) => {
-    if (!sessionId) return;
+    if (!sessionId) {
+      setPendingSessionModel(selection);
+      toast.success(t("agent.modelUpdated" as never));
+      return;
+    }
     try {
       setSessionModel(await api.setSessionModel(sessionId, selection));
       toast.success(t("agent.modelUpdated" as never));
@@ -691,7 +716,10 @@ export function Agent() {
   }, [sessionId, t]);
 
   const clearSessionModel = useCallback(async () => {
-    if (!sessionId) return;
+    if (!sessionId) {
+      setPendingSessionModel(null);
+      return;
+    }
     try {
       setSessionModel(await api.clearSessionModel(sessionId));
       toast.success(t("agent.modelUpdated" as never));
@@ -1430,6 +1458,16 @@ export function Agent() {
         adoptNewSession(sid);
         setSearchParams({ session: sid }, { replace: true });
       }
+      const queuedModel = pendingStrategyModelRef.current ?? pendingSessionModel;
+      if (queuedModel) {
+        pendingStrategyModelRef.current = null;
+        setPendingSessionModel(null);
+        try {
+          setSessionModel(await api.setSessionModel(sid, queuedModel));
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : t("agent.modelUpdateFailed" as never));
+        }
+      }
       await sendTurn(sid, finalPrompt);
     } catch (error) {
       useAgentStore.setState({ activity: null, toolCalls: [] });
@@ -1445,6 +1483,7 @@ export function Agent() {
     ensureGoalSession,
     forceScrollToBottom,
     goalComposerActive,
+    pendingSessionModel,
     queuePrompt,
     sendTurn,
     setSearchParams,
@@ -1708,13 +1747,13 @@ export function Agent() {
   return (
     <div className="flex flex-col flex-1 min-w-0 overflow-hidden h-full">
       {sessionId && (
-        <div className="flex items-center justify-between gap-3 border-b border-border/40 px-6 py-1">
+        <div className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-1.5 sm:px-6">
           <ProjectAttachControl sessionId={sessionId} refreshKey={projectRefresh} />
           <button
             type="button"
             onClick={() => void compactSession()}
             disabled={status === "streaming"}
-            className="rounded px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-md px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t("agent.compactContext" as never)}
           </button>
@@ -1733,11 +1772,11 @@ export function Agent() {
       <div
         ref={listRef}
         data-streaming={status === "streaming" ? "true" : undefined}
-        className="chat-scroll-container flex-1 overflow-auto p-6 relative"
+        className="chat-scroll-container relative flex-1 overflow-auto px-4 py-5 sm:px-6"
       >
         <div
           className={[
-            "max-w-3xl mx-auto space-y-8",
+            "mx-auto max-w-3xl space-y-6",
             !sessionLoading && messages.length === 0 ? "min-h-full flex flex-col" : "",
           ].join(" ")}
         >
@@ -1926,7 +1965,7 @@ export function Agent() {
 
       <div
         data-agent-composer
-        className="border-t p-4 bg-background/80 backdrop-blur-sm"
+        className="border-t border-border/60 bg-background px-4 py-3 sm:px-6"
       >
         {sessionId && <BackgroundTasks key={sessionId} sid={sessionId} revision={taskRevision} />}
         <div className="max-w-3xl mx-auto">
@@ -1947,15 +1986,16 @@ export function Agent() {
               goalComposerActive={goalComposerActive}
               deskMode={deskMode}
               toolbar={
-                <ModelRuntimeBar
-                  variant="composer"
+                <ChatComposerControls
                   settings={llmSettings}
-                  runtimeProvider={visibleRuntimeIdentity.provider}
-                  runtimeModel={visibleRuntimeIdentity.model}
-                  runtimeReasoningEffort={visibleRuntimeIdentity.reasoningEffort}
+                  runtimeProvider={pendingSessionModel?.provider ?? visibleRuntimeIdentity.provider}
+                  runtimeModel={pendingSessionModel?.model ?? visibleRuntimeIdentity.model}
+                  runtimeReasoningEffort={pendingSessionModel?.reasoning_effort ?? visibleRuntimeIdentity.reasoningEffort}
                   sessionModel={sessionModel}
                   onSelectionChange={changeSessionModel}
                   onClearSelection={clearSessionModel}
+                  onTranscript={(text) => composerRef.current?.appendToInput(text)}
+                  voiceDisabled={status === "streaming" && !(sessionId != null && !goalComposerActive)}
                 />
               }
               panels={

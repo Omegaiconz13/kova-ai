@@ -33,6 +33,10 @@ export function registerKovaSidebar(): void {
   registered = true;
 
   // Custom glyphs for entries the kit does not ship.
+  registerIcon(
+    "kova-ai",
+    svg16('<path d="M8 2.2 9.4 6l3.8 1.4L9.4 8.8 8 12.6 6.6 8.8 2.8 7.4 6.6 6 8 2.2Z"/><path d="m12.8 10.6.55 1.4 1.45.55-1.45.55-.55 1.4-.55-1.4-1.45-.55 1.45-.55.55-1.4Z"/>'),
+  );
   registerIcon("kova-pine", svg16('<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>'));
   registerIcon(
     "kova-settings",
@@ -78,6 +82,21 @@ export function registerKovaSidebar(): void {
   );
 
   // ── Topbar actions ────────────────────────────────────────────────────────
+  registerWidgetAction({
+    id: "kova.ai",
+    target: "topbar",
+    label: "AI Copilot",
+    icon: "kova-ai",
+    iconOnly: true,
+    mobile: "bar",
+    order: 5,
+    active: () => getActiveRightPanel() === "ai",
+    run: (ctx) => {
+      bindSidebarRefresh(() => ctx.sidebar.refresh());
+      setActiveRightPanel("ai");
+    },
+  });
+
   registerWidgetAction({
     id: "kova.replay",
     target: "topbar",

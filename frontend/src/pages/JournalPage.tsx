@@ -5,10 +5,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Link2,
+  MessageSquare,
   NotebookPen,
   Pencil,
   Plus,
-  Sparkles,
   Trash2,
   Upload,
   X,
@@ -236,63 +236,54 @@ export function JournalPage() {
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: CANVAS, color: TEXT }}>
-      <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8">
-        <header className="flex flex-col gap-4 border-b pb-5 lg:flex-row lg:items-end lg:justify-between" style={{ borderColor: BORDER }}>
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 py-5 sm:px-6 lg:px-8">
+        <header className="flex flex-col gap-3 border-b pb-4 lg:flex-row lg:items-end lg:justify-between" style={{ borderColor: BORDER }}>
           <div>
-            <div
-              className="mb-3 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] uppercase tracking-[0.14em]"
-              style={{ borderColor: BORDER, color: MUTED, backgroundColor: CARD }}
-            >
-              <NotebookPen className="h-3.5 w-3.5" style={{ color: RED }} />
+            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium" style={{ color: MUTED }}>
+              <NotebookPen className="h-3.5 w-3.5" strokeWidth={1.75} style={{ color: BLUE }} />
               Execution journal
             </div>
-            <h1 className="text-3xl font-semibold tracking-tight">Trade Journal</h1>
-            <p className="mt-2 max-w-2xl text-sm" style={{ color: MUTED }}>
+            <h1 className="text-2xl font-semibold tracking-tight">Journal</h1>
+            <p className="mt-1 max-w-2xl text-[13px]" style={{ color: MUTED }}>
               Log every fill, review the month, and let Kova AI find the habits behind the numbers.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={loadSample}
-              className="inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-sm transition hover:brightness-125"
+              className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-xs font-medium transition-colors hover:bg-white/[0.04]"
               style={{ borderColor: BORDER, backgroundColor: CARD, color: TEXT }}
             >
-              Load Sample Trades
+              Load sample trades
             </button>
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-sm transition hover:brightness-125"
+              className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-xs font-medium transition-colors hover:bg-white/[0.04]"
               style={{ borderColor: BORDER, backgroundColor: CARD, color: TEXT }}
             >
-              <Upload className="h-4 w-4" style={{ color: BLUE }} />
+              <Upload className="h-3.5 w-3.5" strokeWidth={1.75} style={{ color: MUTED }} />
               Import CSV
             </button>
-            <motion.button
+            <button
               type="button"
               onClick={() => setBrokerOpen(true)}
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.97 }}
-              transition={{ duration: 0.16 }}
-              className="inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-sm transition hover:brightness-125"
-              style={{ borderColor: BLUE, backgroundColor: CARD, color: BLUE }}
+              className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-xs font-medium transition-colors hover:bg-white/[0.04]"
+              style={{ borderColor: BORDER, backgroundColor: CARD, color: TEXT }}
             >
-              <Link2 className="h-4 w-4" />
-              Sync Broker
-            </motion.button>
-            <motion.button
+              <Link2 className="h-3.5 w-3.5" strokeWidth={1.75} style={{ color: BLUE }} />
+              Sync broker
+            </button>
+            <button
               type="button"
               onClick={openNewTrade}
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.97 }}
-              transition={{ duration: 0.16 }}
-              className="inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium text-white transition hover:brightness-110"
+              className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-xs font-medium text-white transition-colors hover:bg-[#FF2230]"
               style={{ backgroundColor: RED }}
             >
-              <Plus className="h-4 w-4" />
-              Log Trade
-            </motion.button>
+              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+              Log trade
+            </button>
             <input
               ref={fileRef}
               type="file"
@@ -343,7 +334,7 @@ export function JournalPage() {
           />
         </section>
 
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <div className="flex flex-col gap-4">
             <PnlCalendar
               month={month}
@@ -413,7 +404,7 @@ function KpiCard({
 }) {
   return (
     <div className="rounded-lg border p-4" style={{ borderColor: BORDER, backgroundColor: CARD }}>
-      <div className="text-[10px] uppercase tracking-[0.16em]" style={{ color: MUTED }}>{label}</div>
+      <div className="text-[11px] font-medium" style={{ color: MUTED }}>{label}</div>
       <div className="mt-2 flex items-baseline gap-1 font-mono text-2xl font-semibold tabular-nums" style={{ color: tone }}>
         {animated ? <AnimatedNumber value={animated.value} format={animated.format} /> : value}
         {suffix ? <span className="text-sm font-normal" style={{ color: MUTED }}>{suffix}</span> : null}
@@ -463,7 +454,7 @@ function PnlCalendar({
     <section className="rounded-lg border" style={{ borderColor: BORDER, backgroundColor: CARD }}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: BORDER }}>
         <div>
-          <h2 className="text-sm font-semibold">Monthly P&L</h2>
+          <h2 className="text-[13px] font-semibold">Monthly P&L</h2>
           <p className="mt-0.5 text-[11px]" style={{ color: MUTED }}>
             {monthTotals.count} trades ·{" "}
             <span style={{ color: pnlColor(monthTotals.pnl) }}>{signedCurrency(monthTotals.pnl)}</span>
@@ -474,17 +465,17 @@ function PnlCalendar({
             type="button"
             aria-label="Previous month"
             onClick={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
-            className="rounded-md border p-1.5 transition hover:brightness-150"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors hover:bg-white/[0.05]"
             style={{ borderColor: BORDER, color: MUTED }}
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <span className="min-w-[9.5rem] text-center font-mono text-xs" style={{ color: TEXT }}>{monthLabel(month)}</span>
+          <span className="min-w-[9.5rem] text-center font-mono text-xs tabular-nums" style={{ color: TEXT }}>{monthLabel(month)}</span>
           <button
             type="button"
             aria-label="Next month"
             onClick={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
-            className="rounded-md border p-1.5 transition hover:brightness-150"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors hover:bg-white/[0.05]"
             style={{ borderColor: BORDER, color: MUTED }}
           >
             <ChevronRight className="h-4 w-4" />
@@ -495,12 +486,12 @@ function PnlCalendar({
       <div className="p-3">
         <div className="grid grid-cols-7 gap-1 pb-1">
           {WEEKDAYS.map((label) => (
-            <div key={label} className="text-center text-[10px] uppercase tracking-wider" style={{ color: MUTED }}>{label}</div>
+            <div key={label} className="text-center text-[11px] font-medium" style={{ color: MUTED }}>{label}</div>
           ))}
         </div>
         <div className="grid grid-cols-7 gap-1">
           {cells.map((cell, index) => {
-            if (!cell) return <div key={`empty-${index}`} className="h-[68px] rounded-md" />;
+            if (!cell) return <div key={`empty-${index}`} className="h-16 rounded-md" />;
             const summary = days.get(cell.key);
             const selected = selectedDay === cell.key;
             const background = summary
@@ -516,7 +507,7 @@ function PnlCalendar({
                 onClick={() => onSelectDay(cell.key)}
                 aria-pressed={selected}
                 aria-label={`${dayLabel(cell.key)}${summary ? `, ${signedCurrency(summary.pnl)}, ${summary.count} trades` : ", no trades"}`}
-                className="flex h-[68px] flex-col justify-between rounded-md border p-1.5 text-left transition hover:brightness-125"
+                className="flex h-16 flex-col justify-between rounded-md border p-1.5 text-left transition-colors hover:border-white/20"
                 style={{ backgroundColor: background, borderColor, boxShadow: selected ? `0 0 0 1px ${BLUE}` : undefined }}
               >
                 <span className="font-mono text-[11px]" style={{ color: summary ? TEXT : MUTED }}>{cell.day}</span>
@@ -528,7 +519,7 @@ function PnlCalendar({
                     <span className="text-[10px]" style={{ color: MUTED }}>{summary.count} {summary.count === 1 ? "trade" : "trades"}</span>
                   </span>
                 ) : (
-                  <span className="text-[10px]" style={{ color: `${MUTED}66` }}>—</span>
+                  <span className="text-[10px]" style={{ color: MUTED }}>—</span>
                 )}
               </button>
             );
@@ -557,7 +548,7 @@ function EdgePanel({ edge, metrics }: { edge: { total: number; axes: EdgeAxis[] 
     <section className="rounded-lg border" style={{ borderColor: BORDER, backgroundColor: CARD }}>
       <div className="flex items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: BORDER }}>
         <div>
-          <h2 className="text-sm font-semibold">Edge Score</h2>
+          <h2 className="text-[13px] font-semibold">Edge score</h2>
           <p className="mt-0.5 text-[11px]" style={{ color: MUTED }}>Five axes, equal weight</p>
         </div>
         <div className="text-right">
@@ -565,7 +556,7 @@ function EdgePanel({ edge, metrics }: { edge: { total: number; axes: EdgeAxis[] 
             {edge.total}
             <span className="text-xs font-normal" style={{ color: MUTED }}>/100</span>
           </div>
-          <div className="text-[10px] uppercase tracking-wider" style={{ color: MUTED }}>
+          <div className="text-[11px] font-medium" style={{ color: MUTED }}>
             {metrics.tradeCount ? "Live" : "No data"}
           </div>
         </div>
@@ -600,7 +591,7 @@ function EdgePanel({ edge, metrics }: { edge: { total: number; axes: EdgeAxis[] 
                 y={y}
                 textAnchor="middle"
                 dominantBaseline="middle"
-                fontSize={9}
+                fontSize={10.5}
                 fill={MUTED}
               >
                 {axis.label}
@@ -614,9 +605,9 @@ function EdgePanel({ edge, metrics }: { edge: { total: number; axes: EdgeAxis[] 
             <div key={axis.key} className="flex items-center gap-2">
               <span className="w-[86px] shrink-0 text-[11px]" style={{ color: MUTED }}>{axis.label}</span>
               <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: INPUT }}>
-                <div className="h-full rounded-full" style={{ width: `${axis.score}%`, backgroundColor: axis.score >= 60 ? BLUE : axis.score >= 40 ? MUTED : RED }} />
+                <div className="h-full rounded-full" style={{ width: `${axis.score}%`, backgroundColor: BLUE }} />
               </div>
-              <span className="w-7 shrink-0 text-right font-mono text-[11px] tabular-nums" style={{ color: TEXT }}>{axis.score}</span>
+              <span className="w-7 shrink-0 text-right font-mono text-[11px] tabular-nums" style={{ color: MUTED }}>{axis.score}</span>
             </div>
           ))}
         </div>
@@ -638,7 +629,7 @@ function ReflectionPanel({
   return (
     <section className="flex flex-1 flex-col rounded-lg border" style={{ borderColor: BORDER, backgroundColor: CARD }}>
       <div className="border-b px-4 py-3" style={{ borderColor: BORDER }}>
-        <h2 className="text-sm font-semibold">Daily Reflection</h2>
+        <h2 className="text-[13px] font-semibold">Daily reflection</h2>
         <p className="mt-0.5 text-[11px]" style={{ color: MUTED }}>
           {selectedDay ? dayLabel(selectedDay) : "Pick a day in the calendar"}
         </p>
@@ -647,16 +638,16 @@ function ReflectionPanel({
       <div className="flex flex-1 flex-col gap-3 p-4">
         {selectedDay && summary ? (
           <div className="flex flex-wrap gap-2 text-[11px]">
-            <span className="rounded border px-2 py-1 font-mono" style={{ borderColor: BORDER, color: pnlColor(summary.pnl) }}>
+            <span className="rounded-md border px-2 py-1 font-mono tabular-nums" style={{ borderColor: BORDER, color: pnlColor(summary.pnl) }}>
               {signedCurrency(summary.pnl)}
             </span>
-            <span className="rounded border px-2 py-1 font-mono" style={{ borderColor: BORDER, color: MUTED }}>
+            <span className="rounded-md border px-2 py-1 font-mono tabular-nums" style={{ borderColor: BORDER, color: MUTED }}>
               {summary.count} trades
             </span>
-            <span className="rounded border px-2 py-1 font-mono" style={{ borderColor: BORDER, color: GREEN }}>
+            <span className="rounded-md border px-2 py-1 font-mono tabular-nums" style={{ borderColor: BORDER, color: GREEN }}>
               {summary.wins}W
             </span>
-            <span className="rounded border px-2 py-1 font-mono" style={{ borderColor: BORDER, color: RED }}>
+            <span className="rounded-md border px-2 py-1 font-mono tabular-nums" style={{ borderColor: BORDER, color: RED }}>
               {summary.losses}L
             </span>
           </div>
@@ -673,20 +664,17 @@ function ReflectionPanel({
           style={{ borderColor: BORDER, backgroundColor: INPUT, color: TEXT }}
         />
 
-        <motion.button
+        <button
           type="button"
           onClick={onAsk}
           disabled={disabled}
-          whileHover={disabled ? undefined : { y: -1 }}
-          whileTap={disabled ? undefined : { scale: 0.97 }}
-          transition={{ duration: 0.16 }}
-          className="inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-xs font-medium text-white transition-colors hover:bg-[#FF2230] disabled:cursor-not-allowed disabled:opacity-40"
           style={{ backgroundColor: RED }}
         >
-          <Sparkles className="h-4 w-4" />
-          AI Trade Reflection
-        </motion.button>
-        <p className="text-[10px] leading-relaxed" style={{ color: MUTED }}>
+          <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.75} />
+          AI trade reflection
+        </button>
+        <p className="text-[11px] leading-relaxed" style={{ color: MUTED }}>
           Sends the {selectedDay ? "selected day" : "full log"} to Kova AI as a ready prompt. You press Send in the chat.
         </p>
       </div>
@@ -711,28 +699,17 @@ function ViewTabs({ value, onChange }: { value: SideFilter; onChange: (next: Sid
       {tabs.map((tab) => {
         const active = tab.id === value;
         return (
-          <motion.button
+          <button
             key={tab.id}
             type="button"
             role="tab"
             aria-selected={active}
             onClick={() => onChange(tab.id)}
-            whileTap={{ scale: 0.96 }}
-            transition={{ duration: 0.16 }}
-            className="relative rounded px-2.5 py-1 text-[11px] font-medium"
-            style={{ color: active ? TEXT : MUTED }}
+            className="relative h-6 rounded px-2.5 text-[11px] font-medium transition-colors"
+            style={{ color: active ? TEXT : MUTED, backgroundColor: active ? BORDER : "transparent" }}
           >
-            {active ? (
-              <motion.span
-                layoutId="journal-view-pill"
-                aria-hidden="true"
-                className="absolute inset-0 rounded"
-                style={{ backgroundColor: BORDER }}
-                transition={{ type: "spring", stiffness: 420, damping: 34 }}
-              />
-            ) : null}
-            <span className="relative z-10">{tab.label}</span>
-          </motion.button>
+            {tab.label}
+          </button>
         );
       })}
     </div>
@@ -755,7 +732,7 @@ function ExecutionLog({
     <section className="rounded-lg border" style={{ borderColor: BORDER, backgroundColor: CARD }}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: BORDER }}>
         <div>
-          <h2 className="text-sm font-semibold">Execution Log</h2>
+          <h2 className="text-[13px] font-semibold">Execution log</h2>
           <p className="mt-0.5 text-[11px]" style={{ color: MUTED }}>
             {selectedDay ? `${dayLabel(selectedDay)} · ${shown.length} trades` : `${shown.length} trades`}
             {sideFilter !== "all" ? ` of ${trades.length}` : ""}
@@ -767,7 +744,7 @@ function ExecutionLog({
             <button
               type="button"
               onClick={onClearDay}
-              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] transition hover:brightness-150"
+              className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-[11px] transition-colors hover:bg-white/[0.05]"
               style={{ borderColor: BORDER, color: MUTED }}
             >
               <X className="h-3 w-3" />
@@ -810,7 +787,7 @@ function ExecutionLog({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-sm">
             <thead>
-              <tr className="text-left text-[10px] uppercase tracking-wider" style={{ color: MUTED }}>
+              <tr className="text-left text-[11px]" style={{ color: MUTED }}>
                 <th className="px-4 py-2 font-medium">Closed</th>
                 <th className="px-3 py-2 font-medium">Symbol</th>
                 <th className="px-3 py-2 font-medium">Side</th>
@@ -850,7 +827,7 @@ function ExecutionLog({
                     {trade.setupTag ? (
                       <span className="rounded border px-1.5 py-0.5 text-[10px]" style={{ borderColor: BORDER, color: BLUE }}>{trade.setupTag}</span>
                     ) : (
-                      <span className="text-[10px]" style={{ color: `${MUTED}88` }}>untagged</span>
+                      <span className="text-[11px]" style={{ color: MUTED }}>untagged</span>
                     )}
                   </td>
                   <td className="px-3 py-2 text-right">
@@ -1003,14 +980,14 @@ function TradeModal({
         role="dialog"
         aria-modal="true"
         aria-label={initial ? "Edit a trade" : "Log a trade"}
-        initial={{ opacity: 0, scale: 0.97, y: 6 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.97, y: 6 }}
-        transition={{ type: "spring", stiffness: 420, damping: 34 }}
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 4 }}
+        transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
         style={{ borderColor: BORDER, backgroundColor: CARD }}
       >
         <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: BORDER }}>
-          <h2 className="text-sm font-semibold">{initial ? "Edit Trade" : "Log Trade"}</h2>
+          <h2 className="text-[13px] font-semibold">{initial ? "Edit trade" : "Log trade"}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 transition hover:bg-white/10" style={{ color: MUTED }}>
             <X className="h-4 w-4" />
           </button>
@@ -1087,17 +1064,14 @@ function TradeModal({
             <button type="button" onClick={onClose} className="rounded-md border px-3 py-1.5 text-xs" style={{ borderColor: BORDER, color: MUTED }}>
               Cancel
             </button>
-            <motion.button
+            <button
               type="button"
               onClick={submit}
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.97 }}
-              transition={{ duration: 0.16 }}
-              className="rounded-md px-3.5 py-1.5 text-xs font-medium text-white transition hover:brightness-110"
+              className="h-8 rounded-md px-3 text-xs font-medium text-white transition-colors hover:bg-[#FF2230]"
               style={{ backgroundColor: RED }}
             >
               Save trade
-            </motion.button>
+            </button>
           </div>
         </div>
       </motion.div>

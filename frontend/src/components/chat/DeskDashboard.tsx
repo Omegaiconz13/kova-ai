@@ -51,19 +51,19 @@ function formatElapsed(
 function statusTone(status: DeskAgentDisplayStatus): string {
   switch (status) {
     case "done":
-      return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
+      return "text-success";
     case "failed":
-      return "bg-destructive/10 text-destructive";
+      return "text-destructive";
     case "blocked":
-      return "bg-amber-500/10 text-amber-600 dark:text-amber-400";
+      return "text-warning";
     case "retry":
-      return "bg-sky-500/10 text-sky-600 dark:text-sky-400";
+      return "text-info";
     case "running":
-      return "bg-primary/10 text-primary";
+      return "text-info";
     case "cancelled":
     case "waiting":
     default:
-      return "bg-muted text-muted-foreground";
+      return "text-muted-foreground";
   }
 }
 
@@ -107,7 +107,7 @@ function StatusPill({
   return (
     <span
       className={[
-        "inline-flex max-w-full min-w-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium capitalize",
+        "inline-flex max-w-full min-w-0 items-center gap-1.5 text-[11px] font-medium capitalize",
         "transition-colors duration-300",
         statusTone(agentStatus),
       ].join(" ")}
@@ -250,7 +250,7 @@ function NarrowAgentCard({
   return (
     <div
       className={[
-        "min-w-0 rounded-md border bg-muted/20 px-2.5 py-2",
+        "min-w-0 rounded-lg border border-border/70 bg-card px-3 py-2.5",
         AGENT_ENTER_ANIMATION,
       ].join(" ")}
     >
@@ -264,7 +264,7 @@ function NarrowAgentCard({
           t={t}
         />
       </div>
-      <div className="mt-2 flex min-w-0 items-center justify-between gap-3 font-mono text-[10px] text-muted-foreground">
+      <div className="mt-2 flex min-w-0 items-center justify-between gap-3 font-mono text-[11px] tabular-nums text-muted-foreground">
         <span className="min-w-0 truncate" title={agent.tool || ""}>
           <span className="sr-only">{t("deskStatus.tool")}</span>
           {agent.tool ? localizeToolName(agent.tool, agent.tool) : "-"}

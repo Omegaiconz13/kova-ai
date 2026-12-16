@@ -7,7 +7,11 @@ import { api, type SourceOrderEntry, type SourceOrderUpdate } from "@/lib/api";
 type Drafts = Record<string, string[]>;
 
 const fieldClass =
-  "w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60";
+  "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-60";
+const secondaryButtonClass =
+  "inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60";
+const primaryButtonClass =
+  "inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-[#c90812] disabled:cursor-not-allowed disabled:opacity-60";
 
 function draftsFromEntries(entries: SourceOrderEntry[]): Drafts {
   return Object.fromEntries(
@@ -145,11 +149,11 @@ export function SourcePrioritySettings() {
   };
 
   return (
-    <section className="rounded-lg border bg-card p-5 shadow-sm">
+    <section className="rounded-xl border border-border bg-card p-5">
       <div className="mb-5 space-y-1">
         <div className="flex items-center gap-2">
-          <ListOrdered className="h-4 w-4 text-primary" />
-          <h2 className="text-base font-semibold">{t("settings.sourcePriority.title")}</h2>
+          <ListOrdered className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+          <h2 className="text-base font-medium">{t("settings.sourcePriority.title")}</h2>
           {customCount > 0 ? (
             <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
               {t("settings.sourcePriority.customMarkets", { count: customCount })}
@@ -173,11 +177,11 @@ export function SourcePrioritySettings() {
           {t("settings.loading")}
         </div>
       ) : !entries?.length ? (
-        <div className="rounded-md border bg-muted/20 px-4 py-6 text-center text-sm text-muted-foreground">
+        <div className="rounded-lg border border-border bg-background/40 px-4 py-6 text-center text-sm text-muted-foreground">
           {t("settings.sourcePriority.noMarkets")}
         </div>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)]">
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)] lg:items-start">
           <div className="grid gap-4">
             <label className="grid gap-2" htmlFor={`${idPrefix}-market`}>
               <span className="text-sm font-medium">{t("settings.sourcePriority.marketLabel")}</span>
@@ -201,9 +205,12 @@ export function SourcePrioritySettings() {
             </label>
 
             {activeEntry?.override_invalid ? (
-              <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground">
+              <div
+                className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground"
+                title={activeEntry.env_var}
+              >
                 {t("settings.sourcePriority.invalidOverrideWarning", {
-                  envVar: activeEntry.env_var,
+                  envVar: labels[activeEntry.market] ?? activeEntry.market,
                 })}
               </div>
             ) : null}
@@ -212,9 +219,9 @@ export function SourcePrioritySettings() {
               {activeDraft.map((source, index) => (
                 <li
                   key={source}
-                  className="flex items-center gap-3 rounded-md border bg-background px-3 py-2"
+                  className="flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-2"
                 >
-                  <span className="w-5 text-right text-xs text-muted-foreground">{index + 1}</span>
+                  <span className="w-5 text-right font-mono text-xs tabular-nums text-muted-foreground">{index + 1}</span>
                   <span className="min-w-0 flex-1 truncate font-mono text-sm">{source}</span>
                   <div className="flex gap-1">
                     <button
@@ -245,45 +252,40 @@ export function SourcePrioritySettings() {
                 type="button"
                 onClick={resetActive}
                 disabled={isDefaultOrder || saving}
-                className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                className={secondaryButtonClass}
               >
-                <RotateCcw className="h-4 w-4" />
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 {t("settings.sourcePriority.resetToDefault")}
               </button>
               <button
                 type="button"
                 onClick={submit}
                 disabled={loading || saving}
-                className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
+                className={primaryButtonClass}
               >
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
                 {saving ? t("settings.saving") : t("settings.save")}
               </button>
               {!isDefaultOrder ? (
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                <span className="text-[11px] text-primary">
                   {t("settings.sourcePriority.badgeCustom")}
                 </span>
               ) : (
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                <span className="text-[11px] text-muted-foreground">
                   {t("settings.sourcePriority.badgeDefault")}
                 </span>
               )}
             </div>
           </div>
 
-          <div className="rounded-md border bg-muted/20 p-4 text-sm text-muted-foreground">
-            <div className="mb-2 font-medium text-foreground">
+          <div className="rounded-lg border border-border bg-background/40 p-4 text-sm text-muted-foreground">
+            <div className="mb-2 text-[13px] font-medium text-foreground">
               {t("settings.sourcePriority.howItWorksTitle")}
             </div>
-            <p>{t("settings.sourcePriority.howItWorks")}</p>
-            <p className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-2 py-1.5 text-xs text-warning-foreground">
+            <p className="leading-relaxed">{t("settings.sourcePriority.howItWorks")}</p>
+            <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-2 text-xs leading-relaxed text-warning-foreground">
               {t("settings.sourcePriority.caliberCaveat")}
             </p>
-            {activeEntry ? (
-              <p className="mt-3 break-all font-mono text-xs">
-                {activeEntry.env_var}
-              </p>
-            ) : null}
           </div>
         </div>
       )}

@@ -47,10 +47,10 @@ export function SoftwareUpdateSettings() {
     : method === "desktop-manual" || method === "desktop-unconfigured" ? "manual"
     : "source";
   return (
-    <section className="space-y-3 rounded-lg border bg-card p-5" aria-label={t("updates.title")}>
-      <h2 className="text-lg font-semibold">{t("updates.title")}</h2>
-      <p className="text-sm text-muted-foreground">{t("updates.preserve")}</p>
-      <button type="button" disabled={busy} onClick={() => void check()} className="rounded-md border px-3 py-2 text-sm disabled:opacity-50">
+    <section className="space-y-3 rounded-xl border border-border bg-card p-5" aria-label={t("updates.title")}>
+      <h2 className="text-base font-medium">{t("updates.title")}</h2>
+      <p className="text-sm leading-relaxed text-muted-foreground">{t("updates.preserve")}</p>
+      <button type="button" disabled={busy} onClick={() => void check()} className="inline-flex h-9 items-center justify-center rounded-lg border border-border px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50">
         {t(busy ? "updates.working" : "updates.check")}
       </button>
       <div aria-live="polite" className="space-y-2 text-sm">

@@ -12,13 +12,13 @@ export function TimeDisplaySettings() {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   return (
-    <section className="rounded-lg border bg-card p-5 shadow-sm">
-      <div className="mb-3 flex items-center gap-2">
-        <Clock className="h-4 w-4 text-primary" />
-        <h2 className="text-base font-semibold">{t("settings.timeDisplay.title")}</h2>
+    <section className="rounded-xl border border-border bg-card p-5">
+      <div className="mb-1 flex items-center gap-2">
+        <Clock className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+        <h2 className="text-base font-medium">{t("settings.timeDisplay.title")}</h2>
       </div>
-      <p className="mb-4 text-sm text-muted-foreground">{t("settings.timeDisplay.description")}</p>
-      <div role="radiogroup" aria-label={t("settings.timeDisplay.title")} className="flex flex-wrap gap-2">
+      <p className="mb-4 text-sm leading-relaxed text-muted-foreground">{t("settings.timeDisplay.description")}</p>
+      <div role="radiogroup" aria-label={t("settings.timeDisplay.title")} className="flex flex-col gap-2">
         {MODES.map((option) => (
           <button
             key={option}
@@ -27,10 +27,19 @@ export function TimeDisplaySettings() {
             aria-checked={mode === option}
             onClick={() => setBarTimeMode(option)}
             className={cn(
-              "rounded-md border px-3 py-1.5 text-sm transition-colors",
-              mode === option ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted",
+              "flex items-center gap-2 rounded-lg border px-3 py-2 text-start text-sm transition-colors",
+              mode === option
+                ? "border-border bg-muted text-foreground"
+                : "border-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground",
             )}
           >
+            <span
+              className={cn(
+                "h-1.5 w-1.5 shrink-0 rounded-full",
+                mode === option ? "bg-primary" : "bg-border",
+              )}
+              aria-hidden="true"
+            />
             {option === "local"
               ? t("settings.timeDisplay.local", { zone })
               : t("settings.timeDisplay.exchange")}

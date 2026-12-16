@@ -1,5 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Database, KeyRound, Loader2, RefreshCw, RotateCcw, Save, Server, SlidersHorizontal } from "lucide-react";
+import {
+  ArrowUpRight,
+  Cpu,
+  Database,
+  HardDrive,
+  KeyRound,
+  Loader2,
+  MessagesSquare,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Server,
+  SlidersHorizontal,
+  type LucideIcon,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { SoftwareUpdateSettings } from "@/components/settings/SoftwareUpdateSettings";
@@ -12,6 +26,7 @@ import { SourcePrioritySettings } from "@/components/settings/SourcePrioritySett
 import { api, gildataFeatures, type GildataFeature, isAuthRequiredError, type DataSourceSettings, type LLMProviderOption, type LLMSettings } from "@/lib/api";
 import { getApiAuthKey, setApiAuthKey } from "@/lib/apiAuth";
 import { effortLabelKey } from "@/lib/reasoningEffort";
+import { cn } from "@/lib/utils";
 
 interface LLMFormState {
   provider: string;
@@ -24,9 +39,51 @@ interface LLMFormState {
 }
 
 const fieldClass =
-  "w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60";
-const labelClass = "text-sm font-medium";
-const hintClass = "text-xs text-muted-foreground";
+  "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-60";
+const labelClass = "text-[13px] font-medium text-foreground";
+const hintClass = "text-xs leading-relaxed text-muted-foreground";
+const cardClass = "rounded-xl border border-border bg-card p-5";
+const primaryButtonClass =
+  "inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-[#c90812] disabled:cursor-not-allowed disabled:opacity-60";
+const secondaryButtonClass =
+  "inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60";
+
+const SETTINGS_TABS = [
+  { id: "models", labelKey: "settings.tabs.models", icon: Cpu },
+  { id: "data", labelKey: "settings.tabs.data", icon: Database },
+  { id: "channels", labelKey: "settings.tabs.channels", icon: MessagesSquare },
+  { id: "system", labelKey: "settings.tabs.system", icon: HardDrive },
+] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
+const SETTINGS_TAB_IDS = SETTINGS_TABS.map((tab) => tab.id);
+
+function parseSettingsTab(value: string | null): SettingsTab {
+  return value && (SETTINGS_TAB_IDS as readonly string[]).includes(value)
+    ? (value as SettingsTab)
+    : "models";
+}
+
+function SettingsSectionHeader({
+  icon: Icon,
+  title,
+  description,
+}: {
+  icon: LucideIcon;
+  title: string;
+  description?: string;
+}) {
+  return (
+    <div className="mb-5 space-y-1">
+      <div className="flex items-center gap-2">
+        <Icon className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+        <h2 className="text-base font-medium">{title}</h2>
+      </div>
+      {description ? (
+        <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
+      ) : null}
+    </div>
+  );
+}
 
 function toForm(settings: LLMSettings): LLMFormState {
   return {
@@ -325,15 +382,64 @@ export function Settings() {
     }
   };
 
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
+    if (typeof window === "undefined") return "models";
+    if (window.location.hash === "#history-storage") return "system";
+    return parseSettingsTab(new URLSearchParams(window.location.search).get("tab"));
+  });
+  const [pendingHistoryScroll, setPendingHistoryScroll] = useState(() =>
+    typeof window !== "undefined" && window.location.hash === "#history-storage",
+  );
+
+  useEffect(() => {
+    const readLocation = () => {
+      if (window.location.hash === "#history-storage") {
+        setActiveTab("system");
+        setPendingHistoryScroll(true);
+        return;
+      }
+      setActiveTab(parseSettingsTab(new URLSearchParams(window.location.search).get("tab")));
+    };
+    const onHashChange = () => {
+      if (window.location.hash === "#history-storage") {
+        setActiveTab("system");
+        setPendingHistoryScroll(true);
+      }
+    };
+    window.addEventListener("popstate", readLocation);
+    window.addEventListener("hashchange", onHashChange);
+    return () => {
+      window.removeEventListener("popstate", readLocation);
+      window.removeEventListener("hashchange", onHashChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pendingHistoryScroll || activeTab !== "system" || loading) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById("history-storage")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      setPendingHistoryScroll(false);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, loading, pendingHistoryScroll]);
+
+  const selectTab = (tab: SettingsTab) => {
+    setActiveTab(tab);
+    setPendingHistoryScroll(false);
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", tab);
+    url.hash = "";
+    window.history.pushState({}, "", `${url.pathname}${url.search}`);
+  };
+
   const localApiAccessSection = (
-    <form onSubmit={submitLocalApiKey} className="rounded-lg border bg-card p-5 shadow-sm">
-      <div className="mb-4 space-y-1">
-        <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-primary" />
-          <h2 className="text-base font-semibold">{t("settings.localApiAccess")}</h2>
-        </div>
-        <p className="text-sm text-muted-foreground">{t("settings.localApiAccessDesc")}</p>
-      </div>
+    <form onSubmit={submitLocalApiKey} className={cardClass}>
+      <SettingsSectionHeader
+        icon={KeyRound}
+        title={t("settings.localApiAccess")}
+        description={t("settings.localApiAccessDesc")}
+      />
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
         <label className="grid gap-2">
           <span className={labelClass}>{t("settings.serverApiKey")}</span>
@@ -345,51 +451,74 @@ export function Settings() {
             placeholder={t("settings.storedInBrowser")}
             autoComplete="current-password"
           />
+          <span className={hintClass}>{t("settings.storedInBrowser")}</span>
         </label>
-        <button
-          type="submit"
-          className="inline-flex items-center justify-center gap-2 self-end rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-        >
-          <Save className="h-4 w-4" />
+        <button type="submit" className={cn(primaryButtonClass, "self-start")}>
+          <Save className="h-4 w-4" aria-hidden="true" />
           {t("settings.save")}
         </button>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{t("settings.storedInBrowser")}</p>
     </form>
   );
 
-  const partnerSection = (
-    <section className="rounded-lg border bg-card p-5">
-      <h2 className="text-lg font-semibold">{t("gildata.partner")}</h2>
-      <div className="mt-2 flex flex-wrap gap-4 text-sm text-primary underline">
-        <a href="https://www.gildata.com/products/datamap" target="_blank" rel="noreferrer">{t("gildata.website")}</a>
-        {dataSettings && <a href="#gildata-settings">{t("gildata.features")}</a>}
-      </div>
-    </section>
+  const pageHeader = (
+    <header className="flex flex-col gap-1">
+      <h1 className="text-2xl font-medium tracking-tight">{t("settings.title")}</h1>
+      <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{t("settings.subtitle")}</p>
+    </header>
+  );
+
+  const tabsBar = (
+    <div
+      role="tablist"
+      aria-label={t("settings.tabs.label")}
+      className="mt-5 flex flex-wrap items-center gap-1 border-b border-border"
+    >
+      {SETTINGS_TABS.map(({ id, labelKey, icon: Icon }) => {
+        const selected = activeTab === id;
+        return (
+          <button
+            key={id}
+            id={`settings-tab-${id}`}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={`settings-panel-${id}`}
+            onClick={() => selectTab(id)}
+            className={cn(
+              "relative -mb-px inline-flex h-10 items-center gap-2 border-b-2 px-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+              selected
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            {t(labelKey)}
+          </button>
+        );
+      })}
+    </div>
   );
 
   if (loading || !form || !settings || !dataSettings) {
     return (
-      <div className="mx-auto max-w-5xl space-y-6 p-6">
-        <div className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{t("settings.title")}</h1>
-          <p className="max-w-3xl text-sm text-muted-foreground">{t("settings.subtitle")}</p>
-        </div>
-        <SoftwareUpdateSettings />
-        {!isDesktop && localApiAccessSection}
-        {partnerSection}
-        <div className="flex min-h-32 items-center justify-center rounded-lg border bg-card p-5 text-sm text-muted-foreground">
-          {settingsLoadError ? (
-            <div className="text-center">
-              <div className="font-medium text-foreground">{t("settings.unavailable")}</div>
-              <div className="mt-1">{settingsLoadError}</div>
-            </div>
-          ) : (
-            <>
-              <Loader2 className="me-2 h-4 w-4 animate-spin" />
-              {t("settings.loading")}
-            </>
-          )}
+      <div className="dark min-h-[calc(100vh-3rem)] bg-black text-foreground">
+        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+          {pageHeader}
+          {tabsBar}
+          <div className="mt-6 flex min-h-40 items-center justify-center rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            {settingsLoadError ? (
+              <div className="text-center">
+                <div className="font-medium text-foreground">{t("settings.unavailable")}</div>
+                <div className="mt-1">{settingsLoadError}</div>
+              </div>
+            ) : (
+              <>
+                <Loader2 className="me-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                {t("settings.loading")}
+              </>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -398,12 +527,17 @@ export function Settings() {
   const usesManagedAuth = Boolean(
     selectedProvider?.auth_type && selectedProvider.auth_type !== "api_key",
   );
-  const keyStatus = settings.api_key_configured
-    ? t("settings.configured")
-    : settings.api_key_required
-      ? t("settings.keepCurrentKey")
-      : usesManagedAuth && selectedProvider?.login_command
-        ? t("settings.providerUsesManagedAuth", { command: selectedProvider.login_command })
+  const keyStatus = usesManagedAuth && selectedProvider?.login_command
+    ? t(
+        selectedProvider.auth_type === "oauth"
+          ? "settings.providerUsesOauth"
+          : "settings.providerUsesManagedAuth",
+        { command: selectedProvider.login_command },
+      )
+    : settings.api_key_configured
+      ? t("settings.configured")
+      : settings.api_key_required
+        ? t("settings.keepCurrentKey")
         : t("settings.noApiKeyRequired");
   const apiKeyDisabled = !selectedProvider?.api_key_required || clearApiKey;
   const tushareStatus = dataSettings.tushare_token_configured
@@ -415,417 +549,499 @@ export function Settings() {
   const lseStatus = dataSettings.lse_api_key_configured
     ? t("settings.configured")
     : t("settings.keepCurrentToken");
+  const panelClass = "space-y-5 focus-visible:outline-none";
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6">
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("settings.title")}</h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">{t("settings.subtitle")}</p>
-      </div>
+    <div className="dark min-h-[calc(100vh-3rem)] bg-black text-foreground">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+        {pageHeader}
+        {tabsBar}
 
-      <SoftwareUpdateSettings />
-      {!isDesktop && localApiAccessSection}
+        <div className="mt-6">
+          <div
+            id="settings-panel-models"
+            role="tabpanel"
+            aria-labelledby="settings-tab-models"
+            hidden={activeTab !== "models"}
+            className={panelClass}
+          >
+            <div className="space-y-1">
+              <h2 className="text-lg font-medium tracking-tight">{t("settings.llmSettings")}</h2>
+              <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{t("settings.llmSettingsDesc")}</p>
+            </div>
 
-      {partnerSection}
+            <form onSubmit={submit} className="space-y-4">
+              <div className="grid gap-5 lg:grid-cols-2">
+                <section className={cardClass}>
+                  <div className="mb-5 flex items-center gap-2">
+                    <Server className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+                    <h3 className="text-base font-medium">{t("settings.connection")}</h3>
+                  </div>
 
-      <ChannelSettings />
+                  <div className="grid gap-4">
+                    <label className="grid gap-2">
+                      <span className={labelClass}>{t("settings.provider")}</span>
+                      <select
+                        value={form.provider}
+                        onChange={(event) => onProviderChange(event.target.value)}
+                        className={fieldClass}
+                      >
+                        {providers.map((provider) => (
+                          <option key={provider.name} value={provider.name}>{provider.label}</option>
+                        ))}
+                      </select>
+                      <span className={hintClass}>
+                        {t("settings.providerChangeHint", {
+                          defaultValue: "Changing providers updates the recommended model and endpoint.",
+                        })}
+                      </span>
+                    </label>
 
-      <div className="space-y-2">
-        <h2 className="text-lg font-semibold tracking-tight">{t("settings.llmSettings")}</h2>
-        <p className="max-w-3xl text-sm text-muted-foreground">{t("settings.llmSettingsDesc")}</p>
-      </div>
+                    <label className="grid gap-2">
+                      <span className={labelClass}>{t("settings.model")}</span>
+                      <div className="flex flex-wrap gap-2">
+                        <ModelPicker
+                          value={form.model_name}
+                          options={modelOptions}
+                          labels={modelLabels}
+                          onChange={(modelName) => setForm({ ...form, model_name: modelName })}
+                          ariaLabel={t("settings.model")}
+                          optionsAriaLabel={t("settings.modelOptions")}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void refreshModels({ refresh: true })}
+                          disabled={modelsLoading}
+                          className={secondaryButtonClass}
+                          title={t("settings.loadModels")}
+                        >
+                          {modelsLoading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
+                          <span className="hidden sm:inline">{t("settings.loadModels")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyProviderDefaults()}
+                          className={secondaryButtonClass}
+                          title={t("settings.useProviderDefaults")}
+                        >
+                          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                          <span className="hidden sm:inline">{t("settings.useProviderDefaults")}</span>
+                        </button>
+                      </div>
+                      <span className={hintClass}>
+                        {modelListHint || t("settings.modelPickerHint")}
+                      </span>
+                    </label>
 
-      {/* Column ratio matches the data-source section so the
-          card seams align down the page. */}
-      <form onSubmit={submit} className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)]">
-        <section className="rounded-lg border bg-card p-5 shadow-sm">
-          <div className="mb-5 flex items-center gap-2">
-            <Server className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-semibold">{t("settings.connection")}</h2>
-          </div>
+                    <label className="grid gap-2">
+                      <span className={labelClass}>{t("settings.baseUrl")}</span>
+                      <input
+                        value={form.base_url}
+                        onChange={(event) => setForm({ ...form, base_url: event.target.value })}
+                        className={fieldClass}
+                        placeholder={selectedProvider?.default_base_url}
+                        list={selectedProvider?.base_url_options?.length ? "llm-base-url-options" : undefined}
+                        disabled={usesManagedAuth}
+                      />
+                      {selectedProvider?.base_url_options?.length ? (
+                        <datalist id="llm-base-url-options">
+                          {selectedProvider.base_url_options.map((baseUrl) => (
+                            <option key={baseUrl} value={baseUrl} />
+                          ))}
+                        </datalist>
+                      ) : null}
+                    </label>
 
-          <div className="grid gap-4">
-            <label className="grid gap-2">
-              <span className={labelClass}>{t("settings.provider")}</span>
-              <select
-                value={form.provider}
-                onChange={(event) => onProviderChange(event.target.value)}
-                className={fieldClass}
-              >
-                {providers.map((provider) => (
-                  <option key={provider.name} value={provider.name}>{provider.label}</option>
-                ))}
-              </select>
-              <span className={hintClass}>
-                {t("settings.providerChangeHint", {
-                  defaultValue: "Changing providers updates the recommended model and endpoint.",
-                })}
-              </span>
-            </label>
+                    <div className="grid gap-2">
+                      <label htmlFor="llm-api-key" className={labelClass}>
+                        {usesManagedAuth
+                          ? t("settings.authentication", { defaultValue: "Authentication" })
+                          : t("settings.apiKey", { defaultValue: "API key" })}
+                      </label>
+                      <div className="relative">
+                        <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                        <input
+                          id="llm-api-key"
+                          type="password"
+                          value={apiKey}
+                          onChange={(event) => setApiKey(event.target.value)}
+                          className={`${fieldClass} ps-9`}
+                          placeholder={keyStatus}
+                          autoComplete="current-password"
+                          disabled={apiKeyDisabled}
+                        />
+                      </div>
+                      <div className="flex items-start justify-between gap-3">
+                        <span className={hintClass}>{keyStatus}</span>
+                        {selectedProvider?.api_key_required ? (
+                          <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                            <input
+                              type="checkbox"
+                              checked={clearApiKey}
+                              onChange={(event) => {
+                                setClearApiKey(event.target.checked);
+                                if (event.target.checked) setApiKey("");
+                              }}
+                              className="h-3.5 w-3.5 accent-primary"
+                            />
+                            {t("settings.clearApiKey")}
+                          </label>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                </section>
 
-            <label className="grid gap-2">
-              <span className={labelClass}>{t("settings.model")}</span>
-              <div className="flex flex-wrap gap-2">
-                <ModelPicker
-                  value={form.model_name}
-                  options={modelOptions}
-                  labels={modelLabels}
-                  onChange={(modelName) => setForm({ ...form, model_name: modelName })}
-                  ariaLabel={t("settings.model")}
-                  optionsAriaLabel={t("settings.modelOptions")}
-                />
-                <button
-                  type="button"
-                  onClick={() => void refreshModels({ refresh: true })}
-                  disabled={modelsLoading}
-                  className="inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-                  title={t("settings.loadModels")}
-                >
-                  {modelsLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                  <span className="hidden sm:inline">{t("settings.loadModels")}</span>
+                <section className={cardClass}>
+                  <div className="mb-5 flex items-center gap-2">
+                    <SlidersHorizontal className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+                    <h3 className="text-base font-medium">{t("settings.generation")}</h3>
+                  </div>
+
+                  <div className="grid gap-4">
+                    <label className="grid gap-2">
+                      <span className={labelClass}>{t("settings.temperature")}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={2}
+                        step={0.1}
+                        value={form.temperature}
+                        onChange={(event) => setForm({ ...form, temperature: Number(event.target.value) })}
+                        className={fieldClass}
+                      />
+                      <span className={hintClass}>{t("settings.temperatureDesc")}</span>
+                    </label>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <label className="grid gap-2">
+                        <span className={labelClass}>{t("settings.timeoutSeconds")}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={3600}
+                          step={1}
+                          value={form.timeout_seconds}
+                          onChange={(event) => setForm({ ...form, timeout_seconds: Number(event.target.value) })}
+                          className={fieldClass}
+                        />
+                      </label>
+
+                      <label className="grid gap-2">
+                        <span className={labelClass}>{t("settings.maxRetries")}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          step={1}
+                          value={form.max_retries}
+                          onChange={(event) => setForm({ ...form, max_retries: Number(event.target.value) })}
+                          className={fieldClass}
+                        />
+                      </label>
+                    </div>
+
+                    <label className="grid gap-2">
+                      <span className={labelClass}>{t("settings.reasoningEffort")}</span>
+                      <select
+                        value={unsupportedEffort ? "" : form.reasoning_effort}
+                        onChange={(event) => setForm({ ...form, reasoning_effort: event.target.value })}
+                        className={fieldClass}
+                      >
+                        <option value="">{t("settings.providerDefault")}</option>
+                        {visibleEffortLevels.map((level) => {
+                          const labelKey = effortLabelKey(level);
+                          return (
+                            <option key={level} value={level}>
+                              {labelKey ? t(labelKey) : level}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <span className={hintClass}>{t("settings.reasoningEffortDesc")}</span>
+                      {form.provider === "openai-codex" && defaultEffortsByModel[form.model_name] && (
+                        <span className={hintClass}>
+                          {t("settings.providerDefault")}:{" "}
+                          {effortLabelKey(defaultEffortsByModel[form.model_name])
+                            ? t(effortLabelKey(defaultEffortsByModel[form.model_name])!)
+                            : defaultEffortsByModel[form.model_name]}
+                        </span>
+                      )}
+                      {unsupportedEffort && (
+                        <span className={hintClass}>
+                          {t("settings.reasoningEffortReset", {
+                            level: unsupportedEffortKey ? t(unsupportedEffortKey) : unsupportedEffort,
+                          })}
+                        </span>
+                      )}
+                    </label>
+                  </div>
+                </section>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+                <div className="min-w-0 text-xs text-muted-foreground">
+                  <span className="font-medium text-foreground">{t("settings.saved")}: </span>
+                  <span className="break-all font-mono">{settings.env_path}</span>
+                </div>
+                <button type="submit" disabled={saving} className={primaryButtonClass}>
+                  {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
+                  {saving ? t("settings.saving") : t("settings.save")}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => applyProviderDefaults()}
-                  className="inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                  title={t("settings.useProviderDefaults")}
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  <span className="hidden sm:inline">{t("settings.useProviderDefaults")}</span>
-                </button>
               </div>
-              <span className={hintClass}>
-                {modelListHint || t("settings.modelPickerHint")}
-              </span>
-            </label>
+            </form>
 
-            <label className="grid gap-2">
-              <span className={labelClass}>{t("settings.baseUrl")}</span>
-              <input
-                value={form.base_url}
-                onChange={(event) => setForm({ ...form, base_url: event.target.value })}
-                className={fieldClass}
-                placeholder={selectedProvider?.default_base_url}
-                list={selectedProvider?.base_url_options?.length ? "llm-base-url-options" : undefined}
-                disabled={usesManagedAuth}
-              />
-              {selectedProvider?.base_url_options?.length ? (
-                <datalist id="llm-base-url-options">
-                  {selectedProvider.base_url_options.map((baseUrl) => (
-                    <option key={baseUrl} value={baseUrl} />
-                  ))}
-                </datalist>
-              ) : null}
-            </label>
+            <CustomProviderManager onActivated={() => {
+              void api.getLLMSettings().then((value) => { setSettings(value); setForm(toForm(value)); });
+            }} />
+          </div>
 
-            <label className="grid gap-2">
-              <span className={labelClass}>
-                {usesManagedAuth
-                  ? t("settings.authentication", { defaultValue: "Authentication" })
-                  : t("settings.apiKey", { defaultValue: "API key" })}
-              </span>
-              <div className="relative">
-                <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <input
-                  type="password"
-                  value={apiKey}
-                  onChange={(event) => setApiKey(event.target.value)}
-                  className={`${fieldClass} ps-9`}
-                  placeholder={keyStatus}
-                  autoComplete="current-password"
-                  disabled={apiKeyDisabled}
+          <div
+            id="settings-panel-data"
+            role="tabpanel"
+            aria-labelledby="settings-tab-data"
+            hidden={activeTab !== "data"}
+            className={panelClass}
+          >
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+              <form onSubmit={submitDataSources} className={cardClass}>
+                <SettingsSectionHeader
+                  icon={Database}
+                  title={t("settings.dataSourceSettings")}
+                  description={t("settings.dataSourceSettingsDesc")}
                 />
+
+                <div className="grid gap-5">
+                  <div className="grid gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label htmlFor="data-lse-api-key" className={labelClass}>
+                        {t("settings.lseApiKey")}
+                        <span className="ms-2 rounded-md border border-border bg-muted/50 px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                          {t("settings.chartsDataTag")}
+                        </span>
+                      </label>
+                      <span className={cn("text-[11px]", dataSettings.lse_api_key_configured ? "text-success" : "text-muted-foreground")}>
+                        {lseStatus}
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                      <input
+                        id="data-lse-api-key"
+                        type="password"
+                        value={lseApiKey}
+                        onChange={(event) => setLseApiKey(event.target.value)}
+                        className={`${fieldClass} ps-9`}
+                        placeholder={lseStatus}
+                        autoComplete="current-password"
+                        disabled={clearLseApiKey}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <span className={hintClass}>{t("settings.lseApiKeyDesc")}</span>
+                      <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={clearLseApiKey}
+                          onChange={(event) => {
+                            setClearLseApiKey(event.target.checked);
+                            if (event.target.checked) setLseApiKey("");
+                          }}
+                          className="h-3.5 w-3.5 accent-primary"
+                        />
+                        {t("settings.clearLseApiKey")}
+                      </label>
+                    </div>
+                    {dataSettings.lse_sdk_installed === false && (
+                      <span className={cn(hintClass, "text-warning")}>{t("settings.lseSdkMissing")}</span>
+                    )}
+                  </div>
+
+                  <div className="grid gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label htmlFor="data-tushare-token" className={labelClass}>{t("settings.tushareToken")}</label>
+                      <span className={cn("text-[11px]", dataSettings.tushare_token_configured ? "text-success" : "text-muted-foreground")}>
+                        {tushareStatus}
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                      <input
+                        id="data-tushare-token"
+                        type="password"
+                        value={tushareToken}
+                        onChange={(event) => setTushareToken(event.target.value)}
+                        className={`${fieldClass} ps-9`}
+                        placeholder={tushareStatus}
+                        autoComplete="current-password"
+                        disabled={clearTushareToken}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <span className={hintClass}>
+                        {t("settings.tushareTokenDesc", {
+                          defaultValue: "Used for China A-share, futures, fund, and macro data. If unset, the project falls back to AKShare where available.",
+                        })}
+                      </span>
+                      <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={clearTushareToken}
+                          onChange={(event) => {
+                            setClearTushareToken(event.target.checked);
+                            if (event.target.checked) setTushareToken("");
+                          }}
+                          className="h-3.5 w-3.5 accent-primary"
+                        />
+                        {t("settings.clearTushareToken")}
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label htmlFor="data-gildata-token" className={labelClass}>{t("settings.gildataToken")}</label>
+                      <span className={cn("text-[11px]", dataSettings.gildata_token_configured ? "text-success" : "text-muted-foreground")}>
+                        {gildataStatus}
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                      <input
+                        id="data-gildata-token"
+                        type="password"
+                        value={gildataToken}
+                        onChange={(event) => setGildataToken(event.target.value)}
+                        className={`${fieldClass} ps-9`}
+                        placeholder={gildataStatus}
+                        autoComplete="current-password"
+                        disabled={clearGildataToken}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <span className={hintClass}>
+                        {t("settings.gildataTokenDesc", {
+                          defaultValue: "Optional Gildata data credentials.",
+                        })}
+                      </span>
+                      <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={clearGildataToken}
+                          onChange={(event) => {
+                            setClearGildataToken(event.target.checked);
+                            if (event.target.checked) setGildataToken("");
+                          }}
+                          className="h-3.5 w-3.5 accent-primary"
+                        />
+                        {t("settings.clearGildataToken")}
+                      </label>
+                    </div>
+                  </div>
+
+                  <fieldset id="gildata-settings" disabled={dataSaving} className="rounded-lg border border-border bg-background/40 p-4">
+                    <legend className="px-1 text-[13px] font-medium">{t("gildata.features")}</legend>
+                    <p className={cn(hintClass, "mb-3")}>{t("gildata.optInHelp")}</p>
+                    <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
+                      {gildataFeatures.map((feature) => (
+                        <label key={feature} className="flex items-center gap-2 text-[13px] text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={features.includes(feature)}
+                            onChange={(event) => setFeatures(event.target.checked
+                              ? [...features, feature]
+                              : features.filter((item) => item !== feature))}
+                            className="h-4 w-4 rounded border-border bg-background accent-primary"
+                          />
+                          {t(`gildata.${feature}`)}
+                        </label>
+                      ))}
+                    </div>
+                    <a
+                      href="https://www.gildata.com/products/datamap"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-3 inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      {t("gildata.website")}
+                      <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  </fieldset>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                    <div className="min-w-0 text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">{t("settings.saved")}: </span>
+                      <span className="break-all font-mono">{dataSettings.env_path}</span>
+                    </div>
+                    <button type="submit" disabled={dataSaving} className={primaryButtonClass}>
+                      {dataSaving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
+                      {dataSaving ? t("settings.saving") : t("settings.saveDataSourceSettings")}
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <div className="space-y-5">
+                <section className={cardClass}>
+                  <div className="mb-3 flex items-start justify-between gap-3">
+                    <h2 className="text-base font-medium">{t("settings.baostock")}</h2>
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]",
+                        dataSettings.baostock_supported
+                          ? "border-success/30 bg-success/10 text-success"
+                          : "border-warning/30 bg-warning/10 text-warning-foreground",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "h-1.5 w-1.5 rounded-full",
+                          dataSettings.baostock_supported ? "bg-success" : "bg-warning",
+                        )}
+                        aria-hidden="true"
+                      />
+                      {dataSettings.baostock_supported ? t("settings.loaderAvailable") : t("settings.noProjectLoader")}
+                    </span>
+                  </div>
+                  <div className="space-y-2 text-sm leading-relaxed text-muted-foreground">
+                    <p>{dataSettings.baostock_message}</p>
+                    <p>
+                      {dataSettings.baostock_installed
+                        ? t("settings.pythonPackageInstalled")
+                        : t("settings.pythonPackageNotInstalled")}
+                    </p>
+                  </div>
+                </section>
+                <TimeDisplaySettings />
               </div>
-              <div className="flex items-start justify-between gap-3">
-                <span className={hintClass}>{keyStatus}</span>
-                {selectedProvider?.api_key_required ? (
-                  <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={clearApiKey}
-                      onChange={(event) => {
-                        setClearApiKey(event.target.checked);
-                        if (event.target.checked) setApiKey("");
-                      }}
-                      className="h-3.5 w-3.5 accent-primary"
-                    />
-                    {t("settings.clearApiKey")}
-                  </label>
-                ) : null}
-              </div>
-            </label>
-          </div>
-        </section>
-
-        <section className="rounded-lg border bg-card p-5 shadow-sm">
-          <div className="mb-5 flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-semibold">{t("settings.generation")}</h2>
-          </div>
-
-          <div className="grid gap-4">
-            <label className="grid gap-2">
-              <span className={labelClass}>{t("settings.temperature")}</span>
-              <input
-                type="number"
-                min={0}
-                max={2}
-                step={0.1}
-                value={form.temperature}
-                onChange={(event) => setForm({ ...form, temperature: Number(event.target.value) })}
-                className={fieldClass}
-              />
-              <span className={hintClass}>{t("settings.temperatureDesc")}</span>
-            </label>
-
-            <label className="grid gap-2">
-              <span className={labelClass}>{t("settings.timeoutSeconds")}</span>
-              <input
-                type="number"
-                min={1}
-                max={3600}
-                step={1}
-                value={form.timeout_seconds}
-                onChange={(event) => setForm({ ...form, timeout_seconds: Number(event.target.value) })}
-                className={fieldClass}
-              />
-            </label>
-
-            <label className="grid gap-2">
-              <span className={labelClass}>{t("settings.maxRetries")}</span>
-              <input
-                type="number"
-                min={0}
-                max={20}
-                step={1}
-                value={form.max_retries}
-                onChange={(event) => setForm({ ...form, max_retries: Number(event.target.value) })}
-                className={fieldClass}
-              />
-            </label>
-
-            <label className="grid gap-2">
-              <span className={labelClass}>{t("settings.reasoningEffort")}</span>
-              <select
-                value={unsupportedEffort ? "" : form.reasoning_effort}
-                onChange={(event) => setForm({ ...form, reasoning_effort: event.target.value })}
-                className={fieldClass}
-              >
-                <option value="">{t("settings.providerDefault")}</option>
-                {visibleEffortLevels.map((level) => {
-                  const labelKey = effortLabelKey(level);
-                  return (
-                    <option key={level} value={level}>
-                      {labelKey ? t(labelKey) : level}
-                    </option>
-                  );
-                })}
-              </select>
-              <span className={hintClass}>{t("settings.reasoningEffortDesc")}</span>
-              {form.provider === "openai-codex" && defaultEffortsByModel[form.model_name] && (
-                <span className={hintClass}>
-                  {t("settings.providerDefault")}:
-                  {" "}{effortLabelKey(defaultEffortsByModel[form.model_name])
-                    ? t(effortLabelKey(defaultEffortsByModel[form.model_name])!)
-                    : defaultEffortsByModel[form.model_name]}
-                </span>
-              )}
-              {unsupportedEffort && (
-                <span className={hintClass}>
-                  {t("settings.reasoningEffortReset", {
-                    level: unsupportedEffortKey ? t(unsupportedEffortKey) : unsupportedEffort,
-                  })}
-                </span>
-              )}
-            </label>
-
-            <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-              <span className="font-medium text-foreground">{t("settings.saved")}: </span>
-              <span className="break-all font-mono">{settings.env_path}</span>
             </div>
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
-            >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              {saving ? t("settings.saving") : t("settings.save")}
-            </button>
-          </div>
-        </section>
-      </form>
-
-      <CustomProviderManager onActivated={() => {
-        void api.getLLMSettings().then((value) => { setSettings(value); setForm(toForm(value)); });
-      }} />
-
-      <form onSubmit={submitDataSources} className="rounded-lg border bg-card p-5 shadow-sm">
-        <div className="mb-5 space-y-1">
-          <div className="flex items-center gap-2">
-            <Database className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-semibold">{t("settings.dataSourceSettings")}</h2>
-          </div>
-          <p className="text-sm text-muted-foreground">{t("settings.dataSourceSettingsDesc")}</p>
-        </div>
-
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)]">
-          <div className="grid gap-4">
-            <label className="grid gap-2">
-              <span className={labelClass}>{t("settings.tushareToken")}</span>
-              <div className="relative">
-                <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <input
-                  type="password"
-                  value={tushareToken}
-                  onChange={(event) => setTushareToken(event.target.value)}
-                  className={`${fieldClass} ps-9`}
-                  placeholder={tushareStatus}
-                  autoComplete="current-password"
-                  disabled={clearTushareToken}
-                />
-              </div>
-              <div className="flex items-start justify-between gap-3">
-                <span className={hintClass}>
-                  {t("settings.tushareTokenDesc", {
-                    defaultValue: "Used for China A-share, futures, fund, and macro data. If unset, the project falls back to AKShare where available.",
-                  })}
-                </span>
-                <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={clearTushareToken}
-                    onChange={(event) => {
-                      setClearTushareToken(event.target.checked);
-                      if (event.target.checked) setTushareToken("");
-                    }}
-                    className="h-3.5 w-3.5 accent-primary"
-                  />
-                  {t("settings.clearTushareToken")}
-                </label>
-              </div>
-            </label>
-
-            <label className="grid gap-2">
-              <span className={labelClass}>{t("settings.gildataToken")}</span>
-              <div className="relative">
-                <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <input
-                  type="password"
-                  value={gildataToken}
-                  onChange={(event) => setGildataToken(event.target.value)}
-                  className={`${fieldClass} ps-9`}
-                  placeholder={gildataStatus}
-                  autoComplete="current-password"
-                  disabled={clearGildataToken}
-                />
-              </div>
-              <div className="flex items-start justify-between gap-3">
-                <span className={hintClass}>
-                  {t("settings.gildataTokenDesc", {
-                    defaultValue: "Optional Gildata data credentials.",
-                  })}
-                </span>
-                <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={clearGildataToken}
-                    onChange={(event) => {
-                      setClearGildataToken(event.target.checked);
-                      if (event.target.checked) setGildataToken("");
-                    }}
-                    className="h-3.5 w-3.5 accent-primary"
-                  />
-                  {t("settings.clearGildataToken")}
-                </label>
-              </div>
-            </label>
-
-            <label className="grid gap-2">
-              <span className={labelClass}>{t("settings.lseApiKey")}</span>
-              <div className="relative">
-                <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <input
-                  type="password"
-                  value={lseApiKey}
-                  onChange={(event) => setLseApiKey(event.target.value)}
-                  className={`${fieldClass} ps-9`}
-                  placeholder={lseStatus}
-                  autoComplete="current-password"
-                  disabled={clearLseApiKey}
-                />
-              </div>
-              <div className="flex items-start justify-between gap-3">
-                <span className={hintClass}>
-                  {t("settings.lseApiKeyDesc", {
-                    defaultValue: "Optional London Strategic Edge Data key.",
-                  })}
-                </span>
-                <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={clearLseApiKey}
-                    onChange={(event) => {
-                      setClearLseApiKey(event.target.checked);
-                      if (event.target.checked) setLseApiKey("");
-                    }}
-                    className="h-3.5 w-3.5 accent-primary"
-                  />
-                  {t("settings.clearLseApiKey")}
-                </label>
-              </div>
-              {dataSettings.lse_sdk_installed === false && (
-                <span className={hintClass}>{t("settings.lseSdkMissing")}</span>
-              )}
-            </label>
-
-            <fieldset id="gildata-settings" disabled={dataSaving} className="grid gap-2 rounded-md border p-3">
-              <legend className="px-1 text-sm font-medium">{t("gildata.features")}</legend>
-              <p className="text-sm text-muted-foreground">{t("gildata.optInHelp")}</p>
-              {gildataFeatures.map(feature => <label key={feature} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={features.includes(feature)}
-                  onChange={event => setFeatures(event.target.checked
-                    ? [...features, feature] : features.filter(item => item !== feature))} />
-                {t(`gildata.${feature}`)}
-              </label>)}
-            </fieldset>
-            <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-              <span className="font-medium text-foreground">{t("settings.saved")}: </span>
-              <span className="break-all font-mono">{dataSettings.env_path}</span>
-            </div>
-
-            <button
-              type="submit"
-              disabled={dataSaving}
-              className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
-            >
-              {dataSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              {dataSaving ? t("settings.saving") : t("settings.saveDataSourceSettings")}
-            </button>
+            <SourcePrioritySettings />
           </div>
 
-          <div className="rounded-md border bg-muted/20 p-4">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <span className="text-sm font-medium">{t("settings.baostock")}</span>
-              <span className={`rounded-full px-2 py-0.5 text-xs ${dataSettings.baostock_supported ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>
-                {dataSettings.baostock_supported ? t("settings.loaderAvailable") : t("settings.noProjectLoader")}
-              </span>
-            </div>
-            <div className="space-y-2 text-sm text-muted-foreground">
-              <p>{dataSettings.baostock_message}</p>
-              <p>
-                {dataSettings.baostock_installed
-                  ? t("settings.pythonPackageInstalled")
-                  : t("settings.pythonPackageNotInstalled")}
-              </p>
-            </div>
+          <div
+            id="settings-panel-channels"
+            role="tabpanel"
+            aria-labelledby="settings-tab-channels"
+            hidden={activeTab !== "channels"}
+            className={panelClass}
+          >
+            <ChannelSettings />
+          </div>
+
+          <div
+            id="settings-panel-system"
+            role="tabpanel"
+            aria-labelledby="settings-tab-system"
+            hidden={activeTab !== "system"}
+            className={panelClass}
+          >
+            <HistoryStorageSettings />
+            {!isDesktop && localApiAccessSection}
+            <SoftwareUpdateSettings />
           </div>
         </div>
-      </form>
-
-      <TimeDisplaySettings />
-      <SourcePrioritySettings />
-      <HistoryStorageSettings />
+      </div>
     </div>
   );
 }

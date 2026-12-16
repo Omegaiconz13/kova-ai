@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type HistoryJob, type HistoryPlan, type HistorySpec, type HistoryStorage, type ScanJob, type GatewayCapabilities } from "@/lib/api";
 
-const field = "rounded-md border bg-background px-3 py-2 text-sm min-w-0";
-const button = "rounded-md border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50";
+const field = "min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15";
+const button = "inline-flex h-9 items-center justify-center rounded-lg border border-border px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50";
 const mib = (bytes: number) => (bytes / 1024 ** 2).toFixed(1);
 
 export function HistoryStorageSettings() {
@@ -79,22 +79,22 @@ export function HistoryStorageSettings() {
     partial: t("history.scanPartial"), cancelled: t("history.scanCancelled"),
   };
   const change = (set: (value: string) => void, value: string) => { set(value); setPlan(null); };
-  return <section className="rounded-xl border bg-card p-6 space-y-5" id="history-storage">
-    <div><h2 className="text-lg font-medium">{t("history.title")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("history.description")}</p></div>
+  return <section className="scroll-mt-4 space-y-5 rounded-xl border border-border bg-card p-5 sm:p-6" id="history-storage">
+    <div><h2 className="text-base font-medium">{t("history.title")}</h2><p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("history.description")}</p></div>
     {connectionError && <p role="alert" className="text-sm text-destructive">{connectionError}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {storage && <div className="space-y-2">
+    {storage && <div className="space-y-2 rounded-lg border border-border bg-background/40 p-4">
       <p className="text-sm tabular-nums">{t("history.usage", { used: mib(storage.used_bytes), quota: mib(storage.quota_bytes), reserved: mib(storage.reserved_bytes) })}</p>
-      <progress className="w-full h-2" max={storage.quota_bytes} value={storage.used_bytes + storage.reserved_bytes} aria-label={t("history.title")} />
+      <progress className="h-1.5 w-full accent-[#E50914]" max={storage.quota_bytes} value={storage.used_bytes + storage.reserved_bytes} aria-label={t("history.title")} />
     </div>}
     <div className="flex flex-wrap items-end gap-3">
-      <label className="grid gap-1 text-sm">{t("history.quota")}<input className={field} type="number" min="4" max="10240" value={quota} onChange={e => setQuota(Number(e.target.value))} /></label>
-      <label className="grid gap-1 text-sm">{t("history.retention")}<input className={field} type="number" min="1" max="365" value={days} onChange={e => setDays(Number(e.target.value))} /></label>
+      <label className="grid gap-1.5 text-[13px] font-medium">{t("history.quota")}<input className={field} type="number" min="4" max="10240" value={quota} onChange={e => setQuota(Number(e.target.value))} /></label>
+      <label className="grid gap-1.5 text-[13px] font-medium">{t("history.retention")}<input className={field} type="number" min="1" max="365" value={days} onChange={e => setDays(Number(e.target.value))} /></label>
       <button className={button} disabled={busy} onClick={() => void act(() => api.saveHistoryStorage(quota * 1024 ** 2, days))}>{t("history.save")}</button>
       <button className={button} disabled={busy} onClick={() => void act(api.pruneHistory)}>{t("history.clean")}</button>
     </div>
     <p className="text-xs text-muted-foreground">{t("history.cleanup")}</p>
-    <form className="border-t pt-5 space-y-3" onSubmit={e => { e.preventDefault(); void act(async () => {
+    <form className="space-y-3 border-t border-border pt-5" onSubmit={e => { e.preventDefault(); void act(async () => {
       const spec = { codes: codes.split(/[\s,]+/).filter(Boolean), start_date: start, end_date: end, interval, source };
       setPlan({ spec, result: await api.planHistory(spec) });
     }); }}>
@@ -104,19 +104,19 @@ export function HistoryStorageSettings() {
         <p className="mt-2 text-muted-foreground">{capabilities.history_datasets.markets.map(market => labels[market] ?? market).join(" · ")}</p>
         <p className="mt-2 text-xs text-muted-foreground">{t("history.routeAvailability")}</p>
       </details>}
-      <label className="grid gap-1 text-sm">{t("history.symbols")}<input required className={field} value={codes} onChange={e => change(setCodes, e.target.value)} /></label>
+      <label className="grid gap-1.5 text-[13px] font-medium">{t("history.symbols")}<input required className={field} value={codes} onChange={e => change(setCodes, e.target.value)} /></label>
       <div className="flex flex-wrap gap-3 items-end">
-        <label className="grid gap-1 text-sm">{t("history.start")}<input required type="date" className={field} value={start} onChange={e => change(setStart, e.target.value)} /></label>
-        <label className="grid gap-1 text-sm">{t("history.end")}<input required type="date" className={field} value={end} onChange={e => change(setEnd, e.target.value)} /></label>
-        <label className="grid gap-1 text-sm">{t("history.interval")}<select className={field} value={interval} onChange={e => change(setIntervalValue, e.target.value)}>{(capabilities?.history_datasets.intervals ?? ["1m", "5m", "15m", "30m", "1H", "4H", "1D", "1W", "1M"]).map(value => <option key={value}>{value}</option>)}</select></label>
-        <label className="grid gap-1 text-sm">{t("history.source")}<select className={field} value={source} onChange={e => change(setSource, e.target.value)}>
+        <label className="grid gap-1.5 text-[13px] font-medium">{t("history.start")}<input required type="date" className={field} value={start} onChange={e => change(setStart, e.target.value)} /></label>
+        <label className="grid gap-1.5 text-[13px] font-medium">{t("history.end")}<input required type="date" className={field} value={end} onChange={e => change(setEnd, e.target.value)} /></label>
+        <label className="grid gap-1.5 text-[13px] font-medium">{t("history.interval")}<select className={field} value={interval} onChange={e => change(setIntervalValue, e.target.value)}>{(capabilities?.history_datasets.intervals ?? ["1m", "5m", "15m", "30m", "1H", "4H", "1D", "1W", "1M"]).map(value => <option key={value}>{value}</option>)}</select></label>
+        <label className="grid gap-1.5 text-[13px] font-medium">{t("history.source")}<select className={field} value={source} onChange={e => change(setSource, e.target.value)}>
           <option value="auto">{t("history.autoSource")}</option>
           {capabilities?.history_datasets.sources.map(row => <option key={row.source} value={row.source}>{row.source}{row.requires_auth ? ` · ${t("history.credentialsRequired")}` : ""}</option>)}
         </select></label>
         <button className={button} disabled={busy}>{t("history.estimate")}</button>
       </div>
     </form>
-    <div className="border-t pt-4 space-y-2">
+    <div className="space-y-2 border-t border-border pt-4">
       <p className="text-sm text-muted-foreground">{t("history.scanHint")}</p>
       <button className={button} disabled={busy || !start || !end || !codes.trim()} onClick={() => void act(() => api.createDataScan({ codes: codes.split(/[\s,]+/).filter(Boolean), start_date: start, end_date: end, interval: "1D" }))}>{t("history.scanStart")}</button>
       {scans.map(scan => <div key={scan.id} className="flex items-center gap-3 text-sm">
@@ -124,7 +124,7 @@ export function HistoryStorageSettings() {
         {["queued", "running"].includes(scan.state) && <button className={button} disabled={busy} onClick={() => void act(() => api.cancelDataScan(scan.id))}>{t("history.pause")}</button>}
       </div>)}
     </div>
-    {plan && <div className="rounded-md bg-muted/50 p-4 space-y-2">
+    {plan && <div className="space-y-2 rounded-lg border border-border bg-background/40 p-4">
       <p className="text-sm">{t("history.plan", { chunks: plan.result.chunks, rows: plan.result.estimated_max_rows.toLocaleString(), size: mib(plan.result.estimated_uncompressed_bytes) })}</p>
       {Object.entries(plan.result.routes ?? {}).map(([symbol, route]) => <p key={symbol} className="text-xs break-words"><span className="font-mono">{symbol}</span> · {labels[route.market] ?? route.market}: {route.candidates.join(" → ")}</p>)}
       <p className="text-xs text-muted-foreground">{t("history.coverageHint")}</p>

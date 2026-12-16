@@ -1241,3 +1241,281 @@
   .kova-vela.kova-vela .kova-order-submit,
   .kova-quick-bar button { transition: none; }
 }
+
+/* ── Polish pass: precision terminal chrome ────────────────────────────────
+   One density scale for every drawer, tabular figures everywhere a number
+   can tick, quiet sentence-case labels, and 6–8px control surfaces. */
+.kova-vela.kova-vela,
+.kova-vela.kova-vela .kova-panel,
+.kova-vela.kova-vela .kova-calendar,
+.kova-vela.kova-vela .kova-quick-bar,
+.kova-vela.kova-vela .vela-widget-topbar,
+.kova-vela.kova-vela .vela-widget-bottombar,
+.kova-vela.kova-vela .vela-panel-header {
+  font-variant-numeric: tabular-nums;
+}
+.kova-vela.kova-vela .kova-panel *,
+.kova-vela.kova-vela .kova-calendar *,
+.kova-vela.kova-vela .kova-quick-bar *,
+.kova-vela.kova-vela .vela-widget-topbar *,
+.kova-vela.kova-vela .vela-widget-bottombar *,
+.kova-vela.kova-vela .vela-panel-header * {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Drawer shell and header: title left, controls right, one hairline rule. */
+.kova-vela.kova-vela .vela-panel {
+  background: var(--k-card);
+  border-inline-start: 1px solid var(--k-border);
+}
+.kova-vela.kova-vela .vela-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--k-border);
+  background: var(--k-card);
+  color: var(--k-text);
+}
+.kova-vela.kova-vela .vela-panel-title {
+  flex: none;
+  color: var(--k-text);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.kova-vela.kova-vela .vela-panel-header-slot { gap: 6px; }
+.kova-vela.kova-vela .vela-panel-close,
+.kova-vela.kova-vela .vela-panel-max,
+.kova-vela.kova-vela .vela-panel-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--k-muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.kova-vela.kova-vela .vela-panel-close:hover,
+.kova-vela.kova-vela .vela-panel-max:hover,
+.kova-vela.kova-vela .vela-panel-pin:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--k-text);
+}
+.kova-vela.kova-vela .vela-panel-body { padding: 10px 12px; }
+
+/* Top chart toolbar: tighter row, ice blue on the active timeframe. */
+.kova-vela.kova-vela .vela-widget-topbar {
+  background: var(--k-card);
+  border-bottom: 1px solid var(--k-border);
+  padding: 0 8px;
+  gap: 4px;
+}
+.kova-vela.kova-vela .vela-widget-topbar .vela-icon { width: 15px; height: 15px; font-size: 15px; }
+.kova-vela.kova-vela .vela-widget-symbol {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--k-text);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.kova-vela.kova-vela .vela-widget-tf {
+  height: 24px;
+  min-width: 26px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--k-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.kova-vela.kova-vela .vela-widget-tf:hover { background: rgba(255, 255, 255, 0.05); color: var(--k-text); }
+.kova-vela.kova-vela .vela-widget-tf[data-current="1"] { background: rgba(56, 189, 248, 0.12); color: var(--k-ice); }
+.kova-vela.kova-vela .vela-widget-action {
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  color: var(--k-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.kova-vela.kova-vela .vela-widget-action:hover { background: rgba(255, 255, 255, 0.06); color: var(--k-text); }
+.kova-vela.kova-vela .vela-widget-action[data-action-id="kova.trade"] {
+  border-radius: 6px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* Far-right icon rail: same surface and hairline as the drawer. */
+.kova-vela.kova-vela .vela-sidebar {
+  background: var(--k-card);
+  border-inline-start: 1px solid var(--k-border);
+}
+.kova-vela.kova-vela .vela-sidebar-btn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--k-muted);
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.kova-vela.kova-vela .vela-sidebar-btn:hover { background: var(--k-input); color: var(--k-text); }
+.kova-vela.kova-vela .vela-sidebar-btn[data-active="1"],
+.kova-vela.kova-vela .vela-sidebar-btn[data-panel-id="kova.pine"][data-active="1"] {
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--k-ice);
+  box-shadow: none;
+}
+
+/* Shared panel density and sentence-case labels. */
+.kova-vela.kova-vela .kova-panel { gap: 8px; padding: 10px 12px 12px; font: 400 12px/1.4 Inter, system-ui, sans-serif; }
+.kova-vela.kova-vela .kova-panel-section-title,
+.kova-vela.kova-vela .kova-section-title,
+.kova-vela.kova-vela .kova-field-label,
+.kova-vela.kova-vela .kova-order-stat-label,
+.kova-vela.kova-vela .kova-ob-head,
+.kova-vela.kova-vela .kova-wl-group-head {
+  color: var(--k-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.kova-vela.kova-vela .kova-wl-details-title,
+.kova-vela.kova-vela .kova-wl-legend {
+  color: var(--k-muted);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.kova-vela.kova-vela .kova-input,
+.kova-vela.kova-vela .kova-select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font: 500 12px/1 Inter, system-ui, sans-serif;
+}
+.kova-vela.kova-vela .kova-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font: 500 12px/1 Inter, system-ui, sans-serif;
+}
+.kova-vela.kova-vela .kova-hdr-btn { width: 24px; height: 24px; border-radius: 6px; }
+.kova-vela.kova-vela .kova-hdr-new { height: 24px; padding: 0 8px; font-size: 11px; font-weight: 500; }
+.kova-vela.kova-vela .kova-hdr-badge {
+  height: 20px;
+  padding: 0 6px;
+  border-color: rgba(56, 189, 248, 0.22);
+  border-radius: 5px;
+  background: rgba(56, 189, 248, 0.08);
+  color: var(--k-ice);
+  font-size: 10px;
+  font-weight: 500;
+}
+.kova-vela.kova-vela .kova-mini-btn {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+.kova-vela.kova-vela .kova-tab {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.kova-vela.kova-vela .kova-empty-state { padding: 20px 12px; border-radius: 6px; gap: 6px; background: rgba(20, 20, 24, 0.35); }
+.kova-vela.kova-vela .kova-empty-icon { color: var(--k-muted); font-size: 18px; }
+.kova-vela.kova-vela .kova-empty-title { font-size: 12px; }
+.kova-vela.kova-vela .kova-empty-text { font-size: 11px; color: var(--k-muted); }
+
+/* Watchlist: neutral fallback badges, clearer mono rows, flat detail card. */
+.kova-vela.kova-vela .kova-wl { gap: 8px; }
+.kova-vela.kova-vela .kova-wl-badge { width: 20px; height: 20px; font-size: 9px; font-weight: 600; }
+.kova-vela.kova-vela .kova-wl-badge.is-crypto,
+.kova-vela.kova-vela .kova-wl-badge.is-stocks,
+.kova-vela.kova-vela .kova-wl-badge.is-forex,
+.kova-vela.kova-vela .kova-wl-badge.is-commodities { background: var(--k-input); color: var(--k-muted); }
+.kova-vela.kova-vela .kova-wl-group-head { padding: 5px 4px; gap: 5px; }
+.kova-vela.kova-vela .kova-wl-group-count { border-radius: 4px; background: var(--k-input); font-size: 10px; }
+.kova-vela.kova-vela .kova-wl-row { gap: 6px; padding: 5px 6px; border-radius: 6px; transition: background-color 120ms ease, border-color 120ms ease; }
+.kova-vela.kova-vela .kova-wl-row:hover { background: rgba(255, 255, 255, 0.045); }
+.kova-vela.kova-vela .kova-wl-row:active { transform: none; }
+.kova-vela.kova-vela .kova-wl-row.is-active { border-color: rgba(56, 189, 248, 0.32); background: rgba(56, 189, 248, 0.08); }
+.kova-vela.kova-vela .kova-wl-symbol { font-size: 11.5px; font-weight: 600; letter-spacing: 0; }
+.kova-vela.kova-vela .kova-wl-exchange { font-size: 10px; }
+.kova-vela.kova-vela .kova-wl-price, .kova-vela.kova-vela .kova-wl-pct { font-size: 11px; }
+.kova-vela.kova-vela .kova-wl-pct { font-weight: 500; }
+.kova-vela.kova-vela .kova-wl-abs { font-size: 10px; color: var(--k-muted); }
+.kova-vela.kova-vela .kova-wl-vol, .kova-vela.kova-vela .kova-wl-range { font-size: 10px; }
+.kova-vela.kova-vela .kova-wl-price-cell { width: 62px; gap: 2px; }
+.kova-vela.kova-vela .kova-wl-details {
+  gap: 8px;
+  padding: 10px;
+  border-color: var(--k-border);
+  border-radius: 8px;
+  background: var(--k-input);
+}
+.kova-vela.kova-vela .kova-wl-details-symbol { font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.kova-vela.kova-vela .kova-wl-details-last { font-size: 13px; font-weight: 600; }
+.kova-vela.kova-vela .kova-wl-details-change { font-size: 11px; font-weight: 500; }
+.kova-vela.kova-vela .kova-wl-view-pop { border-radius: 8px; }
+.kova-vela.kova-vela .kova-wl-modal { border-radius: 8px; padding: 10px; }
+
+/* Alerts, order panel, order book, journal, calendar: same compact rhythm. */
+.kova-vela.kova-vela .kova-alert-row { padding: 8px; border-radius: 6px; }
+.kova-vela.kova-vela .kova-alert-title { font-size: 11.5px; }
+.kova-vela.kova-vela .kova-alert-status { font-size: 10.5px; }
+.kova-vela.kova-vela .kova-log-row { padding: 6px 8px; border-radius: 6px; }
+.kova-vela.kova-vela .kova-log-time { font-size: 10px; }
+.kova-vela.kova-vela .kova-log-msg { font-size: 11px; }
+.kova-vela.kova-vela .kova-order-stat { padding: 8px; border-radius: 6px; }
+.kova-vela.kova-vela .kova-order-stat-label { font-size: 10.5px; font-weight: 500; }
+.kova-vela.kova-vela .kova-order-stat-value { font-size: 12px; font-weight: 600; }
+.kova-vela.kova-vela .kova-order-utc { font-size: 10.5px; }
+.kova-vela.kova-vela .kova-side-btn { height: 32px; border-radius: 6px; font-size: 11.5px; }
+.kova-vela.kova-vela .kova-order-submit { height: 34px; border-radius: 6px; font-size: 12px; }
+.kova-vela.kova-vela .kova-ob { font-size: 11px; gap: 2px; }
+.kova-vela.kova-vela .kova-ob-head { font-size: 10px; padding: 2px 4px 4px; }
+.kova-vela.kova-vela .kova-ob-row { padding: 3px 4px; border-radius: 4px; }
+.kova-vela.kova-vela .kova-ob-bar { opacity: 0.1; }
+.kova-vela.kova-vela .kova-calendar-row { padding: 8px; border-radius: 6px; }
+.kova-vela.kova-vela .kova-calendar-date { font-size: 11px; }
+.kova-vela.kova-vela .kova-calendar-label { font-size: 12px; }
+.kova-vela.kova-vela .kova-calendar-detail { font-size: 11px; }
+.kova-vela.kova-vela .kova-journal { gap: 8px; padding: 10px 12px; font: 400 12px/1.4 Inter, system-ui, sans-serif; }
+.kova-vela.kova-vela .kova-journal-row { padding: 8px; border-radius: 6px; }
+.kova-vela.kova-vela .kova-journal-symbol { font-weight: 600; letter-spacing: 0; }
+.kova-vela.kova-vela .kova-journal-meta { font-size: 11px; }
+.kova-vela.kova-vela .kova-trading-row, .kova-vela.kova-vela .kova-trading-fill { padding: 7px 8px; border-radius: 6px; }
+.kova-vela.kova-vela .kova-trading-symbol { font-size: 11.5px; }
+.kova-vela.kova-vela .kova-trading-side { border-radius: 4px; font-size: 10px; font-weight: 600; letter-spacing: 0; }
+.kova-vela.kova-vela .kova-trading-row-sub, .kova-vela.kova-vela .kova-trading-row-time { font-size: 10px; }
+.kova-vela.kova-vela .kova-trading-price, .kova-vela.kova-vela .kova-trading-pnl { font-size: 11px; }
+.kova-vela.kova-vela .kova-link { font-size: 11px; font-weight: 500; }
+
+/* AI Copilot panel: focus, selection, placeholder and scrollbar follow the Kova palette. */
+.kova-ai-host :is(button, input, textarea):focus-visible { outline: 2px solid #38BDF8; outline-offset: 2px; }
+.kova-ai-host textarea::placeholder, .kova-ai-host input::placeholder { opacity: 1; }
+.kova-ai-host ::selection { background: rgba(56, 189, 248, 0.3); color: #F5F5F7; }
+.kova-ai-host * { scrollbar-width: thin; scrollbar-color: #2E2E36 transparent; }
+.kova-ai-host *::-webkit-scrollbar { width: 8px; height: 8px; }
+.kova-ai-host *::-webkit-scrollbar-thumb { background: #2E2E36; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+/* Coarse pointers (phones, tablets): every AI Copilot control meets the 44 px touch target. */
+@media (pointer: coarse) {
+  .kova-ai-host button { min-height: 44px; min-width: 44px; }
+}

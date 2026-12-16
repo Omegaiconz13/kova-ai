@@ -1,5 +1,5 @@
 import { Suspense, lazy, type ComponentType } from "react";
-import { createBrowserRouter, Navigate } from "react-router";
+import { createBrowserRouter, Navigate, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Layout } from "@/components/layout/Layout";
 
@@ -8,7 +8,9 @@ const LandingPage = lazy(() =>
 );
 const Home = lazy(() => import("@/pages/Home").then((m) => ({ default: m.Home })));
 const Agent = lazy(() => import("@/pages/Agent").then((m) => ({ default: m.Agent })));
-const Desk = lazy(() => import("@/pages/Desk").then((m) => ({ default: m.Desk })));
+const DeskWorkspacePage = lazy(() =>
+  import("@/pages/DeskWorkspacePage").then((m) => ({ default: m.DeskWorkspacePage })),
+);
 const DeskEdit = lazy(() => import("@/pages/DeskEdit").then((m) => ({ default: m.DeskEdit })));
 const DeskRun = lazy(() => import("@/pages/DeskRun").then((m) => ({ default: m.DeskRun })));
 const RunDetail = lazy(() =>
@@ -20,25 +22,23 @@ const Compare = lazy(() =>
 const Settings = lazy(() =>
   import("@/pages/Settings").then((m) => ({ default: m.Settings })),
 );
-const Runtime = lazy(() =>
-  import("@/pages/Runtime").then((m) => ({ default: m.Runtime })),
-);
 const Scheduled = lazy(() =>
   import("@/pages/Scheduled").then((m) => ({ default: m.Scheduled })),
-);
-const Reports = lazy(() =>
-  import("@/pages/Reports").then((m) => ({ default: m.Reports })),
 );
 const Projects = lazy(() =>
   import("@/pages/Projects").then((m) => ({ default: m.Projects })),
 );
-const ResearchLab = lazy(() => import("@/pages/ResearchLab").then((m) => ({ default: m.ResearchLab })));
-const PaperTrading = lazy(() => import("@/pages/PaperTrading").then((m) => ({ default: m.PaperTrading })));
-const Portfolio = lazy(() =>
-  import("@/pages/Portfolio").then((m) => ({ default: m.Portfolio })),
+const AccountsPage = lazy(() =>
+  import("@/pages/AccountsPage").then((m) => ({ default: m.AccountsPage })),
 );
-const Correlation = lazy(() =>
-  import("@/pages/Correlation").then((m) => ({ default: m.Correlation })),
+const StrategiesPage = lazy(() =>
+  import("@/pages/StrategiesPage").then((m) => ({ default: m.StrategiesPage })),
+);
+const StrategyDetailPage = lazy(() =>
+  import("@/pages/StrategyDetailPage").then((m) => ({ default: m.StrategyDetailPage })),
+);
+const QuantLabPage = lazy(() =>
+  import("@/pages/QuantLabPage").then((m) => ({ default: m.QuantLabPage })),
 );
 const AlphaZoo = lazy(() =>
   import("@/pages/AlphaZoo").then((m) => ({ default: m.AlphaZoo })),
@@ -51,9 +51,6 @@ const MarketsPage = lazy(() =>
 );
 const JournalPage = lazy(() =>
   import("@/pages/JournalPage").then((m) => ({ default: m.JournalPage })),
-);
-const EdgeLabPage = lazy(() =>
-  import("@/pages/EdgeLabPage").then((m) => ({ default: m.EdgeLabPage })),
 );
 
 function PageLoader() {
@@ -73,6 +70,21 @@ function wrap(Component: ComponentType) {
   );
 }
 
+/**
+ * Sends old standalone links to their workspace tab while keeping every query
+ * parameter, such as `?job=` or `?account=`. A `?personal` paper-trade link
+ * opens the Personal Strategy tab instead of Paper Trade.
+ */
+function RedirectWithQuery({ to, tab }: { to: string; tab: string }) {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const nextTab = to === "/accounts" && tab === "paper" && params.has("personal")
+    ? "personal"
+    : tab;
+  params.set("tab", nextTab);
+  return <Navigate to={`${to}?${params.toString()}`} replace />;
+}
+
 export const router = createBrowserRouter([
   // Public landing page. It sits outside <Layout /> so it has no sidebar.
   { path: "/", element: wrap(LandingPage) },
@@ -82,31 +94,35 @@ export const router = createBrowserRouter([
       { path: "/app", element: wrap(Agent) },
       { path: "/about", element: wrap(Home) },
       { path: "/agent", element: wrap(Agent) },
-      { path: "/desk", element: wrap(Desk) },
+      { path: "/strategies", element: wrap(StrategiesPage) },
+      { path: "/strategies/:strategyId", element: wrap(StrategyDetailPage) },
+      { path: "/accounts", element: wrap(AccountsPage) },
+      { path: "/portfolio", element: <RedirectWithQuery to="/accounts" tab="portfolio" /> },
+      { path: "/paper-trading", element: <RedirectWithQuery to="/accounts" tab="paper" /> },
+      { path: "/runtime", element: <RedirectWithQuery to="/accounts" tab="status" /> },
+      { path: "/desk", element: wrap(DeskWorkspacePage) },
       { path: "/desk/edit", element: wrap(DeskEdit) },
       { path: "/desk/runs/:runId", element: wrap(DeskRun) },
-      { path: "/runtime", element: wrap(Runtime) },
-      { path: "/scheduled", element: wrap(Scheduled) },
-      { path: "/reports", element: wrap(Reports) },
-      { path: "/projects", element: wrap(Projects) },
+      { path: "/reports", element: <RedirectWithQuery to="/desk" tab="backtests" /> },
+      { path: "/projects", element: <RedirectWithQuery to="/desk" tab="projects" /> },
       { path: "/projects/:projectId", element: wrap(Projects) },
-      { path: "/research-lab", element: wrap(ResearchLab) },
-      { path: "/paper-trading", element: wrap(PaperTrading) },
-      { path: "/portfolio", element: wrap(Portfolio) },
-      { path: "/settings", element: wrap(Settings) },
-      { path: "/history-storage", element: <Navigate to="/settings#history-storage" replace /> },
-      { path: "/runs/:runId", element: wrap(RunDetail) },
       { path: "/compare", element: wrap(Compare) },
-      { path: "/correlation", element: wrap(Correlation) },
+      { path: "/runs/:runId", element: wrap(RunDetail) },
+      { path: "/quant-lab", element: wrap(QuantLabPage) },
+      { path: "/edge-lab", element: <RedirectWithQuery to="/quant-lab" tab="edge-stats" /> },
+      { path: "/research-lab", element: <RedirectWithQuery to="/quant-lab" tab="robustness" /> },
+      { path: "/alpha-zoo", element: <RedirectWithQuery to="/quant-lab" tab="factors" /> },
+      { path: "/alpha-zoo/bench", element: wrap(AlphaZoo) },
+      { path: "/alpha-zoo/compare", element: wrap(AlphaZoo) },
+      { path: "/alpha-zoo/:alphaId", element: wrap(AlphaZoo) },
+      { path: "/correlation", element: <RedirectWithQuery to="/quant-lab" tab="correlations" /> },
       { path: "/options", element: wrap(OptionsLab) },
       { path: "/charts", element: wrap(MarketsPage) },
       { path: "/markets", element: <Navigate to="/charts" replace /> },
       { path: "/journal", element: wrap(JournalPage) },
-      { path: "/edge-lab", element: wrap(EdgeLabPage) },
-      { path: "/alpha-zoo", element: wrap(AlphaZoo) },
-      { path: "/alpha-zoo/bench", element: wrap(AlphaZoo) },
-      { path: "/alpha-zoo/compare", element: wrap(AlphaZoo) },
-      { path: "/alpha-zoo/:alphaId", element: wrap(AlphaZoo) },
+      { path: "/scheduled", element: wrap(Scheduled) },
+      { path: "/settings", element: wrap(Settings) },
+      { path: "/history-storage", element: <Navigate to="/settings#history-storage" replace /> },
     ],
   },
 ]);

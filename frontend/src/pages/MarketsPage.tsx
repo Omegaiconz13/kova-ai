@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Bookmark,
@@ -110,7 +110,7 @@ function loadChartTabsState(): { activeTabId: string; tabs: ChartTab[] } {
 }
 
 const fieldClass =
-  "w-full rounded-md border border-[#232329] bg-[#141418] px-2.5 py-1.5 text-sm text-[#F5F5F7] outline-none transition placeholder:text-[#5E5E66] focus:border-[#38BDF8]";
+  "w-full rounded-md border border-[#232329] bg-[#141418] px-2.5 py-1.5 text-[13px] text-[#F5F5F7] outline-none transition-colors placeholder:text-[#8E8E95] focus:border-[#38BDF8]";
 
 function readStoredList<T>(key: string): T[] {
   try {
@@ -227,8 +227,8 @@ export function MarketsPage() {
   useEffect(() => subscribeActiveRightPanel(setActiveRightPanelState), []);
   // The Pine drawer runs scripts through the active workspace handle.
   useEffect(() => {
-    setPineRunner((source) =>
-      chartRef.current?.runIndicator(source) ??
+    setPineRunner((source, options) =>
+      chartRef.current?.runIndicator(source, options) ??
       Promise.resolve({ ok: false, error: "The chart is still loading." }),
     );
     return () => setPineRunner(null);
@@ -255,6 +255,8 @@ export function MarketsPage() {
   const initialActiveTab =
     initialTabStateRef.current.tabs.find((t) => t.id === initialTabStateRef.current?.activeTabId) ??
     initialTabStateRef.current.tabs[0];
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [chartReady, setChartReady] = useState(false);
   const [symbol, setSymbol] = useState(initialActiveTab.symbol);
   const [activeTimeframe, setActiveTimeframe] = useState(initialActiveTab.timeframe);
   const [tabs, setTabs] = useState<ChartTab[]>(() => initialTabStateRef.current!.tabs);
@@ -495,6 +497,34 @@ export function MarketsPage() {
       });
   };
 
+  // Deep link from the landing ticker: `/charts?symbol=NVDA` opens a matching tab
+  // (or adds one) once the chart workspace is ready.
+  useEffect(() => {
+    if (!chartReady) return;
+    const raw = searchParams.get("symbol");
+    if (!raw) return;
+    const target = bareSymbol(raw);
+    if (!target) return;
+    const strip = (params: URLSearchParams) => {
+      const next = new URLSearchParams(params);
+      next.delete("symbol");
+      setSearchParams(next, { replace: true });
+    };
+    const existing = tabsRef.current.find((tab) => bareSymbol(tab.symbol) === target);
+    if (existing) {
+      if (existing.id !== activeTabIdRef.current) switchChartTab(existing.id);
+      strip(searchParams);
+      return;
+    }
+    const id = `tab-${crypto.randomUUID()}`;
+    const timeframe = activeTimeframe || "60";
+    tabsRef.current = [...tabsRef.current, { id, symbol: target, timeframe }];
+    setTabs(tabsRef.current);
+    switchChartTab(id);
+    strip(searchParams);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chartReady, searchParams, setSearchParams, activeTimeframe]);
+
   const addChartTab = () => {
     const chart = chartRef.current;
     const currentState = chart?.getWorkspaceState();
@@ -713,9 +743,9 @@ export function MarketsPage() {
                   aria-selected={selected}
                   onClick={() => switchChartTab(tab.id)}
                   className={cn(
-                    "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border px-2 font-mono text-[10.5px] font-semibold transition-colors",
+                    "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 font-mono text-[11px] font-medium transition-colors",
                     selected
-                      ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 text-[#F5F5F7]"
+                      ? "border-[#38BDF8]/35 bg-[#38BDF8]/10 text-[#F5F5F7]"
                       : "border-transparent bg-transparent text-[#8E8E95] hover:border-[#232329] hover:bg-[#141418] hover:text-[#F5F5F7]",
                   )}
                 >
@@ -727,7 +757,7 @@ export function MarketsPage() {
                     className="h-3.5 w-3.5 shrink-0 rounded-full object-cover"
                   />
                   <span>{tab.symbol}</span>
-                  <span className="text-[9.5px] font-medium text-[#8E8E95]">
+                  <span className="text-[10px] font-medium text-[#8E8E95]">
                     {formatTimeframe(tab.timeframe)}
                   </span>
                 </button>
@@ -747,6 +777,7 @@ export function MarketsPage() {
             <VelaPineChart
               ref={chartRef}
               className="h-full w-full"
+              onReady={() => setChartReady(true)}
               onError={(message) => setChartError(message)}
               onMarketChange={handleMarketChange}
             />
@@ -758,7 +789,7 @@ export function MarketsPage() {
                   role="status"
                   data-testid="lse-source-badge"
                   title={`Chart data source: ${LSE_SOURCE_LABEL}`}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#232329] bg-[#0B0B0D]/95 px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#F5F5F7] shadow-lg"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#232329] bg-[#0B0B0D] px-2 py-1 text-[11px] font-medium text-[#F5F5F7]"
                 >
                   <span
                     aria-hidden="true"
@@ -842,14 +873,14 @@ export function MarketsPage() {
                   key="replay-bar"
                   role="group"
                   aria-label="Bar replay controls"
-                  initial={{ opacity: 0, scale: 0.97, y: 6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.97, y: 6 }}
-                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  className="pointer-events-auto absolute left-3 top-14 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-xl border border-[#232329] bg-[#0B0B0D]/95 px-3 py-2 shadow-2xl backdrop-blur"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+                  className="pointer-events-auto absolute left-3 top-14 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-lg border border-[#232329] bg-[#0B0B0D] px-3 py-2 shadow-lg"
                 >
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F5F5F7]">
-                    &lt;&lt; Replay
+                  <span className="text-xs font-semibold text-[#F5F5F7]">
+                    Bar replay
                   </span>
 
                   {replayStarting ? (
@@ -908,14 +939,14 @@ export function MarketsPage() {
                   data-kova-menu
                   role="menu"
                   aria-label="Workspaces"
-                  initial={{ opacity: 0, scale: 0.97, y: 6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.97, y: 6 }}
-                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  className="pointer-events-auto absolute right-3 top-14 w-[300px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-[#232329] bg-[#0B0B0D] shadow-2xl"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+                  className="pointer-events-auto absolute right-3 top-14 w-[300px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-lg border border-[#232329] bg-[#0B0B0D] shadow-lg"
                 >
                   <div className="flex items-center justify-between border-b border-[#232329] px-3 py-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8E8E95]">
+                    <span className="text-xs font-semibold text-[#F5F5F7]">
                       Workspaces
                     </span>
                     <button
@@ -951,7 +982,7 @@ export function MarketsPage() {
                     </div>
 
                     <div>
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8E8E95]">
+                      <p className="text-[11px] font-medium text-[#8E8E95]">
                         Layout presets
                       </p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1025,15 +1056,15 @@ export function MarketsPage() {
                   data-kova-menu
                   role="menu"
                   aria-label="Indicator templates"
-                  initial={{ opacity: 0, scale: 0.97, y: 6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.97, y: 6 }}
-                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  className="pointer-events-auto absolute right-3 top-14 w-[300px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-[#232329] bg-[#0B0B0D] shadow-2xl"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+                  className="pointer-events-auto absolute right-3 top-14 w-[300px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-lg border border-[#232329] bg-[#0B0B0D] shadow-lg"
                 >
                   <div className="flex items-center justify-between border-b border-[#232329] px-3 py-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8E8E95]">
-                      Indicator Templates
+                    <span className="text-xs font-semibold text-[#F5F5F7]">
+                      Indicator templates
                     </span>
                     <button
                       type="button"
@@ -1131,14 +1162,14 @@ export function MarketsPage() {
                   data-kova-menu
                   role="menu"
                   aria-label="Favorite indicators"
-                  initial={{ opacity: 0, scale: 0.97, y: 6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.97, y: 6 }}
-                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  className="pointer-events-auto absolute left-3 top-14 w-[260px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-[#232329] bg-[#0B0B0D] shadow-2xl"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+                  className="pointer-events-auto absolute left-3 top-14 w-[260px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-lg border border-[#232329] bg-[#0B0B0D] shadow-lg"
                 >
                   <div className="flex items-center justify-between border-b border-[#232329] px-3 py-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8E8E95]">
+                    <span className="text-xs font-semibold text-[#F5F5F7]">
                       Favorite indicators
                     </span>
                     <button
@@ -1152,7 +1183,7 @@ export function MarketsPage() {
                   </div>
                   <div className="space-y-3 p-3">
                     <div>
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8E8E95]">
+                      <p className="text-[11px] font-medium text-[#8E8E95]">
                         Quick favorites
                       </p>
                       <div className="mt-1.5 grid grid-cols-2 gap-1.5">

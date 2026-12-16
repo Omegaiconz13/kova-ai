@@ -8,6 +8,7 @@ import type {
   VolatilitySurfaceResponse,
 } from "@/lib/options";
 import type { SurfaceDiagnosticsRequest, SurfaceDiagnosticsResponse } from "@/lib/surfaceDiagnostics";
+import type { ChartAiDrawRequest, ChartAiDrawResponse } from "@/lib/chartAi";
 import type {
   DeskCatalog, DeskDebate, DeskDefinition, DeskEvidence, DeskPlan, DeskRoleLibrary, DeskRunSummary,
 } from "@/components/desk/types";
@@ -800,10 +801,12 @@ export interface SoftwareUpdate {
 export const api = {
   gatewayBars: (body: GatewayBarsRequest) =>
     request<GatewayBarsResponse>("/data/bars", { method: "POST", body: JSON.stringify(body) }, 60_000),
-  marketBars: (symbol: string, timeframe: string, limit = 1000) => {
+  marketBars: (symbol: string, timeframe: string, limit = 1000, signal?: AbortSignal) => {
     const params = new URLSearchParams({ symbol, timeframe, limit: String(limit) });
-    return request<MarketBarsResponse>(`/api/markets/bars?${params}`, {}, 60_000);
+    return request<MarketBarsResponse>(`/api/markets/bars?${params}`, { signal }, 60_000);
   },
+  chartAiDraw: (body: ChartAiDrawRequest, signal?: AbortSignal) =>
+    request<ChartAiDrawResponse>("/api/charts/ai-draw", { method: "POST", body: JSON.stringify(body), signal }, 120_000),
   dataScans: () => request<ScanJob[]>("/data/scans"),
   createDataScan: (spec: HistorySpec) => request<ScanJob>("/data/scans", { method: "POST", body: JSON.stringify(spec) }),
   cancelDataScan: (id: string) => request<ScanJob>(`/data/scans/${encodeURIComponent(id)}/cancel`, { method: "POST" }),

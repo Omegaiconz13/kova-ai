@@ -1,0 +1,64 @@
+/* UltraFinance UI components for Kova's Tailwind v3 setup.
+   Adapted from the registry stylesheet: the Tailwind v4 @theme/@custom-variant
+   and @utility rules live in tailwind.config.ts and below as plain classes. */
+
+[data-uf-theme] {
+  font-family: var(--font-ui);
+  font-size: var(--fs);
+  line-height: 1.45;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+:where([data-uf-theme]) :where(*, ::before, ::after) {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0 solid var(--edge);
+}
+:where([data-uf-theme]) :where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  letter-spacing: inherit;
+}
+:where([data-uf-theme]) :where(button, [role="button"]) {
+  cursor: pointer;
+}
+:where([data-uf-theme]) :where(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  font-weight: inherit;
+}
+:where([data-uf-theme]) :where(a) {
+  color: inherit;
+  text-decoration: inherit;
+}
+:where([data-uf-theme]) :where(ol, ul, menu) {
+  list-style: none;
+}
+:where([data-uf-theme]) :where(img, svg, canvas) {
+  display: block;
+}
+:where([data-uf-theme]) :where(img) {
+  max-width: 100%;
+  height: auto;
+}
+:where([data-uf-theme]) :where(table) {
+  border-collapse: collapse;
+  text-indent: 0;
+}
+
+.motion-spring {
+  transition-duration: var(--dur);
+  transition-timing-function: var(--spring);
+}
+.motion-fast {
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease);
+}
+.label {
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-case);
+  line-height: 1.45;
+}
