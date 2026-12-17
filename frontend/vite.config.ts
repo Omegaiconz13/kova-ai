@@ -39,6 +39,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5899,
+      // Cloudflare quick tunnels get a random *.trycloudflare.com hostname.
+      allowedHosts: [".trycloudflare.com"],
       proxy: {
         ...Object.fromEntries(PROXY_PATHS.map((p) => [p, apiProxy])),
         // SPA RunDetail page — only the two-segment ``/runs/{id}``

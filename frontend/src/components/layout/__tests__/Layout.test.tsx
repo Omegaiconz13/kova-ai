@@ -292,6 +292,21 @@ describe("Layout accessibility", () => {
     expect(screen.getByText(sessions[0].title)).toBeInTheDocument();
   });
 
+  it("uses the brand mark to expand the rail and leaves mode changes to the menu button", () => {
+    window.localStorage.setItem("qa-sidebar", "collapsed");
+    renderLayout();
+
+    const sidebar = screen.getByRole("complementary", { name: "Kova AI sidebar" });
+    expect(sidebar).toHaveAttribute("data-nav-mode", "rail");
+    expect(screen.queryByTitle("Collapse")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(sidebar).toHaveAttribute("data-nav-mode", "pinned");
+
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(sidebar).toHaveAttribute("data-nav-mode", "hidden");
+  });
+
   it("keeps history, new chat and language reachable with a collapsed sidebar", async () => {
     window.localStorage.setItem("qa-sidebar", "collapsed");
     renderLayout();

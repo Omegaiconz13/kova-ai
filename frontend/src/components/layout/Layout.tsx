@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Languages, Menu, Moon, Sun, Plus, Trash2, Pencil, MessageSquare, ChevronsLeft, ChevronsRight, Loader2, X } from "lucide-react";
+import { Check, ChevronDown, Languages, Menu, Moon, Sun, Plus, Trash2, Pencil, MessageSquare, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { safeGet, safeSet } from "@/lib/storage";
@@ -362,18 +362,22 @@ export function Layout() {
         <div className="flex h-full w-[260px] shrink-0 flex-col bg-card">
           {/* Brand: aligned to the same 48px row as the page header. */}
           <div className="flex h-12 shrink-0 items-center border-b border-border/60">
+            <button
+              type="button"
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              onClick={() => { setIsHovered(false); setSessionsOpen(false); setNavMode("pinned"); }}
+              className="flex h-full w-[60px] shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <BrandMark className="h-5 w-5 shrink-0" />
+            </button>
             <Link
               to="/app"
               aria-label="Kova AI"
               title="Kova AI"
-              className="flex h-full w-full items-center"
+              className="ms-2 whitespace-nowrap text-sm font-semibold tracking-[-0.01em]"
             >
-              <span className="flex w-[60px] shrink-0 justify-center">
-                <BrandMark className="h-5 w-5 shrink-0" />
-              </span>
-              <span className="ms-2 whitespace-nowrap text-sm font-semibold tracking-[-0.01em]">
-                Kova AI
-              </span>
+              Kova AI
             </Link>
           </div>
 
@@ -421,22 +425,6 @@ export function Layout() {
                 {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
               </span>
               <span className="ms-2 whitespace-nowrap">{dark ? t('layout.light') : t('layout.dark')}</span>
-            </button>
-            <button
-              onClick={() => { setIsHovered(false); setNavMode(isExpanded ? "rail" : "pinned"); }}
-              title={isExpanded ? t('layout.collapse') : t('layout.expand')}
-              className="mx-2 flex h-8 w-[244px] items-center rounded-md text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <span className="flex w-11 shrink-0 justify-center">
-                {isExpanded ? (
-                  <ChevronsLeft className="h-3.5 w-3.5 rtl:rotate-180" />
-                ) : (
-                  <ChevronsRight className="h-3.5 w-3.5 rtl:rotate-180" />
-                )}
-              </span>
-              <span className="ms-2 whitespace-nowrap">
-                {isExpanded ? t('layout.collapse') : t('layout.expand')}
-              </span>
             </button>
             <LanguageSwitcher rail />
             <div className="mx-2 flex h-5 w-[244px] items-center gap-1.5 whitespace-nowrap ps-[52px] text-[11px] text-muted-foreground">

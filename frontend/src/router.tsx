@@ -2,6 +2,7 @@ import { Suspense, lazy, type ComponentType } from "react";
 import { createBrowserRouter, Navigate, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Layout } from "@/components/layout/Layout";
+import { BrandMark } from "@/components/common/BrandMark";
 
 const LandingPage = lazy(() =>
   import("@/pages/LandingPage").then((m) => ({ default: m.LandingPage })),
@@ -62,6 +63,15 @@ function PageLoader() {
   );
 }
 
+function LandingLoader() {
+  return (
+    <div aria-label="Loading Kova AI" className="landing-boot" role="status">
+      <BrandMark className="landing-boot-mark" />
+      <span className="landing-boot-bar" />
+    </div>
+  );
+}
+
 function wrap(Component: ComponentType) {
   return (
     <Suspense fallback={<PageLoader />}>
@@ -87,7 +97,14 @@ function RedirectWithQuery({ to, tab }: { to: string; tab: string }) {
 
 export const router = createBrowserRouter([
   // Public landing page. It sits outside <Layout /> so it has no sidebar.
-  { path: "/", element: wrap(LandingPage) },
+  {
+    path: "/",
+    element: (
+      <Suspense fallback={<LandingLoader />}>
+        <LandingPage />
+      </Suspense>
+    ),
+  },
   {
     element: <Layout />,
     children: [

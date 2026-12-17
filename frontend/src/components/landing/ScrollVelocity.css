@@ -1,0 +1,26 @@
+/* Styles for the Kova desk ticker. The stock component ships generic
+   .parallax / .scroller rules; Kova passes its own class names instead, so
+   nothing leaks into the rest of the app. */
+.kv-ticker-track {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+
+.kv-ticker-scroller {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  text-align: left;
+  font-family: var(--serif);
+  font-size: clamp(22px, 2.5vw, 34px);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  color: var(--cream);
+  will-change: transform;
+}
+
+.kv-ticker-scroller > span {
+  flex-shrink: 0;
+}
