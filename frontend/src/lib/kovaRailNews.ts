@@ -119,7 +119,7 @@ export function mountNews(ctx: WidgetContext, body: HTMLElement) {
   window.addEventListener(KOVA_MARKET_EVENT, onMarketChange);
   void load(true);
   const retryTimer = window.setTimeout(() => void load(true), 1_500);
-  const timer = window.setInterval(() => void load(), 120_000);
+  const timer = window.setInterval(() => void load(true), 120_000);
 
   return {
     onOpen: () => void load(true),

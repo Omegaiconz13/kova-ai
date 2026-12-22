@@ -18,7 +18,6 @@ import {
   formatPct,
   formatPrice,
   getCachedQuote,
-  isCryptoSymbol,
   loadQuotes,
   readWatchlist,
   seedQuoteCache,
@@ -568,9 +567,7 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
       ? quote.source === "lse-data"
         ? " · LSE Data"
         : ""
-      : meta.group === "crypto"
-        ? " · Delayed"
-        : " · Simulated";
+      : " · Simulated";
     name.append(el("span", "kova-wl-symbol", symbol), el("span", "kova-wl-exchange", `${meta.exchange}${statusSuffix}`));
     row.append(badge, name);
 
@@ -601,9 +598,7 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     }
 
     row.addEventListener("click", () => {
-      // Crypto uses Binance; stocks and FX pin the `lse` provider explicitly.
-      const target = isCryptoSymbol(symbol) ? symbol : `lse:${symbol}`;
-      ctx.setSymbol(target);
+      ctx.setSymbol(symbol);
       active = symbol;
       renderList();
       renderDetails();
@@ -750,14 +745,11 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
       const closeWrap = el("span", "kova-wl-countdown");
       countdownEl.textContent = dailyCloseCountdown();
       closeWrap.append(el("span", undefined, "Daily candle closes in "), countdownEl);
-      const detailStatus =
-        quote.source === "lse-data"
+      const detailStatus = !quote.live
+        ? "Simulated"
+        : quote.source === "lse-data"
           ? "LSE Data"
-          : quote.live
-            ? "Live"
-            : meta.group === "crypto"
-              ? "Delayed"
-              : "Simulated";
+          : "Live";
       const live = el("span", `kova-wl-detail-status${quote.live ? " is-live" : ""}`, detailStatus);
       foot.append(closeWrap, live);
       card.appendChild(foot);

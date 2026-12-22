@@ -24,7 +24,7 @@ type LiveTrade = { price: number; qty: number; buyerMaker: boolean; time: number
 
 const L2_EMPTY_MESSAGE =
   "Live L2 order book is available for crypto venues (Binance, Bybit, MEXC, OKX, Coinbase, Kraken, Bitstamp, Deribit, Hyperliquid, KuCoin).";
-const POLL_MS = 2_000;
+const POLL_MS = 5_000;
 
 function readActive(ctx: WidgetContext): string {
   try {
@@ -86,6 +86,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
   let streamSymbol = "";
   let opened = false;
   let live = false;
+  let loading = false;
   let sourceLabel = "";
 
   const setBadge = (state: "connecting" | "live" | "retry" | "hidden") => {
@@ -135,7 +136,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
     };
     const askRows: HTMLElement[] = [];
     let askTotal = 0;
-    for (const [price, qty] of lastAsks.slice(10)) {
+    for (const [price, qty] of lastAsks.slice(0, 10)) {
       askTotal += qty;
       askRows.push(rowFor(price, qty, "ask", askTotal));
     }
@@ -144,7 +145,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
 
     const bidRows: HTMLElement[] = [];
     let bidTotal = 0;
-    for (const [price, qty] of lastBids.slice(10)) {
+    for (const [price, qty] of lastBids.slice(0, 10)) {
       bidTotal += qty;
       bidRows.push(rowFor(price, qty, "bid", bidTotal));
     }
@@ -184,7 +185,8 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
   };
 
   const poll = async (symbol: string) => {
-    if (disposed || streamSymbol !== symbol) return;
+    if (disposed || loading || streamSymbol !== symbol) return;
+    loading = true;
     try {
       const [depth, tradePayload] = await Promise.all([
         feedGet<DepthPayload>(`/api/markets/feed/depth?symbol=${encodeURIComponent(symbol)}&limit=20`),
@@ -225,6 +227,8 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
       if (disposed || streamSymbol !== symbol) return;
       live = false;
       setBadge("retry");
+    } finally {
+      loading = false;
     }
   };
 
