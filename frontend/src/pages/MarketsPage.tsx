@@ -3,9 +3,13 @@ import { Link, useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Bookmark,
+  ChevronLeft,
+  FastForward,
+  LineChart,
   Loader2,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   Save,
   SkipForward,
@@ -15,6 +19,19 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { symbolIconUrl } from "@/lib/velaKovaIcons";
+import {
+  KOVA_STATUS_EVENT,
+  KovaMarketProvider,
+  getKovaStatus,
+  type KovaMarketStatus,
+} from "@/lib/velaKovaProvider";
+import {
+  ReplayTradingEngine,
+  runSmaBacktest,
+  type BacktestResult,
+  type ReplayAccountSnapshot,
+  type ReplayBar,
+} from "@/lib/kovaReplayTrading";
 import {
   VelaPineChart,
   type VelaPineChartHandle,
@@ -70,8 +87,26 @@ const FAVORITE_INDICATORS: FavoriteIndicator[] = [
   { id: "macd", name: "MACD", type: "macd" },
   { id: "bollinger", name: "Bollinger Bands", type: "bollinger-bands" },
   { id: "vwap", name: "VWAP", type: "vwap" },
+  { id: "kdj", name: "KDJ Stochastic", type: "kdj" },
+  { id: "amo", name: "AMO Amount", type: "amo" },
+  { id: "smc", name: "Smart Money Concepts", type: "smc" },
+  { id: "patterns", name: "Candlestick Patterns", type: "patterns" },
+  { id: "rsi-div", name: "RSI Divergence", type: "rsi-divergence" },
+  { id: "regression", name: "Regression Channel", type: "regression-channel" },
+  { id: "cvd", name: "CVD", type: "cvd" },
+  { id: "volz", name: "Volume Z-Score", type: "volz" },
+  { id: "svwap", name: "Session VWAP", type: "svwap" },
+  { id: "big-trades", name: "Big Trades", type: "big-trades" },
+  { id: "obi", name: "Order Book Imbalance", type: "obi" },
+  { id: "micro", name: "Microstructure", type: "micro" },
+  { id: "spcvd", name: "SPCVD", type: "spcvd" },
+  { id: "liq-heat", name: "Liquidation Levels", type: "kova.liquidations" },
+  { id: "depth-heat", name: "Order Book Depth", type: "kova.depth" },
+  { id: "footprint", name: "Footprint", type: "kova.footprint" },
+  { id: "gex", name: "Gamma Exposure (GEX)", type: "kova.gex" },
 ];
 
+const replayProvider = new KovaMarketProvider();
 const WORKSPACE_KEY = "kova_vela_workspaces";
 const TEMPLATE_KEY = "kova_vela_indicator_templates";
 const CHART_TABS_KEY = "kova_vela_chart_tabs_v1";
@@ -167,14 +202,26 @@ function formatSavedAt(value: string): string {
 function formatTimeframe(timeframe: string): string {
   const map: Record<string, string> = {
     "1": "1m",
+    "3": "3m",
     "5": "5m",
     "15": "15m",
     "30": "30m",
     "60": "1h",
+    "120": "2h",
     "240": "4h",
+    "720": "12h",
     D: "1D",
+    "1D": "1D",
+    W: "1W",
+    "1W": "1W",
+    M: "1M",
+    "1M": "1M",
   };
-  return map[timeframe] ?? timeframe;
+  if (map[timeframe]) return map[timeframe];
+  if (/^\d+$/.test(timeframe)) return `${timeframe}m`;
+  const match = /^(\d+)([SMHDW])$/i.exec(timeframe);
+  if (match) return `${match[1]}${match[2].toUpperCase()}`;
+  return timeframe;
 }
 
 function formatReplayTime(value: number | null): string {
@@ -234,7 +281,18 @@ export function MarketsPage() {
     return () => setPineRunner(null);
   }, []);
 
-  // LSE Data provider status for the Stocks & FX chart header and API-key prompt.
+  // Unified feed status for the chart header (source, delay, failover).
+  const [kovaStatus, setKovaStatus] = useState<KovaMarketStatus | null>(() => getKovaStatus());
+  useEffect(() => {
+    const onStatus = (event: Event) => {
+      const detail = (event as CustomEvent<KovaMarketStatus>).detail;
+      if (detail && typeof detail === "object") setKovaStatus(detail);
+    };
+    window.addEventListener(KOVA_STATUS_EVENT, onStatus);
+    return () => window.removeEventListener(KOVA_STATUS_EVENT, onStatus);
+  }, []);
+
+  // Legacy LSE status remains for the API-key/source-disabled prompt.
   useEffect(() => {
     const onStatus = (event: Event) => {
       const detail = (event as CustomEvent<LseStatusDetail>).detail;
@@ -289,6 +347,21 @@ export function MarketsPage() {
   const [replayStarting, setReplayStarting] = useState(false);
   const [replayError, setReplayError] = useState<string | null>(null);
 
+  const replayEngineRef = useRef<ReplayTradingEngine | null>(null);
+  const replayBarsRef = useRef<ReplayBar[]>([]);
+  const replayBarsKeyRef = useRef("");
+  const replayMarkerKeyRef = useRef("");
+  const [replayAccount, setReplayAccount] = useState<ReplayAccountSnapshot | null>(null);
+  const [replayQty, setReplayQty] = useState("0.1");
+  const [replayOrderType, setReplayOrderType] = useState<"market" | "limit" | "stop">("market");
+  const [replayOrderPrice, setReplayOrderPrice] = useState("");
+  const [replaySl, setReplaySl] = useState("");
+  const [replayTp, setReplayTp] = useState("");
+  const [replaySpeed, setReplaySpeed] = useState(800);
+  const [replayStatus, setReplayStatus] = useState<string | null>(null);
+  const [backtest, setBacktest] = useState<BacktestResult | null>(null);
+  const [backtestBusy, setBacktestBusy] = useState(false);
+
   const [workspaces, setWorkspaces] = useState<SavedWorkspace[]>(loadWorkspaces);
   const [workspaceName, setWorkspaceName] = useState("");
   const [workspaceStatus, setWorkspaceStatus] = useState<string | null>(null);
@@ -301,9 +374,10 @@ export function MarketsPage() {
 
   const refreshReplay = () => setReplay(chartRef.current?.getReplayState() ?? null);
 
-  // Entering replay rewinds the loaded history once, then polls the workspace
-  // replay state while the compact control bar is open. Leaving stops replay so
-  // the chart returns to live data.
+  // Entering replay rewinds the loaded history once, loads the same history for
+  // the replay paper account, then polls the workspace replay state while the
+  // compact control bar is open. Leaving stops replay so the chart returns to
+  // live data.
   useEffect(() => {
     if (panel !== "replay") return;
     const chart = chartRef.current;
@@ -311,14 +385,42 @@ export function MarketsPage() {
     let cancelled = false;
 
     setReplayError(null);
+    setReplayStatus(null);
+    const loadBars = async () => {
+      const activeSymbol = bareSymbol(chart.getSymbol()) || "BTCUSDT";
+      const activeTf = chart.getTimeframe() || "60";
+      const key = `${activeSymbol}:${activeTf}`;
+      if (replayBarsKeyRef.current === key && replayBarsRef.current.length) return;
+      try {
+        const bars = await replayProvider.getBars(activeSymbol, activeTf, { limit: 500 });
+        if (cancelled) return;
+        replayBarsRef.current = bars.map((bar) => ({
+          time: bar.time,
+          open: bar.open,
+          high: bar.high,
+          low: bar.low,
+          close: bar.close,
+          volume: bar.volume ?? 0,
+        }));
+        replayBarsKeyRef.current = key;
+        if (!replayEngineRef.current) replayEngineRef.current = new ReplayTradingEngine();
+        replayEngineRef.current.reset();
+        replayMarkerKeyRef.current = "";
+        setReplayAccount(replayEngineRef.current.getSnapshot());
+        chart.clearReplayMarkers();
+      } catch (err) {
+        if (!cancelled) setReplayStatus(`Replay history unavailable: ${errorText(err)}`);
+      }
+    };
     const current = chart.getReplayState();
     if (!current?.active) {
       setReplayStarting(true);
       void chart
         .startReplay()
-        .then((started) => {
+        .then(async (started) => {
           if (cancelled) return;
           if (!started) setReplayError("No loaded history to replay yet.");
+          else await loadBars();
           setReplay(chart.getReplayState());
         })
         .catch((err) => {
@@ -327,10 +429,49 @@ export function MarketsPage() {
         .finally(() => {
           if (!cancelled) setReplayStarting(false);
         });
+    } else {
+      void loadBars();
     }
 
     const sync = () => {
-      if (!cancelled) setReplay(chart.getReplayState());
+      if (cancelled) return;
+      const state = chart.getReplayState();
+      setReplay(state);
+      const engine = replayEngineRef.current;
+      const bars = replayBarsRef.current;
+      if (state?.active && engine && bars.length) {
+        engine.syncToBars(bars, state.cursorTime);
+        const snapshot = engine.getSnapshot();
+        setReplayAccount(snapshot);
+        const markerKey = `${snapshot.trades.length}:${snapshot.position?.entryTime ?? 0}:${snapshot.position?.side ?? ""}:${state.cursorTime ?? 0}`;
+        if (markerKey !== replayMarkerKeyRef.current) {
+          replayMarkerKeyRef.current = markerKey;
+          const markers: Array<{ time: number; price: number; side: "buy" | "sell"; label?: string }> = [];
+          for (const trade of snapshot.trades) {
+            markers.push({
+              time: trade.entryTime,
+              price: trade.entry,
+              side: trade.side === "long" ? "buy" : "sell",
+              label: `${trade.side === "long" ? "LONG" : "SHORT"} ${trade.qty.toFixed(4)}`,
+            });
+            markers.push({
+              time: trade.exitTime,
+              price: trade.exit,
+              side: trade.side === "long" ? "sell" : "buy",
+              label: `${trade.pnl >= 0 ? "+" : ""}${trade.pnl.toFixed(2)}`,
+            });
+          }
+          if (snapshot.position) {
+            markers.push({
+              time: snapshot.position.entryTime,
+              price: snapshot.position.entry,
+              side: snapshot.position.side === "long" ? "buy" : "sell",
+              label: "OPEN",
+            });
+          }
+          chart.drawReplayMarkers(markers);
+        }
+      }
     };
     sync();
     const timer = window.setInterval(sync, 250);
@@ -339,8 +480,10 @@ export function MarketsPage() {
       cancelled = true;
       window.clearInterval(timer);
       chart.stopReplay();
+      chart.clearReplayMarkers();
+      replayMarkerKeyRef.current = "";
     };
-  }, [panel]);
+  }, [panel, chartReady]);
 
   // Menus close on outside click or Escape. The topbar button itself is exempt
   // so its own click can toggle the menu shut.
@@ -422,10 +565,11 @@ export function MarketsPage() {
       observer.disconnect();
       window.removeEventListener("resize", update);
     };
-  }, []);
+  }, [chartReady]);
 
   const handleMarketChange = (nextSymbol: string, nextTimeframe: string) => {
     if (switchingTabRef.current) return;
+    setChartError(null);
     const nextBare = bareSymbol(nextSymbol) || nextSymbol;
     if (nextBare) setSymbol(nextBare);
     if (nextTimeframe) setActiveTimeframe(nextTimeframe);
@@ -470,22 +614,25 @@ export function MarketsPage() {
     setActiveTabId(targetId);
     setSymbol(bareSymbol(target.symbol) || target.symbol);
     setActiveTimeframe(target.timeframe);
+    setChartError(null);
     if (!chart) {
       switchingTabRef.current = false;
       return;
     }
     if (target.state != null) {
-      chart.applyWorkspaceState(target.state);
+      try {
+        chart.applyWorkspaceState(target.state);
+      } catch (err) {
+        if (switchSeqRef.current === seq) switchingTabRef.current = false;
+        setChartError(errorText(err));
+        return;
+      }
       queueMicrotask(() => {
         if (switchSeqRef.current === seq) switchingTabRef.current = false;
       });
       return;
     }
-    const qualified = target.symbol.includes(":")
-      ? target.symbol
-      : isCryptoSymbol(target.symbol)
-        ? target.symbol
-        : `lse:${target.symbol}`;
+    const qualified = target.symbol;
     chart.setLayout("1");
     void chart
       .setMarket({ symbol: qualified, timeframe: target.timeframe })
@@ -563,6 +710,10 @@ export function MarketsPage() {
     const sym = bareSymbol(symbol) || "BTCUSDT";
     try {
       const quote = await loadQuote(sym);
+      if (!quote.live || quote.source === "simulated") {
+        setQuickBarStatus("Live quote unavailable — paper orders are blocked until a real price loads.");
+        return;
+      }
       seedQuoteCache([quote]);
       const result = await placePaperOrder({
         symbol: sym,
@@ -611,11 +762,156 @@ export function MarketsPage() {
     try {
       const started = await chart.startReplay();
       if (!started) setReplayError("No loaded history to replay yet.");
+      else {
+        replayEngineRef.current?.reset();
+        replayMarkerKeyRef.current = "";
+        chart.clearReplayMarkers();
+        const state = chart.getReplayState();
+        if (replayEngineRef.current && replayBarsRef.current.length) {
+          replayEngineRef.current.syncToBars(replayBarsRef.current, state?.cursorTime ?? null);
+          setReplayAccount(replayEngineRef.current.getSnapshot());
+        }
+      }
     } catch (err) {
       setReplayError(errorText(err));
     } finally {
       setReplayStarting(false);
       refreshReplay();
+    }
+  };
+
+  const replayCurrentBar = (): ReplayBar | null => {
+    const state = chartRef.current?.getReplayState();
+    if (!state?.active || state.cursorTime == null) return null;
+    const bars = replayBarsRef.current;
+    let current: ReplayBar | null = null;
+    for (const bar of bars) {
+      if (bar.time <= state.cursorTime) current = bar;
+      else break;
+    }
+    return current;
+  };
+
+  const replayTrade = (side: "buy" | "sell") => {
+    const engine = replayEngineRef.current;
+    const bar = replayCurrentBar();
+    if (!engine || !bar) {
+      setReplayStatus("Start replay and wait for a bar before placing an order.");
+      return;
+    }
+    const qty = Number(replayQty);
+    const sl = replaySl.trim() ? Number(replaySl) : undefined;
+    const tp = replayTp.trim() ? Number(replayTp) : undefined;
+    const price = replayOrderType === "market" ? undefined : Number(replayOrderPrice);
+    const result = engine.placeOrder({ side, type: replayOrderType, qty, price, sl, tp }, bar);
+    if (!result.ok) {
+      setReplayStatus(result.error ?? "Order rejected.");
+      return;
+    }
+    setReplayAccount(engine.getSnapshot());
+    replayMarkerKeyRef.current = "";
+    setReplayStatus(
+      result.filled
+        ? `${side === "buy" ? "Buy" : "Sell"} ${qty} filled @ ${formatPrice(bar.close)}`
+        : `${replayOrderType === "limit" ? "Limit" : "Stop"} ${side} ${qty} @ ${formatPrice(Number(replayOrderPrice))} placed`,
+    );
+  };
+
+  const replayClose = () => {
+    const engine = replayEngineRef.current;
+    const bar = replayCurrentBar();
+    if (!engine || !bar) return;
+    if (!engine.closePositionAtMarket(bar)) {
+      setReplayStatus("No open replay position to close.");
+      return;
+    }
+    setReplayAccount(engine.getSnapshot());
+    replayMarkerKeyRef.current = "";
+    setReplayStatus(`Closed replay position @ ${formatPrice(bar.close)}`);
+  };
+
+  const replayReset = () => {
+    const engine = replayEngineRef.current;
+    const chart = chartRef.current;
+    if (!engine || !chart) return;
+    engine.reset();
+    const state = chart.getReplayState();
+    engine.syncToBars(replayBarsRef.current, state?.cursorTime ?? null);
+    setReplayAccount(engine.getSnapshot());
+    replayMarkerKeyRef.current = "";
+    chart.clearReplayMarkers();
+    setReplayStatus("Replay paper account reset.");
+  };
+
+  const replayBack = async () => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const moved = await chart.stepReplayBack();
+    if (!moved) {
+      setReplayStatus("Already at the start of the replay history.");
+      return;
+    }
+    refreshReplay();
+    setReplayStatus("Rewound one bar; replay account reset to the cursor.");
+  };
+
+  const replayChangeSpeed = (ms: number) => {
+    setReplaySpeed(ms);
+    chartRef.current?.playReplay(ms);
+  };
+
+  const cancelReplayOrder = (id: string) => {
+    const engine = replayEngineRef.current;
+    if (!engine) return;
+    engine.cancelPending(id);
+    setReplayAccount(engine.getSnapshot());
+  };
+
+  const runReplayBacktest = async () => {
+    if (backtestBusy) return;
+    setBacktestBusy(true);
+    setReplayStatus(null);
+    try {
+      let bars = replayBarsRef.current;
+      if (!bars.length) {
+        const chart = chartRef.current;
+        const activeSymbol = bareSymbol(chart?.getSymbol() ?? "") || bareSymbol(symbol) || "BTCUSDT";
+        const activeTf = chart?.getTimeframe() || activeTimeframe || "60";
+        const fetched = await replayProvider.getBars(activeSymbol, activeTf, { limit: 500 });
+        bars = fetched.map((bar) => ({
+          time: bar.time,
+          open: bar.open,
+          high: bar.high,
+          low: bar.low,
+          close: bar.close,
+          volume: bar.volume ?? 0,
+        }));
+        replayBarsRef.current = bars;
+        replayBarsKeyRef.current = `${activeSymbol}:${activeTf}`;
+      }
+      if (bars.length < 30) {
+        setReplayStatus("Not enough loaded bars for a backtest.");
+        return;
+      }
+      const result = runSmaBacktest(bars, { fast: 9, slow: 21, slPct: 2, tpPct: 5 });
+      setBacktest(result);
+      const markers: Array<{ time: number; price: number; side: "buy" | "sell"; label?: string }> = [];
+      for (const trade of result.trades) {
+        markers.push({ time: trade.entryTime, price: trade.entry, side: "buy", label: `LONG ${trade.qty.toFixed(4)}` });
+        markers.push({
+          time: trade.exitTime,
+          price: trade.exit,
+          side: "sell",
+          label: `${trade.pnl >= 0 ? "+" : ""}${trade.pnl.toFixed(2)}`,
+        });
+      }
+      chartRef.current?.drawReplayMarkers(markers);
+      replayMarkerKeyRef.current = "";
+      setReplayStatus(`Backtest complete: ${result.trades.length} trade${result.trades.length === 1 ? "" : "s"}.`);
+    } catch (err) {
+      setReplayStatus(`Backtest failed: ${errorText(err)}`);
+    } finally {
+      setBacktestBusy(false);
     }
   };
 
@@ -712,14 +1008,19 @@ export function MarketsPage() {
   const activeBare = bareSymbol(symbol);
   const isLseSymbol = Boolean(activeBare) && !isCryptoSymbol(activeBare);
   const activeLseStatus = isLseSymbol ? getLseStatus(activeBare) : null;
+  const activeKovaStatus =
+    kovaStatus && (kovaStatus.symbol === symbol || bareSymbol(kovaStatus.symbol) === activeBare)
+      ? kovaStatus
+      : null;
   const lsePromptMessage =
     isLseSymbol && activeLseStatus && activeLseStatus.ok === false
       ? activeLseStatus.needsApiKey
         ? LSE_API_KEY_PROMPT
         : activeLseStatus.message || `LSE Data could not load ${activeBare}.`
       : null;
-  const lsePromptKey = `${activeBare}:${activeLseStatus?.needsApiKey ? "key" : "error"}:${lsePromptMessage ?? ""}`;
+  const lsePromptKey = `${activeBare}:${activeLseStatus?.needsApiKey ? "key" : activeLseStatus?.sourceDisabled ? "off" : "error"}:${lsePromptMessage ?? ""}`;
   const showLseBanner = Boolean(lsePromptMessage) && dismissedLse !== lsePromptKey;
+  const activeSourceLabel = activeLseStatus?.sourceLabel || LSE_SOURCE_LABEL;
 
   return (
     <div
@@ -776,32 +1077,48 @@ export function MarketsPage() {
           <div className="relative min-h-0 flex-1 bg-black">
             <VelaPineChart
               ref={chartRef}
+              symbol={initialActiveTab.symbol}
+              timeframe={initialActiveTab.timeframe}
               className="h-full w-full"
-              onReady={() => setChartReady(true)}
+              onReady={() => { setChartReady(true); setChartError(null); }}
               onError={(message) => setChartError(message)}
               onMarketChange={handleMarketChange}
             />
 
             <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
-            {isLseSymbol && (
+            {(activeKovaStatus || isLseSymbol) && (
               <div className="pointer-events-none absolute left-1/2 top-14 z-20 -translate-x-1/2">
                 <span
                   role="status"
                   data-testid="lse-source-badge"
-                  title={`Chart data source: ${LSE_SOURCE_LABEL}`}
+                  title={`Chart data source: ${activeKovaStatus?.sourceLabel || activeSourceLabel}`}
                   className="inline-flex items-center gap-1.5 rounded-md border border-[#232329] bg-[#0B0B0D] px-2 py-1 text-[11px] font-medium text-[#F5F5F7]"
                 >
                   <span
                     aria-hidden="true"
                     className={`inline-block h-1.5 w-1.5 rounded-full ${
-                      activeLseStatus?.ok
-                        ? "bg-[#22C55E]"
-                        : activeLseStatus
-                          ? "bg-[#E50914]"
-                          : "bg-[#38BDF8]"
+                      activeKovaStatus
+                        ? activeKovaStatus.ok
+                          ? "bg-[#22C55E]"
+                          : "bg-[#E50914]"
+                        : activeLseStatus?.ok
+                          ? "bg-[#22C55E]"
+                          : activeLseStatus
+                            ? "bg-[#E50914]"
+                            : "bg-[#38BDF8]"
                     }`}
                   />
-                  {LSE_SOURCE_LABEL}
+                  {activeKovaStatus?.sourceLabel || activeSourceLabel}
+                  {activeKovaStatus?.delayMinutes ? (
+                    <span className="rounded bg-[#141418] px-1 py-0.5 text-[10px] font-semibold text-[#F5F5F7]">
+                      Delayed {activeKovaStatus.delayMinutes}m
+                    </span>
+                  ) : null}
+                  {activeKovaStatus?.failover ? (
+                    <span className="rounded bg-[#38BDF8]/15 px-1 py-0.5 text-[10px] font-semibold text-[#38BDF8]">
+                      Failover
+                    </span>
+                  ) : null}
                 </span>
               </div>
             )}
@@ -813,10 +1130,10 @@ export function MarketsPage() {
               >
                 <span className="flex-1">
                   {lsePromptMessage}
-                  {activeLseStatus?.needsApiKey && (
+                  {(activeLseStatus?.needsApiKey || activeLseStatus?.sourceDisabled) && (
                     <>
                       {" "}
-                      <Link to="/settings" className="font-semibold text-[#38BDF8] underline hover:text-[#5CC8FF]">
+                      <Link to="/settings?tab=data" className="font-semibold text-[#38BDF8] underline hover:text-[#5CC8FF]">
                         Open Settings
                       </Link>
                     </>
@@ -907,10 +1224,27 @@ export function MarketsPage() {
                         <ToolButton label="Step one bar forward" onClick={replayStep}>
                           <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
                         </ToolButton>
+                        <ToolButton label="Step one bar back" onClick={() => void replayBack()}>
+                          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                        </ToolButton>
                         <ToolButton label="Stop replay" onClick={replayStop}>
                           <Square className="h-3 w-3" aria-hidden="true" />
                         </ToolButton>
                       </div>
+                      <label className="flex items-center gap-1 text-[10px] text-[#8E8E95]">
+                        <FastForward className="h-3 w-3" aria-hidden="true" />
+                        <select
+                          aria-label="Replay speed"
+                          value={replaySpeed}
+                          onChange={(event) => replayChangeSpeed(Number(event.target.value))}
+                          className="rounded border border-[#232329] bg-[#141418] px-1 py-0.5 text-[10px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                        >
+                          <option value={400}>0.5×</option>
+                          <option value={800}>1×</option>
+                          <option value={1600}>2×</option>
+                          <option value={3200}>4×</option>
+                        </select>
+                      </label>
                     </>
                   ) : (
                     <>
@@ -930,6 +1264,229 @@ export function MarketsPage() {
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </ToolButton>
+                </motion.div>
+              )}
+
+              {panel === "replay" && replay?.active && (
+                <motion.div
+                  key="replay-trading-card"
+                  role="region"
+                  aria-label="Replay paper trading"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+                  className="pointer-events-auto absolute left-3 top-28 z-20 max-h-[calc(100%-9rem)] w-[310px] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg border border-[#232329] bg-[#0B0B0D] p-3 shadow-lg"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#F5F5F7]">Replay paper account</span>
+                    <button
+                      type="button"
+                      onClick={replayReset}
+                      className="inline-flex items-center gap-1 rounded border border-[#232329] bg-[#141418] px-1.5 py-0.5 text-[10px] font-medium text-[#8E8E95] transition-colors hover:border-[#38BDF8]/60 hover:text-[#F5F5F7]"
+                    >
+                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                      Reset
+                    </button>
+                  </div>
+
+                  <div className="mt-2 grid grid-cols-3 gap-1.5 text-[10px]">
+                    <div className="rounded border border-[#232329] bg-[#141418] px-2 py-1.5">
+                      <span className="block text-[#8E8E95]">Equity</span>
+                      <span className="block font-mono text-[11px] font-semibold tabular-nums text-[#F5F5F7]">
+                        {replayAccount ? formatPrice(replayAccount.equity) : "—"}
+                      </span>
+                    </div>
+                    <div className="rounded border border-[#232329] bg-[#141418] px-2 py-1.5">
+                      <span className="block text-[#8E8E95]">P&amp;L</span>
+                      <span
+                        className={cn(
+                          "block font-mono text-[11px] font-semibold tabular-nums",
+                          (replayAccount?.realizedPnl ?? 0) >= 0 ? "text-[#22C55E]" : "text-[#E50914]",
+                        )}
+                      >
+                        {replayAccount ? `${replayAccount.realizedPnl >= 0 ? "+" : ""}${replayAccount.realizedPnl.toFixed(2)}` : "—"}
+                      </span>
+                    </div>
+                    <div className="rounded border border-[#232329] bg-[#141418] px-2 py-1.5">
+                      <span className="block text-[#8E8E95]">Win rate</span>
+                      <span className="block font-mono text-[11px] font-semibold tabular-nums text-[#F5F5F7]">
+                        {replayAccount ? `${replayAccount.winRate.toFixed(0)}%` : "—"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {replayAccount?.position && (
+                    <div className="mt-2 flex items-center justify-between gap-2 rounded border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-2 py-1.5 text-[10.5px]">
+                      <span className="text-[#F5F5F7]">
+                        <span className={cn("font-semibold", replayAccount.position.side === "long" ? "text-[#22C55E]" : "text-[#E50914]")}>
+                          {replayAccount.position.side === "long" ? "Long" : "Short"}
+                        </span>{" "}
+                        {replayAccount.position.qty} @ {formatPrice(replayAccount.position.entry)}
+                        <span className={cn("ms-1.5 font-mono tabular-nums", replayAccount.unrealizedPnl >= 0 ? "text-[#22C55E]" : "text-[#E50914]")}>
+                          {replayAccount.unrealizedPnl >= 0 ? "+" : ""}
+                          {replayAccount.unrealizedPnl.toFixed(2)}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={replayClose}
+                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-0.5 text-[10px] font-semibold text-[#F5F5F7] transition-colors hover:border-[#E50914]/60"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="mt-2 grid grid-cols-2 gap-1.5">
+                    <label className="flex flex-col gap-0.5 text-[10px] text-[#8E8E95]">
+                      Order type
+                      <select
+                        aria-label="Replay order type"
+                        value={replayOrderType}
+                        onChange={(event) => setReplayOrderType(event.target.value as "market" | "limit" | "stop")}
+                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                      >
+                        <option value="market">Market</option>
+                        <option value="limit">Limit</option>
+                        <option value="stop">Stop</option>
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-0.5 text-[10px] text-[#8E8E95]">
+                      Quantity
+                      <input
+                        aria-label="Replay order quantity"
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={replayQty}
+                        onChange={(event) => setReplayQty(event.target.value)}
+                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                      />
+                    </label>
+                    {replayOrderType !== "market" && (
+                      <label className="col-span-2 flex flex-col gap-0.5 text-[10px] text-[#8E8E95]">
+                        {replayOrderType === "limit" ? "Limit price" : "Stop price"}
+                        <input
+                          aria-label="Replay order price"
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={replayOrderPrice}
+                          onChange={(event) => setReplayOrderPrice(event.target.value)}
+                          placeholder={replayAccount?.lastPrice ? formatPrice(replayAccount.lastPrice) : "Price"}
+                          className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                        />
+                      </label>
+                    )}
+                    <label className="flex flex-col gap-0.5 text-[10px] text-[#8E8E95]">
+                      Stop loss
+                      <input
+                        aria-label="Replay stop loss"
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={replaySl}
+                        onChange={(event) => setReplaySl(event.target.value)}
+                        placeholder="Optional"
+                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5 text-[10px] text-[#8E8E95]">
+                      Take profit
+                      <input
+                        aria-label="Replay take profit"
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={replayTp}
+                        onChange={(event) => setReplayTp(event.target.value)}
+                        placeholder="Optional"
+                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="mt-2 grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => replayTrade("buy")}
+                      className="rounded-md bg-[#22C55E] px-2 py-1.5 text-[11px] font-semibold text-black transition-colors hover:bg-[#3BD66F]"
+                    >
+                      Buy / Long
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => replayTrade("sell")}
+                      className="rounded-md bg-[#E50914] px-2 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#FF2230]"
+                    >
+                      Sell / Short
+                    </button>
+                  </div>
+
+                  {replayAccount && replayAccount.pendingOrders.length > 0 && (
+                    <div className="mt-2 space-y-1">
+                      <p className="text-[10px] font-medium text-[#8E8E95]">Pending orders</p>
+                      {replayAccount.pendingOrders.map((order) => (
+                        <div key={order.id} className="flex items-center justify-between gap-1 rounded border border-[#232329] bg-[#141418] px-2 py-1 text-[10px]">
+                          <span className="text-[#F5F5F7]">
+                            {order.type} {order.side} {order.qty} @ {formatPrice(order.price)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => cancelReplayOrder(order.id)}
+                            className="text-[#8E8E95] hover:text-[#E50914]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-3 border-t border-[#232329] pt-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#8E8E95]">
+                        <LineChart className="h-3 w-3" aria-hidden="true" />
+                        SMA crossover backtest
+                      </span>
+                      <button
+                        type="button"
+                        disabled={backtestBusy}
+                        onClick={() => void runReplayBacktest()}
+                        className="rounded border border-[#232329] bg-[#141418] px-2 py-0.5 text-[10px] font-semibold text-[#38BDF8] transition-colors hover:border-[#38BDF8]/60 disabled:opacity-50"
+                      >
+                        {backtestBusy ? "Running…" : "Run backtest"}
+                      </button>
+                    </div>
+                    {backtest && (
+                      <div className="mt-1.5 grid grid-cols-2 gap-1 text-[10px] text-[#8E8E95]">
+                        <span>Trades: <strong className="text-[#F5F5F7]">{backtest.stats.totalTrades}</strong></span>
+                        <span>Win rate: <strong className="text-[#F5F5F7]">{backtest.stats.winRate.toFixed(0)}%</strong></span>
+                        <span>
+                          Net P&amp;L:{" "}
+                          <strong className={backtest.stats.netPnl >= 0 ? "text-[#22C55E]" : "text-[#E50914]"}>
+                            {backtest.stats.netPnl >= 0 ? "+" : ""}
+                            {backtest.stats.netPnl.toFixed(2)}
+                          </strong>
+                        </span>
+                        <span>Max DD: <strong className="text-[#F5F5F7]">{backtest.stats.maxDrawdown.toFixed(1)}%</strong></span>
+                        <span>Return: <strong className="text-[#F5F5F7]">{backtest.stats.returnPct.toFixed(2)}%</strong></span>
+                        <span>
+                          PF:{" "}
+                          <strong className="text-[#F5F5F7]">
+                            {backtest.stats.profitFactor == null ? "∞" : backtest.stats.profitFactor.toFixed(2)}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {replayStatus && (
+                    <p role="status" className="mt-2 text-[10.5px] leading-relaxed text-[#38BDF8]">
+                      {replayStatus}
+                    </p>
+                  )}
                 </motion.div>
               )}
 

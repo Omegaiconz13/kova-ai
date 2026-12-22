@@ -11,7 +11,9 @@ import {
   unbindRightPanelController,
   type RightPanelController,
 } from "@/lib/velaKova";
-import { cryptoIconUrl, lseIconUrl } from "@/lib/velaKovaIcons";
+import { KOVA_TIMEFRAMES, KovaMarketProvider } from "@/lib/velaKovaProvider";
+import { KOVA_MARKET_EVENT } from "@/lib/velaKovaMarket";
+import { registerKovaExtensions } from "@/lib/velaKovaExtensions";
 import type {
   ChartAiPlan,
   ChartDrawingSpec,
@@ -48,9 +50,9 @@ import "./velaKova.css";
  *
  * The workspace owns its own chrome: topbar (symbol search, timeframes, chart
  * style, layout, indicators), the left drawing toolbar, status line, object
- * tree, bottom bar and the `?` shortcut sheet. Three market-data providers are
- * registered once on the shared feed, and the PineTS engine runs in a Web Worker
- * per cell.
+ * tree, bottom bar and the `?` shortcut sheet. One unified Kova provider routes
+ * every asset class through the backend feed, and the PineTS engine runs in a
+ * Web Worker per cell.
  *
  * The workspace is created once per mount and torn down with `destroy()`, which
  * also flushes the persisted state. The async import is guarded by a `cancelled`
@@ -146,9 +148,24 @@ export type VelaReplayUiState = {
   active: boolean;
   playing: boolean;
   cursorTime: number | null;
+  nextTime: number | null;
   remaining: number;
   intervalMs: number;
 };
+
+function replayIntervalMs(timeframe: string): number {
+  const text = String(timeframe || "").trim().toUpperCase();
+  if (/^\d+$/.test(text)) return Number(text) * 60_000;
+  const match = /^(\d*)([SMHDW])$/.exec(text);
+  if (!match) return 60_000;
+  const count = Number(match[1] || "1");
+  const unit = match[2];
+  if (unit === "S") return count * 1000;
+  if (unit === "H") return count * 3_600_000;
+  if (unit === "D") return count * 86_400_000;
+  if (unit === "W") return count * 7 * 86_400_000;
+  return count * 30 * 86_400_000;
+}
 
 export type VelaTemplateIndicator = {
   title: string;
@@ -177,8 +194,16 @@ export type VelaPineChartHandle = {
   getReplayState: () => VelaReplayUiState | null;
   /** Play or pause bar replay at a brisk 800 ms per bar. */
   toggleReplayPlay: () => void;
+  /** Play replay at a chosen pace in milliseconds per bar. */
+  playReplay: (intervalMs: number) => void;
   /** Reveal one bar while replay is paused. */
   stepReplay: () => void;
+  /** Rewind one bar while replay is paused. */
+  stepReplayBack: () => Promise<boolean>;
+  /** Seek replay to an epoch-ms timestamp. */
+  jumpReplayTo: (timeMs: number) => Promise<boolean>;
+  /** Loaded replay bounds, or null before boot. */
+  getReplayBounds: () => { first: number; last: number } | null;
   /** Leave replay and restore live history. */
   stopReplay: () => void;
   /** The workspace document for a saved workspace preset. */
@@ -203,6 +228,12 @@ export type VelaPineChartHandle = {
     sl?: number;
     tp?: number;
   }) => boolean;
+  /** Draw replay/backtest trade markers on the active chart. */
+  drawReplayMarkers: (
+    markers: Array<{ time: number; price: number; side: "buy" | "sell"; label?: string }>,
+  ) => boolean;
+  /** Remove replay/backtest trade markers from the active chart. */
+  clearReplayMarkers: () => void;
   /** Visible time range of the active chart, if known. */
   getVisibleRange: () => { from: number; to: number } | null;
   /** Current drawing document of the active chart. */
@@ -252,10 +283,21 @@ const TEXT_ONLY_DRAWING_TYPES = new Set(["text", "note", "callout", "pricelabel"
 
 function cloneDrawingsDocument(document: ChartDrawingsDocument): ChartDrawingsDocument {
   try {
-    return JSON.parse(JSON.stringify(document)) as ChartDrawingsDocument;
+    const cloned = JSON.parse(JSON.stringify(document)) as ChartDrawingsDocument;
+    if (cloned && typeof cloned === "object" && cloned.version === undefined) cloned.version = 1;
+    return cloned;
   } catch {
-    return { drawings: [] };
+    return { version: 1, drawings: [] };
   }
+}
+
+function isValidDrawingsDocument(document: ChartDrawingsDocument): boolean {
+  return Boolean(
+    document &&
+      typeof document === "object" &&
+      (document.version === undefined || document.version === 1) &&
+      Array.isArray(document.drawings),
+  );
 }
 
 function buildVelaDrawingInit(spec: ChartDrawingSpec): Record<string, unknown> | null {
@@ -380,7 +422,7 @@ function restoreIndicatorSpecs(workspace: VelaWorkspace | null, specs: ChartIndi
 }
 
 function restoreDrawingsDocument(workspace: VelaWorkspace | null, document: ChartDrawingsDocument): boolean {
-  if (!workspace) return false;
+  if (!workspace || !isValidDrawingsDocument(document)) return false;
   try {
     workspace.chart.drawings.fromJSON(cloneDrawingsDocument(document));
     return true;
@@ -468,6 +510,7 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
   function VelaPineChart({ symbol = "BTCUSDT", timeframe = "60", bars = 600, className, onReady, onSymbolChange, onMarketChange, onError }, ref) {
     const containerRef = useRef<HTMLDivElement>(null);
     const workspaceRef = useRef<VelaWorkspace | null>(null);
+    const replayMarkerIdsRef = useRef<string[]>([]);
     const pineFactoryRef = useRef<TrackedPineEngineFactory | null>(null);
     const [ready, setReady] = useState(false);
     // Read the first props inside the mount effect without re-creating the workspace.
@@ -487,86 +530,29 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
       let offPanels: (() => void) | null = null;
       let offCellCreated: (() => void) | null = null;
       let offCellDestroyed: (() => void) | null = null;
+      let offMarket: (() => void) | null = null;
+      let activeMarketChart: unknown = null;
       let detachCellPersistence: (() => void) | null = null;
       let aiBound = false;
       let pineFactory: TrackedPineEngineFactory | null = null;
 
       void (async () => {
         try {
-          const [{ VelaWorkspace: WorkspaceCtor }, { createTheme }, { BinanceProvider }, { CoinbaseProvider }, { HyperliquidProvider }, { PineWorkerEngine }, { registerKovaSidebar }, { LseDataProvider, BINANCE_SPOT_FALLBACK }] =
+          const [{ VelaWorkspace: WorkspaceCtor }, { createTheme }, { PineWorkerEngine }, { registerKovaSidebar }] =
             await Promise.all([
               import("@luxalgo/vela/workspace"),
               import("@luxalgo/vela"),
-              import("@luxalgo/vela/providers/binance"),
-              import("@luxalgo/vela/providers/coinbase"),
-              import("@luxalgo/vela/providers/hyperliquid"),
               import("@luxalgo/vela-pinets"),
               import("@/lib/velaKovaSidebar"),
-              import("@/lib/velaKovaLse"),
             ]);
           if (cancelled) return;
-
-          // Providers ship a Ledger CDN icon resolver that 404s for most
-          // symbols. Replace it with Kova's own resolver so every shell badge
-          // (topbar, symbol search, status line, object tree) shows the real
-          // instrument icon from local assets instead of a random initial.
-          type IconDescriptor = { ticker?: string; description?: string };
-          const withSymbolIcons = <T extends object>(
-            provider: T,
-            resolve: (descriptor: IconDescriptor) => string,
-          ): T => {
-            Object.defineProperty(provider, "resolveSymbolIcon", {
-              value: (symbol: IconDescriptor | null | undefined) =>
-                resolve(symbol ?? {}),
-              configurable: true,
-            });
-            return provider;
-          };
-          const cryptoIconFor = (descriptor: IconDescriptor) =>
-            cryptoIconUrl(descriptor.ticker ?? descriptor.description ?? "");
-          const makeBinance = () => {
-            const provider = new BinanceProvider();
-            Object.defineProperty(provider, "spotBaseUrl", {
-              value: "https://api.binance.com/api/v3",
-              writable: true,
-              configurable: true,
-            });
-            // Spot-only symbol index: the default listSymbols() also fetches
-            // futures exchangeInfo from fapi.binance.com, which fails on some
-            // networks and adds `.P` rows the spot chart does not need.
-            Object.defineProperty(provider, "listSymbols", {
-              value: async () => {
-                let rows: Array<{ ticker: string; description?: string; type?: string }> = [];
-                try {
-                  const listSpot = (provider as unknown as { listSpot?: () => Promise<typeof rows> }).listSpot;
-                  const fetched = listSpot ? await listSpot.call(provider) : [];
-                  if (Array.isArray(fetched)) rows = fetched;
-                } catch {
-                  rows = [];
-                }
-                const byTicker = new Map<string, { ticker: string; description?: string; type?: string }>();
-                for (const row of [...BINANCE_SPOT_FALLBACK, ...rows]) {
-                  const ticker = String(row.ticker ?? "").toUpperCase();
-                  if (ticker) byTicker.set(ticker, row);
-                }
-                return [...byTicker.values()];
-              },
-              configurable: true,
-            });
-            return withSymbolIcons(provider, cryptoIconFor);
-          };
-          const makeCoinbase = () => withSymbolIcons(new CoinbaseProvider(), cryptoIconFor);
-          const makeHyperliquid = () => withSymbolIcons(new HyperliquidProvider(), cryptoIconFor);
-          // Stocks and FX route to the backend lse-data route; crypto stays on
-          // Binance. A bare symbol resolves to the first provider that indexes it.
-          const makeLse = () =>
-            withSymbolIcons(new LseDataProvider(), (descriptor) =>
-              lseIconUrl(descriptor.ticker ?? descriptor.description ?? ""),
-            );
 
           // Sidebar entries (Pine editor action, watchlist panel) must exist
           // before the shell reads its composition.
           registerKovaSidebar();
+          // Register Kova chart types, native indicators, and heatmaps before
+          // the workspace builds its style/indicator pickers.
+          registerKovaExtensions();
 
           // The whole shell — charts, topbar, menus, panels — takes its colors
           // from this one theme object, so every surface stays on the palette.
@@ -626,19 +612,16 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             downColor: RED,
             currentPriceLine: true,
             volume: true,
-            // Built-in market data, one shared feed for every cell. A bare
-            // symbol resolves to the first provider; `hyperliquid:BTC` pins one.
+            // One unified provider routes crypto venues, equities, indices,
+            // futures, and FX through the backend feed.
             providers: {
-              binance: makeBinance,
-              lse: makeLse,
-              coinbase: makeCoinbase,
-              hyperliquid: makeHyperliquid,
+              kova: () => new KovaMarketProvider(),
             },
             engines: { pine: () => activePineFactory.make() },
             // My Scripts appear in the topbar Indicators picker. They stay off
             // by default until the user selects one.
             indicators: buildPineManifest(),
-            timeframes: ["1", "5", "15", "30", "60", "240", "D"],
+            timeframes: [...KOVA_TIMEFRAMES],
             timezone: "exchange",
             // Keep the built-in chart controls and pin Kova's toolbar entries.
             // Vela 0.11.2 has replay and panel APIs, but no native replay,
@@ -670,6 +653,9 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
                 "kova.alerts",
                 "kova.order",
                 "kova.orderbook",
+                "kova.orderflow",
+                "kova.screener",
+                "kova.news",
                 "kova.journal",
                 "kova.calendar",
                 "kova.pine",
@@ -743,10 +729,13 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
               const previous = new Map(pineScripts.map((script) => [script.id, script]));
               pineScripts = loadSavedPineScripts();
               pineManifest = buildPineManifest(pineScripts);
-              const renamed = new Map<string, (typeof pineScripts)[number]>();
+              const updated = new Map<string, (typeof pineScripts)[number]>();
               for (const script of pineScripts) {
                 const old = previous.get(script.id);
-                if (old && old.name !== script.name) renamed.set(old.name, script);
+                if (old && (old.name !== script.name || old.code !== script.code)) {
+                  updated.set(old.name, script);
+                }
+                updated.set(script.name, script);
               }
               // Keep the workspace copy current for cells created or restored later.
               try {
@@ -756,13 +745,13 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
               }
               for (const cell of ws.cells()) {
                 const liveCell = cell as unknown as CellLike;
-                if (renamed.size > 0) {
-                  // A picker instance is tracked by script name. Follow a rename so
-                  // the chart indicator and its saved ledger keep the new name.
+                if (updated.size > 0) {
+                  // A picker instance is tracked by script name. Follow renames and
+                  // push edited code into every live instance of that script.
                   for (const instance of liveCell.instances ?? []) {
                     const entry = instance.entry;
                     if (!entry || typeof entry.name !== "string") continue;
-                    const script = renamed.get(entry.name);
+                    const script = updated.get(entry.name);
                     if (!script) continue;
                     entry.name = script.name;
                     entry.script = script.code;
@@ -861,6 +850,11 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
               }
             };
             const wireCell = (cell: CellLike) => {
+              try {
+                pineFactoryRef.current?.trackChart(cell.chart);
+              } catch {
+                /* per-cell engine tracking is best-effort */
+              }
               applyManifestToCell(cell);
               attachCell(cell);
               void restoreCell(cell);
@@ -986,13 +980,32 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
                 const nextTimeframe = active?.timeframe ?? "";
                 callbacksRef.current.onSymbolChange?.(nextSymbol);
                 callbacksRef.current.onMarketChange?.(nextSymbol, nextTimeframe);
+                window.dispatchEvent(
+                  new CustomEvent(KOVA_MARKET_EVENT, {
+                    detail: { symbol: nextSymbol, timeframe: nextTimeframe },
+                  }),
+                );
+              } catch {
+                /* active cell not ready */
+              }
+            };
+            const bindMarket = () => {
+              try {
+                const chart = workspace?.active?.chart;
+                if (!chart || chart === activeMarketChart) return;
+                offMarket?.();
+                activeMarketChart = chart;
+                offMarket = chart.on("market:changed", syncMarket);
               } catch {
                 /* active cell not ready */
               }
             };
             syncMarket();
-            workspace.chart.on("market:changed", syncMarket);
-            workspace.on("cell:active", syncMarket);
+            bindMarket();
+            workspace.on("cell:active", () => {
+              syncMarket();
+              bindMarket();
+            });
             workspace.on("state:changed", syncMarket);
           } catch {
             /* symbol callback is optional */
@@ -1030,6 +1043,9 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
         offCellCreated = null;
         offCellDestroyed?.();
         offCellDestroyed = null;
+        offMarket?.();
+        offMarket = null;
+        activeMarketChart = null;
         try {
           detachCellPersistence?.();
         } catch {
@@ -1277,6 +1293,7 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             active: state.active,
             playing: state.playing,
             cursorTime: state.cursorTime,
+            nextTime: state.nextTime,
             remaining: state.remaining,
             intervalMs: state.intervalMs,
           };
@@ -1287,8 +1304,37 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           if (replay.state.playing) replay.pause();
           else replay.play(800);
         },
+        playReplay(intervalMs: number): void {
+          const replay = workspaceRef.current?.replay;
+          if (!replay || !replay.state.active) return;
+          replay.play(Math.max(50, Math.min(10_000, Math.round(intervalMs))));
+        },
         stepReplay(): void {
           workspaceRef.current?.replay.step();
+        },
+        async stepReplayBack(): Promise<boolean> {
+          const workspace = workspaceRef.current;
+          if (!workspace) return false;
+          const state = workspace.replay.state;
+          const bounds = workspace.replay.bounds;
+          if (!state.active || state.cursorTime == null || !bounds) return false;
+          const step = replayIntervalMs(workspace.active.timeframe ?? "60");
+          const from = Math.max(bounds.first, state.cursorTime - step);
+          await workspace.replay.start({ from });
+          return workspace.replay.state.active;
+        },
+        async jumpReplayTo(timeMs: number): Promise<boolean> {
+          const workspace = workspaceRef.current;
+          if (!workspace || !Number.isFinite(timeMs)) return false;
+          const bounds = workspace.replay.bounds;
+          if (!bounds) return false;
+          const from = Math.max(bounds.first, Math.min(bounds.last, timeMs));
+          await workspace.replay.start({ from });
+          return workspace.replay.state.active;
+        },
+        getReplayBounds(): { first: number; last: number } | null {
+          const bounds = workspaceRef.current?.replay.bounds;
+          return bounds ? { first: bounds.first, last: bounds.last } : null;
         },
         stopReplay(): void {
           workspaceRef.current?.replay.stop();
@@ -1346,6 +1392,51 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           } catch {
             return false;
           }
+        },
+        drawReplayMarkers(markers): boolean {
+          const workspace = workspaceRef.current;
+          if (!workspace) return false;
+          try {
+            const drawings = workspace.chart.drawings;
+            if (replayMarkerIdsRef.current.length) {
+              drawings.removeMany(replayMarkerIdsRef.current);
+              replayMarkerIdsRef.current = [];
+            }
+            const ids: string[] = [];
+            for (const marker of markers) {
+              if (!Number.isFinite(marker.time) || !Number.isFinite(marker.price)) continue;
+              const color = marker.side === "buy" ? GREEN : RED;
+              const drawing = drawings.add("text", {
+                anchors: [{ time: marker.time, price: marker.price }],
+                style: { lineColor: color, textColor: color },
+                text: {
+                  value: marker.label ?? (marker.side === "buy" ? "BUY" : "SELL"),
+                  color,
+                  size: "small",
+                  hAlign: marker.side === "buy" ? "left" : "right",
+                  vAlign: marker.side === "buy" ? "bottom" : "top",
+                  bold: true,
+                },
+              } as unknown as Parameters<typeof drawings.add>[1]);
+              if (drawing?.id) ids.push(drawing.id);
+            }
+            replayMarkerIdsRef.current = ids;
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        clearReplayMarkers(): void {
+          const workspace = workspaceRef.current;
+          if (!workspace) return;
+          try {
+            if (replayMarkerIdsRef.current.length) {
+              workspace.chart.drawings.removeMany(replayMarkerIdsRef.current);
+            }
+          } catch {
+            /* drawings may already be gone after a market switch */
+          }
+          replayMarkerIdsRef.current = [];
         },
         getVisibleRange(): { from: number; to: number } | null {
           return readVisibleRange(workspaceRef.current);

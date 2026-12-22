@@ -1,0 +1,488 @@
+/**
+ * Vela provider for Kova's unified market feed.
+ *
+ * One registered provider routes crypto venues, equities, indices, futures,
+ * and FX through the backend feed, normalizes bars to Vela's epoch-ms contract,
+ * streams crypto candles where a public WebSocket exists, and falls back to
+ * polling for venues without a browser-safe stream. Every response publishes a
+ * source/delay/failover status for the Markets header.
+ */
+
+import { DataUnavailableError, type BarRange, type DataProvider, type OHLCV, type SymbolDescriptor, type SymbolInfo } from "@luxalgo/vela";
+import { authHeaders } from "@/lib/apiAuth";
+import { SYMBOL_CATALOG, bareSymbol, symbolMeta } from "@/lib/velaKovaMarket";
+import { symbolIconUrl } from "@/lib/velaKovaIcons";
+
+export const KOVA_STATUS_EVENT = "kova:market-status";
+export const KOVA_TIMEFRAMES = ["1", "3", "5", "15", "30", "60", "120", "240", "720", "D", "W", "M"] as const;
+const POLL_MS = 5_000;
+const REQUEST_TIMEOUT_MS = 20_000;
+
+export type KovaMarketStatus = {
+  symbol: string;
+  source: string;
+  sourceLabel?: string;
+  delayMinutes?: number;
+  ok: boolean;
+  state: "ready" | "error" | "unsupported";
+  count?: number;
+  failover?: boolean;
+  message?: string;
+  updatedAt: number;
+};
+
+let latestStatus: KovaMarketStatus | null = null;
+
+export function getKovaStatus(): KovaMarketStatus | null {
+  return latestStatus;
+}
+
+export function notifyKovaStatus(detail: KovaMarketStatus): void {
+  latestStatus = detail;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent<KovaMarketStatus>(KOVA_STATUS_EVENT, { detail }));
+  }
+}
+
+type FeedEnvelope = {
+  ok?: boolean;
+  code?: string;
+  error?: string;
+  symbol?: string;
+  bars?: Array<Record<string, unknown>>;
+  source?: string;
+  sourceLabel?: string;
+  delayMinutes?: number;
+  failover?: boolean;
+  symbols?: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+};
+
+async function feedFetch<T extends FeedEnvelope>(
+  path: string,
+  params: Record<string, string | number | undefined> = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  }
+  const url = `${path}${query.size ? `?${query.toString()}` : ""}`;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { headers: authHeaders(), signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return (await response.json()) as T;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function numeric(value: unknown, fallback = 0): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+export function toVelaBars(payload: FeedEnvelope): OHLCV[] {
+  const rows = Array.isArray(payload.bars) ? payload.bars : [];
+  const byTime = new Map<number, OHLCV>();
+  for (const raw of rows) {
+    if (!raw || typeof raw !== "object") continue;
+    const row = raw as Record<string, unknown>;
+    const rawTime = numeric(row.time, NaN);
+    const time = rawTime > 0 && rawTime < 1e11 ? rawTime * 1000 : rawTime;
+    const open = numeric(row.open, NaN);
+    const high = numeric(row.high, NaN);
+    const low = numeric(row.low, NaN);
+    const close = numeric(row.close, NaN);
+    if (![time, open, high, low, close].every((value) => Number.isFinite(value))) continue;
+    const volume = numeric(row.volume, 0);
+    byTime.set(time, { time, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 });
+  }
+  return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
+const FALLBACK_SYMBOLS: SymbolDescriptor[] = [
+  ...SYMBOL_CATALOG.filter((entry) => entry.group !== "crypto").map((entry) => ({
+    ticker: entry.symbol,
+    description: entry.name,
+    type: entry.group === "forex" ? "forex" : entry.group === "commodities" ? "futures" : entry.group === "stocks" ? "stock" : "index",
+    ...(entry.group === "forex" ? { prefix: "FX" } : {}),
+  })),
+  ...["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "AVAXUSDT", "LINKUSDT", "LTCUSDT"].map((ticker) => ({
+    ticker,
+    description: `${ticker.replace(/USDT$/, "")} / TetherUS`,
+    type: "crypto",
+  })),
+];
+
+const INTERVAL_BINANCE: Record<string, string> = {
+  "1": "1m", "3": "3m", "5": "5m", "15": "15m", "30": "30m", "60": "1h",
+  "120": "2h", "240": "4h", "360": "6h", "480": "8h", "720": "12h",
+  D: "1d", "1D": "1d", "3D": "3d", W: "1w", "1W": "1w", M: "1M", "1M": "1M",
+};
+const INTERVAL_BYBIT: Record<string, string> = {
+  "1": "1", "3": "3", "5": "5", "15": "15", "30": "30", "60": "60",
+  "120": "120", "240": "240", "360": "360", "720": "720",
+  D: "D", "1D": "D", W: "W", "1W": "W", M: "M", "1M": "M",
+};
+const INTERVAL_OKX: Record<string, string> = {
+  "1": "1m", "3": "3m", "5": "5m", "15": "15m", "30": "30m", "60": "1H",
+  "120": "2H", "240": "4H", "720": "12H", D: "1D", "1D": "1D", W: "1W", "1W": "1W", M: "1M", "1M": "1M",
+};
+const INTERVAL_HYPER: Record<string, string> = {
+  "1": "1m", "3": "3m", "5": "5m", "15": "15m", "30": "30m", "60": "1h",
+  "120": "2h", "240": "4h", "480": "8h", "720": "12h", D: "1d", "1D": "1d", "3D": "3d", W: "1w", "1W": "1w", M: "1M", "1M": "1M",
+};
+
+type StreamPlan =
+  | { kind: "binance"; futures: boolean; symbol: string; interval: string }
+  | { kind: "bybit"; linear: boolean; symbol: string; interval: string }
+  | { kind: "okx"; instId: string; bar: string }
+  | { kind: "hyperliquid"; coin: string; interval: string };
+
+function streamPlan(ticker: string, timeframe: string): StreamPlan | null {
+  const text = ticker.toUpperCase().replace(/^KOVA:/, "");
+  if (text.endsWith(".BYBIT.P") || text.endsWith(".BYBIT")) {
+    const linear = text.endsWith(".BYBIT.P");
+    const interval = INTERVAL_BYBIT[timeframe];
+    const symbol = text.replace(/\.BYBIT(?:\.P)?$/, "").replace(/[/-]/g, "");
+    return interval && symbol ? { kind: "bybit", linear, symbol, interval } : null;
+  }
+  if (text.endsWith(".OKX.P") || text.endsWith(".OKX")) {
+    const swap = text.endsWith(".OKX.P");
+    const bar = INTERVAL_OKX[timeframe];
+    const base = text.replace(/\.OKX(?:\.P)?$/, "");
+    if (!bar) return null;
+    if (swap) {
+      const instId = base.endsWith("-SWAP") ? base : `${base}-SWAP`;
+      return { kind: "okx", instId, bar };
+    }
+    return { kind: "okx", instId: base, bar };
+  }
+  if (text.endsWith(".HYPERLIQUID")) {
+    const interval = INTERVAL_HYPER[timeframe];
+    const coin = text.replace(/\.HYPERLIQUID$/, "").replace(/(USDT|USDC|USD)$/, "");
+    return interval && coin ? { kind: "hyperliquid", coin, interval } : null;
+  }
+  if (text.endsWith(".BINANCEFUTURES") || text.endsWith(".BINANCE_FUTURES") || text.endsWith(".P")) {
+    const interval = INTERVAL_BINANCE[timeframe];
+    const symbol = text.replace(/\.(BINANCEFUTURES|BINANCE_FUTURES|P)$/, "").replace(/[/-]/g, "");
+    return interval && symbol ? { kind: "binance", futures: true, symbol, interval } : null;
+  }
+  if (/^[A-Z0-9]{5,14}(?:USDT|USDC|FDUSD|BUSD)$/.test(text) || /^(?:BINANCE:)/.test(text)) {
+    const interval = INTERVAL_BINANCE[timeframe];
+    const symbol = text.replace(/^BINANCE:/, "").replace(/[/-]/g, "");
+    return interval && symbol ? { kind: "binance", futures: false, symbol, interval } : null;
+  }
+  return null;
+}
+
+function barFromParts(time: number, open: number, high: number, low: number, close: number, volume: number): OHLCV | null {
+  if (![time, open, high, low, close].every((value) => Number.isFinite(value))) return null;
+  return { time, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 };
+}
+
+export class KovaMarketProvider implements DataProvider {
+  private symbols: SymbolDescriptor[] | null = null;
+
+  info() {
+    return {
+      name: "kova",
+      displayName: "Kova Unified",
+      requiresApiKey: false,
+      supportedTimeframes: [...KOVA_TIMEFRAMES],
+      capabilities: { enumerate: true, stream: true, symbolInfo: true },
+    };
+  }
+
+  async listSymbols(): Promise<SymbolDescriptor[]> {
+    if (this.symbols) return this.symbols;
+    try {
+      const payload = await feedFetch<FeedEnvelope>("/api/markets/feed/symbols", { limit: 1000 }, 15_000);
+      if (payload.ok && Array.isArray(payload.symbols) && payload.symbols.length > 0) {
+        const mapped: SymbolDescriptor[] = [];
+        for (const raw of payload.symbols) {
+          if (!raw || typeof raw !== "object") continue;
+          const item = raw as Record<string, unknown>;
+          const ticker = String(item.ticker ?? "");
+          if (!ticker) continue;
+          mapped.push({
+            ticker,
+            description: String(item.description ?? ticker),
+            type: String(item.type ?? "stock"),
+            ...(typeof item.prefix === "string" && item.prefix ? { prefix: item.prefix } : {}),
+            ...(typeof item.market === "string" && item.market ? { market: item.market } : {}),
+          });
+        }
+        if (mapped.length > 0) {
+          this.symbols = mapped;
+          return mapped;
+        }
+      }
+    } catch {
+      /* backend unavailable; fall back to the local catalog */
+    }
+    this.symbols = FALLBACK_SYMBOLS;
+    return FALLBACK_SYMBOLS;
+  }
+
+  async getSymbolInfo(ticker: string): Promise<SymbolInfo> {
+    try {
+      const payload = await feedFetch<FeedEnvelope>("/api/markets/feed/symbol-info", { symbol: ticker }, 10_000);
+      if (payload.ok) {
+        const info = payload as Record<string, unknown>;
+        const tf = (info.timeframes && typeof info.timeframes === "object" ? info.timeframes : {}) as Record<string, unknown>;
+        return {
+          ticker: String(info.ticker ?? ticker),
+          ...(typeof info.tickerid === "string" ? { tickerid: info.tickerid } : {}),
+          description: String(info.description ?? ticker),
+          type: String(info.type ?? "stock"),
+          exchange: String(info.exchange ?? "Kova"),
+          mintick: numeric(info.mintick, 0.01),
+          pricescale: numeric(info.pricescale, 100),
+          timezone: String(info.timezone ?? "Etc/UTC"),
+          session: String(info.session ?? "24x7"),
+          ...(typeof info.session_extended === "string" ? { session_extended: info.session_extended } : {}),
+          ...(typeof info.session_all === "string" ? { session_all: info.session_all } : {}),
+          timeframes: { finest: String(tf.finest ?? "1"), default: String(tf.default ?? "D") },
+          volume: info.volume !== false,
+          ohlc: info.ohlc !== false,
+          currency: String(info.currency ?? "USD"),
+          delayMinutes: numeric(info.delayMinutes, 0),
+          contractUnit: numeric(info.contractUnit, 1),
+          priceType: String(info.priceType ?? "last"),
+          venue: String(info.venue ?? "kova"),
+          venueSymbol: String(info.venueSymbol ?? ticker),
+          logoKey: String(info.logoKey ?? ticker),
+        } as SymbolInfo;
+      }
+    } catch {
+      /* fall through to the local fallback */
+    }
+    const meta = symbolMeta(bareSymbol(ticker));
+    const isForex = meta.group === "forex";
+    return {
+      ticker: bareSymbol(ticker) || ticker,
+      description: meta.name,
+      type: meta.group === "crypto" ? "crypto" : isForex ? "forex" : meta.group === "commodities" ? "futures" : "stock",
+      exchange: meta.exchange,
+      mintick: isForex ? 0.00001 : 0.01,
+      pricescale: isForex ? 100000 : 100,
+      timezone: "Etc/UTC",
+      session: "24x7",
+      timeframes: { finest: "1", default: "D" },
+      volume: !isForex,
+      ohlc: true,
+      currency: "USD",
+    } as SymbolInfo;
+  }
+
+  async getBars(ticker: string, timeframe: string, range: BarRange): Promise<OHLCV[]> {
+    const params: Record<string, string | number | undefined> = {
+      symbol: ticker,
+      timeframe,
+      limit: Math.max(2, Math.min(5000, Math.round(range?.limit ?? 500))),
+      from: range?.from != null ? String(range.from) : undefined,
+      to: range?.to != null ? String(range.to) : undefined,
+    };
+    try {
+      const payload = await feedFetch<FeedEnvelope>("/api/markets/feed/bars", params, 25_000);
+      if (payload.ok === false) {
+        if (payload.code === "unsupported_timeframe") {
+          notifyKovaStatus({
+            symbol: ticker,
+            source: "kova",
+            ok: false,
+            state: "unsupported",
+            message: payload.error || `${ticker} is not served at ${timeframe}`,
+            updatedAt: Date.now(),
+          });
+          throw new DataUnavailableError({ reason: "timeframe", symbol: ticker, timeframe, finest: "1", default: "D" });
+        }
+        notifyKovaStatus({
+          symbol: ticker,
+          source: String(payload.source ?? "kova"),
+          ok: false,
+          state: "error",
+          message: payload.error || `No market data for ${ticker}.`,
+          updatedAt: Date.now(),
+        });
+        return [];
+      }
+      const bars = toVelaBars(payload);
+      if (!bars.length) {
+        notifyKovaStatus({
+          symbol: ticker,
+          source: String(payload.source ?? "kova"),
+          sourceLabel: typeof payload.sourceLabel === "string" ? payload.sourceLabel : undefined,
+          ok: false,
+          state: "error",
+          message: `No data bars for ${ticker} (${timeframe}).`,
+          updatedAt: Date.now(),
+        });
+        return [];
+      }
+      notifyKovaStatus({
+        symbol: ticker,
+        source: String(payload.source ?? "kova"),
+        sourceLabel: typeof payload.sourceLabel === "string" ? payload.sourceLabel : undefined,
+        delayMinutes: numeric(payload.delayMinutes, 0),
+        ok: true,
+        state: "ready",
+        count: bars.length,
+        failover: payload.failover === true,
+        message: "",
+        updatedAt: Date.now(),
+      });
+      return bars;
+    } catch (error) {
+      if (error instanceof DataUnavailableError) throw error;
+      notifyKovaStatus({
+        symbol: ticker,
+        source: "kova",
+        ok: false,
+        state: "error",
+        message: error instanceof Error && error.name === "AbortError" ? "Market data request timed out." : "Market feed is not reachable.",
+        updatedAt: Date.now(),
+      });
+      return [];
+    }
+  }
+
+  resolveSymbolIcon(descriptor: SymbolDescriptor): string | undefined {
+    return symbolIconUrl(descriptor.ticker ?? descriptor.description ?? "");
+  }
+
+  subscribe(ticker: string, timeframe: string, onBar: (bar: OHLCV) => void, opts?: { session?: string }): () => void {
+    void opts;
+    let stopped = false;
+    let ws: WebSocket | null = null;
+    let pollTimer: number | null = null;
+    let wsTimer: number | null = null;
+
+    const startPoll = () => {
+      if (stopped || pollTimer != null) return;
+      const poll = async () => {
+        if (stopped) return;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+          pollTimer = window.setTimeout(() => void poll(), POLL_MS);
+          return;
+        }
+        try {
+          const bars = await this.getBars(ticker, timeframe, { limit: 2 });
+          if (!stopped) for (const bar of bars) onBar(bar);
+        } catch {
+          /* transient: retry on the next tick */
+        }
+        if (!stopped) pollTimer = window.setTimeout(() => void poll(), POLL_MS);
+      };
+      pollTimer = window.setTimeout(() => void poll(), POLL_MS);
+    };
+
+    const plan = streamPlan(ticker, timeframe);
+    if (!plan) {
+      startPoll();
+    } else {
+      try {
+        if (plan.kind === "binance") {
+          const stream = `${plan.symbol.toLowerCase()}@kline_${plan.interval}`;
+          ws = new WebSocket(`${plan.futures ? "wss://fstream.binance.com/ws" : "wss://stream.binance.com:9443/ws"}/${stream}`);
+          ws.onmessage = (event) => {
+            try {
+              const message = JSON.parse(String(event.data)) as { k?: Record<string, unknown> };
+              const k = message.k;
+              if (!k) return;
+              const bar = barFromParts(numeric(k.t), numeric(k.o), numeric(k.h), numeric(k.l), numeric(k.c), numeric(k.v));
+              if (bar) onBar(bar);
+            } catch {
+              /* ignore malformed frame */
+            }
+          };
+        } else if (plan.kind === "bybit") {
+          ws = new WebSocket(plan.linear ? "wss://stream.bybit.com/v5/public/linear" : "wss://stream.bybit.com/v5/public/spot");
+          ws.onopen = () => ws?.send(JSON.stringify({ op: "subscribe", args: [`kline.${plan.interval}.${plan.symbol}`] }));
+          ws.onmessage = (event) => {
+            try {
+              const message = JSON.parse(String(event.data)) as { topic?: string; data?: Array<Record<string, unknown>> };
+              if (!message.topic?.startsWith("kline.") || !Array.isArray(message.data)) return;
+              for (const item of message.data) {
+                const bar = barFromParts(numeric(item.start), numeric(item.open), numeric(item.high), numeric(item.low), numeric(item.close), numeric(item.volume));
+                if (bar) onBar(bar);
+              }
+            } catch {
+              /* ignore malformed frame */
+            }
+          };
+        } else if (plan.kind === "okx") {
+          ws = new WebSocket("wss://ws.okx.com:8443/ws/v5/business");
+          ws.onopen = () => ws?.send(JSON.stringify({ op: "subscribe", args: [{ channel: `candle${plan.bar}`, instId: plan.instId }] }));
+          ws.onmessage = (event) => {
+            try {
+              const message = JSON.parse(String(event.data)) as { data?: Array<Array<string>> };
+              if (!Array.isArray(message.data)) return;
+              for (const item of message.data) {
+                if (!Array.isArray(item) || item.length < 6) continue;
+                const bar = barFromParts(numeric(item[0]), numeric(item[1]), numeric(item[2]), numeric(item[3]), numeric(item[4]), numeric(item[5]));
+                if (bar) onBar(bar);
+              }
+            } catch {
+              /* ignore malformed frame */
+            }
+          };
+        } else if (plan.kind === "hyperliquid") {
+          ws = new WebSocket("wss://api.hyperliquid.xyz/ws");
+          ws.onopen = () => ws?.send(JSON.stringify({ method: "subscribe", subscription: { type: "candle", coin: plan.coin, interval: plan.interval } }));
+          ws.onmessage = (event) => {
+            try {
+              const message = JSON.parse(String(event.data)) as { channel?: string; data?: Record<string, unknown> };
+              if (message.channel !== "candle" || !message.data) return;
+              const d = message.data;
+              const bar = barFromParts(numeric(d.t), numeric(d.o), numeric(d.h), numeric(d.l), numeric(d.c), numeric(d.v));
+              if (bar) onBar(bar);
+            } catch {
+              /* ignore malformed frame */
+            }
+          };
+        }
+        if (ws) {
+          ws.onerror = () => {
+            try {
+              ws?.close();
+            } catch {
+              /* already closed */
+            }
+            startPoll();
+          };
+          ws.onclose = () => {
+            if (!stopped) startPoll();
+          };
+          wsTimer = window.setTimeout(() => {
+            if (ws && ws.readyState !== WebSocket.OPEN && !stopped) startPoll();
+          }, 4_000);
+        } else {
+          startPoll();
+        }
+      } catch {
+        startPoll();
+      }
+    }
+
+    return () => {
+      stopped = true;
+      if (pollTimer != null) window.clearTimeout(pollTimer);
+      if (wsTimer != null) window.clearTimeout(wsTimer);
+      pollTimer = null;
+      wsTimer = null;
+      if (ws) {
+        try {
+          ws.close();
+        } catch {
+          /* already closed */
+        }
+        ws = null;
+      }
+    };
+  }
+}

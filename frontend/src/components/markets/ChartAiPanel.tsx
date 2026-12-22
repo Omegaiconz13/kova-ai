@@ -146,9 +146,11 @@ function persistMessages(messages: ChatMessage[]): void {
 
 function cloneDocument(document: ChartDrawingsDocument): ChartDrawingsDocument {
   try {
-    return JSON.parse(JSON.stringify(document)) as ChartDrawingsDocument;
+    const cloned = JSON.parse(JSON.stringify(document)) as ChartDrawingsDocument;
+    if (cloned && typeof cloned === "object" && cloned.version === undefined) cloned.version = 1;
+    return cloned;
   } catch {
-    return { drawings: [] };
+    return { version: 1, drawings: [] };
   }
 }
 

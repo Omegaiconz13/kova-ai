@@ -106,7 +106,9 @@ export type KovaPineEngineOptions = {
 
 export type TrackedPineEngineFactory = {
   make: () => PineEngineLike;
-  /** Terminate the engine that ran last and register a fresh one on `chart`. */
+  /** Track the engine registered on one chart so cancellation is per-cell. */
+  trackChart: (chart: unknown) => void;
+  /** Terminate the engine registered on `chart` (or the last active one) and register a fresh one. */
   cancelActive: (
     chart?: { registerEngine?: (language: string, engine: ScriptingEngine) => unknown },
   ) => boolean;
@@ -123,7 +125,23 @@ export function createKovaPineEngineFactory(
 ): TrackedPineEngineFactory {
   installWorkerLogBridge();
   const tracked = new Set<PineEngineLike>();
+  const engineByChart = new WeakMap<object, PineEngineLike>();
+  const trackedCharts = new WeakSet<object>();
   let active: PineEngineLike | null = null;
+
+  const trackChart = (chart: unknown) => {
+    if (!chart || typeof chart !== "object") return;
+    const target = chart as {
+      registerEngine?: (language: string, engine: ScriptingEngine) => unknown;
+    };
+    if (typeof target.registerEngine !== "function" || trackedCharts.has(target)) return;
+    trackedCharts.add(target);
+    const original = target.registerEngine.bind(target);
+    target.registerEngine = (language: string, engine: ScriptingEngine) => {
+      if (language === "pine") engineByChart.set(target, engine as PineEngineLike);
+      return original(language, engine);
+    };
+  };
 
   const make = () => {
     const engine = new PineWorkerEngine({
@@ -152,7 +170,8 @@ export function createKovaPineEngineFactory(
   const cancelActive = (
     chart?: { registerEngine?: (language: string, engine: ScriptingEngine) => unknown },
   ) => {
-    const target = active;
+    trackChart(chart);
+    const target = (chart ? engineByChart.get(chart) : undefined) ?? active;
     if (!target) return false;
     try {
       target.terminate();
@@ -160,10 +179,12 @@ export function createKovaPineEngineFactory(
       /* worker already stopped */
     }
     tracked.delete(target);
-    active = null;
+    if (active === target) active = null;
+    if (chart) engineByChart.delete(chart);
     try {
       const fresh = make();
       chart?.registerEngine?.("pine", fresh);
+      if (chart) engineByChart.set(chart, fresh);
     } catch {
       /* chart may already be destroyed */
     }
@@ -172,6 +193,7 @@ export function createKovaPineEngineFactory(
 
   return {
     make,
+    trackChart,
     cancelActive,
     active: () => active,
   };
