@@ -4,32 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>Kova AI — AI Trading Infrastructure</title>
-    <link rel="icon" type="image/svg+xml" href="/brand/kova-ai-icon-dark.svg" />
+    <title>Kova AI: Ask in plain English. Backtest the idea.</title>
+    <link rel="icon" type="image/svg+xml" href="/brand/kova-ai-app-icon.svg" />
+    <link rel="apple-touch-icon" href="/brand/kova-ai-app-icon.svg" />
     <meta name="theme-color" content="#000000" />
     <link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/inter-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/instrument-serif-regular-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/instrument-serif-italic-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/inter-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin />
     <style>
       html { background-color: hsl(210 20% 98%); }
       html.dark { background-color: hsl(0 0% 0%); }
-
-      @font-face {
-        font-family: "Instrument Serif";
-        font-style: normal;
-        font-weight: 400;
-        font-display: swap;
-        src: url("/fonts/instrument-serif-regular-latin.woff2") format("woff2");
-      }
-
-      @font-face {
-        font-family: "Instrument Serif";
-        font-style: italic;
-        font-weight: 400;
-        font-display: swap;
-        src: url("/fonts/instrument-serif-italic-latin.woff2") format("woff2");
-      }
+      html.landing-active { background-color: #000000; }
 
       @font-face {
         font-family: "Inter";
@@ -163,13 +147,13 @@
         display: grid;
         place-content: center;
         justify-items: center;
-        gap: 18px;
-        background: #000;
+        gap: 16px;
+        background: #000000;
       }
 
       .landing-boot-mark {
-        width: 34px;
-        height: 34px;
+        width: 32px;
+        height: 32px;
       }
 
       .landing-boot-bar {
@@ -179,14 +163,14 @@
         height: 2px;
         overflow: hidden;
         border-radius: 2px;
-        background: rgba(255, 255, 255, 0.12);
+        background: rgba(245, 245, 247, 0.14);
       }
 
       .landing-boot-bar::after {
         content: "";
         position: absolute;
         inset: 0;
-        background: #e50914;
+        background: #E50914;
         animation: landing-boot 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
       }
 
@@ -210,7 +194,7 @@
       }
     </style>
     <script src="/theme-boot.js"></script>
-    <meta name="description" content="An open trading research workspace for market research, backtesting, charts, and paper trading. Trace the sources, tool activity, fills, and assumptions behind each result." />
+    <meta name="description" content="Kova AI is a self-hosted research terminal. Ask a market question in plain English and get a backtest, chart review or journal diagnosis with the source, bars, fills and fees attached." />
   </head>
   <body class="min-h-screen bg-background text-foreground antialiased">
     <div id="root"></div>

@@ -9,7 +9,13 @@ import { router } from "./router";
 import "highlight.js/styles/github-dark-dimmed.min.css";
 import "./index.css";
 
+const CHART_PREFETCH_PATHS = ["/app", "/agent", "/accounts", "/paper-trading", "/quant-lab", "/edge-lab", "/research-lab", "/desk", "/runs"];
+
 const prefetchMiniEquityChart = () => {
+  const path = window.location.pathname;
+  if (!CHART_PREFETCH_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {
+    return;
+  }
   void import("@/components/charts/MiniEquityChart");
 };
 

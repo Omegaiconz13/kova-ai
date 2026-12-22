@@ -24,6 +24,7 @@ type TradingViewTickerTapeProps = {
   /** TradingView symbols, e.g. `NASDAQ:NVDA`. */
   symbols?: readonly string[];
   className?: string;
+  onError?: () => void;
 };
 
 /** Turn `BINANCE:BTCUSDT` into the short label the tape shows. */
@@ -37,8 +38,11 @@ function titleFor(symbol: string): string {
 export function TradingViewTickerTape({
   symbols = DEFAULT_TICKER_SYMBOLS,
   className,
+  onError,
 }: TradingViewTickerTapeProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   // A string key keeps the effect stable when the caller passes a new array.
   const symbolsKey = symbols.join(",");
 
@@ -55,6 +59,7 @@ export function TradingViewTickerTape({
     script.src = SCRIPT_SRC;
     script.type = "text/javascript";
     script.async = true;
+    script.onerror = () => onErrorRef.current?.();
     script.innerHTML = JSON.stringify({
       symbols: symbolsKey.split(",").map((symbol) => ({
         proName: symbol,
@@ -77,13 +82,14 @@ export function TradingViewTickerTape({
 
   // The vendor tape ignores colorTheme/isTransparent and always paints a white
   // strip. Inverting the iframe (and rotating the hue back) turns that strip
-  // black while keeping the red/green quotes readable, so the tape sits on the
+  // black while keeping red/green quotes readable, so the tape sits on the
   // pure-black page. Remove the filter if the vendor starts honouring
   // colorTheme="dark".
   return (
     <div
       ref={containerRef}
       className={`tradingview-widget-container min-h-[46px] w-full overflow-hidden [&_iframe]:invert [&_iframe]:hue-rotate-180 ${className ?? ""}`}
+      role="region"
       aria-label="Live market ticker tape"
     />
   );

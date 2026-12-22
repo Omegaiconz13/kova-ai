@@ -2,7 +2,7 @@ import { Suspense, lazy, type ComponentType } from "react";
 import { createBrowserRouter, Navigate, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Layout } from "@/components/layout/Layout";
-import { BrandMark } from "@/components/common/BrandMark";
+import { LandingMark } from "@/components/landing/LandingMark";
 
 const LandingPage = lazy(() =>
   import("@/pages/LandingPage").then((m) => ({ default: m.LandingPage })),
@@ -66,7 +66,7 @@ function PageLoader() {
 function LandingLoader() {
   return (
     <div aria-label="Loading Kova AI" className="landing-boot" role="status">
-      <BrandMark className="landing-boot-mark" />
+      <LandingMark className="landing-boot-mark" />
       <span className="landing-boot-bar" />
     </div>
   );
