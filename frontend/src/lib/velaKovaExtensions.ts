@@ -12,7 +12,6 @@ import {
   registerNativeIndicator,
   registerRendererLayer,
   type DrawingBox,
-  type DrawingLabel,
   type HeatmapColumn,
   type HeatmapMark,
   type HeatmapPaletteName,
@@ -138,7 +137,8 @@ function makeNative(
   overlay: boolean,
   inputsSchema: InputSchema[],
   defaultInputs: Record<string, InputValue>,
-  compute: (bars: readonly OHLCV[], inputs: Record<string, InputValue>) => NativeIndicatorOutput,
+  compute: (bars: readonly OHLCV[], inputs: Record<string, InputValue>, meta: unknown) => NativeIndicatorOutput,
+  loadMeta?: (ctx: NativeIndicatorContext) => Promise<unknown>,
 ): NativeIndicatorDescriptor {
   return {
     type,
@@ -151,17 +151,28 @@ function makeNative(
     create: (): NativeIndicator => {
       let ctx: NativeIndicatorContext | null = null;
       let inputs: Record<string, InputValue> = { ...defaultInputs };
+      let meta: unknown = null;
       const emit = () => {
         if (!ctx) return;
         const bars = ctx.bars();
         if (!bars.length) return;
-        ctx.emit(compute(bars, inputs));
+        ctx.emit(compute(bars, inputs, meta));
       };
       return {
         start(context, initialInputs) {
           ctx = context;
           inputs = { ...defaultInputs, ...initialInputs };
           emit();
+          if (loadMeta) {
+            const current = context;
+            void loadMeta(current)
+              .then((value) => {
+                if (ctx !== current) return;
+                meta = value;
+                emit();
+              })
+              .catch(() => {});
+          }
         },
         onBars() {
           emit();
@@ -192,12 +203,12 @@ interface RenkoBrick {
   direction: 1 | -1;
 }
 
-function computeRenko(bars: readonly OHLCV[], brickPct: number): RenkoBrick[] {
+function computeRenko(bars: readonly OHLCV[], brickPct: number, minBrickSize = 0): RenkoBrick[] {
   if (!bars.length) return [];
   const pct = Math.max(0.01, brickPct) / 100;
   const first = bars[0]!;
   const basePrice = Math.max(1e-9, first.close * pct);
-  let brickSize = basePrice;
+  let brickSize = Math.max(basePrice, minBrickSize);
   let anchor = first.close;
   let direction: 1 | -1 = first.close >= first.open ? 1 : -1;
   let prevClose = first.close;
@@ -248,7 +259,7 @@ function computeRenko(bars: readonly OHLCV[], brickPct: number): RenkoBrick[] {
       break;
     }
     if (Math.abs(bar.close - prevClose) > brickSize * 8) {
-      brickSize = Math.max(basePrice, Math.abs(bar.close - prevClose) / 8);
+      brickSize = Math.max(basePrice, minBrickSize, Math.abs(bar.close - prevClose) / 8);
     }
   }
   return bricks.slice(-400);
@@ -288,7 +299,11 @@ function paintHollow(args: RendererLayerArgs, canvas: HTMLCanvasElement | null):
     const top = Math.min(yOpen, yClose);
     const bottom = Math.max(yOpen, yClose);
     const bodyHeight = Math.max(1, bottom - top);
-    context.strokeRect(x - bodyWidth / 2, top, bodyWidth, bodyHeight);
+    if (up) {
+      context.strokeRect(x - bodyWidth / 2, top, bodyWidth, bodyHeight);
+    } else {
+      context.fillRect(x - bodyWidth / 2, top, bodyWidth, bodyHeight);
+    }
   }
 }
 
@@ -307,21 +322,62 @@ function paintRenko(args: RendererLayerArgs, canvas: HTMLCanvasElement | null): 
   context.clearRect(0, 0, width, height);
   if (args.priceStyle !== "renko") return;
   const brickPct = num(args.settings.brickPct, 0.5);
-  const bricks = computeRenko(args.bars, brickPct);
+  let bricks = computeRenko(args.bars, brickPct);
   if (!bricks.length) return;
-  const firstX = args.coords.timeToX(bricks[0]!.time);
-  const lastX = args.coords.timeToX(bricks[bricks.length - 1]!.time);
-  const span = Math.max(1, lastX - firstX);
-  const spacing = bricks.length > 1 ? span / (bricks.length - 1) : Math.max(6, args.coords.pxPerBar());
+  const spanFor = (list: RenkoBrick[]) => {
+    const firstX = args.coords.timeToX(list[0]!.time);
+    const lastX = args.coords.timeToX(list[list.length - 1]!.time);
+    const rawSpan = lastX - firstX;
+    const minSpan = Math.max(4, (list.length - 1) * 3);
+    return { firstX, rawSpan, collapsed: list.length > 1 && rawSpan < minSpan };
+  };
+  let { firstX, rawSpan, collapsed } = spanFor(bricks);
+  if (collapsed) {
+    let low = Infinity;
+    let high = -Infinity;
+    for (const bar of args.bars) {
+      if (Number.isFinite(bar.low)) low = Math.min(low, bar.low);
+      if (Number.isFinite(bar.high)) high = Math.max(high, bar.high);
+    }
+    const range = high - low;
+    if (Number.isFinite(range) && range > 0) {
+      const scaled = computeRenko(args.bars, brickPct, range / 40);
+      if (scaled.length) {
+        bricks = scaled;
+        ({ firstX, rawSpan, collapsed } = spanFor(bricks));
+      }
+    }
+  }
+  const plotWidth = Math.max(1, width);
+  const visible = collapsed ? bricks.slice(-Math.max(1, Math.floor(plotWidth / 10))) : bricks;
+  const spacing = collapsed
+    ? visible.length > 1
+      ? plotWidth / visible.length
+      : Math.max(6, args.coords.pxPerBar())
+    : visible.length > 1
+      ? Math.max(1, rawSpan) / (visible.length - 1)
+      : Math.max(6, args.coords.pxPerBar());
   const brickWidth = Math.max(3, Math.min(28, spacing * 0.82));
-  for (let index = 0; index < bricks.length; index += 1) {
-    const brick = bricks[index]!;
-    const x = bricks.length > 1 ? firstX + (index / (bricks.length - 1)) * span : firstX;
+  for (let index = 0; index < visible.length; index += 1) {
+    const brick = visible[index]!;
+    const x = collapsed
+      ? (index + 0.5) * spacing
+      : visible.length > 1
+        ? firstX + (index / (visible.length - 1)) * Math.max(1, rawSpan)
+        : firstX;
     if (x < -brickWidth || x > width + brickWidth) continue;
     const yOpen = args.coords.priceToY(brick.open, args.scale, args.bounds);
     const yClose = args.coords.priceToY(brick.close, args.scale, args.bounds);
-    const top = Math.min(yOpen, yClose);
-    const bottom = Math.max(yOpen, yClose);
+    let top = Math.min(yOpen, yClose);
+    let bottom = Math.max(yOpen, yClose);
+    if (collapsed) {
+      const minHeight = 3;
+      if (bottom - top < minHeight) {
+        const mid = (top + bottom) / 2;
+        top = mid - minHeight / 2;
+        bottom = mid + minHeight / 2;
+      }
+    }
     const up = brick.direction === 1;
     context.fillStyle = up ? "rgba(34, 197, 94, 0.28)" : "rgba(229, 9, 20, 0.28)";
     context.strokeStyle = up ? GREEN : RED;
@@ -426,7 +482,6 @@ const smcDescriptor = makeNative(
     const showOb = inputBool(inputs, "showOb", true);
     const markers: MarkerPoint[] = [];
     const boxes: DrawingBox[] = [];
-    const labels: DrawingLabel[] = [];
     let lastHigh: { index: number; price: number } | null = null;
     let lastLow: { index: number; price: number } | null = null;
     let trend: 1 | -1 | 0 = 0;
@@ -471,7 +526,6 @@ const smcDescriptor = makeNative(
     return {
       series: markers.length ? [markersSeries("smc-markers", "SMC", markers, true)] : [],
       boxes: boxes.slice(-40),
-      labels: labels.slice(-20),
     };
   },
 );
@@ -734,6 +788,54 @@ const volzDescriptor = makeNative(
   },
 );
 
+const sessionDayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function sessionDayKey(time: number, timezone: string, session: string): string {
+  const match = /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(session);
+  if (!match) return new Date(time).toISOString().slice(0, 10);
+  const startMinutes = Number(match[1]) * 60 + Number(match[2]);
+  let formatter = sessionDayFormatters.get(timezone);
+  if (!formatter) {
+    try {
+      formatter = new Intl.DateTimeFormat("en-CA", {
+        timeZone: timezone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      });
+    } catch {
+      formatter = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Etc/UTC",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      });
+    }
+    sessionDayFormatters.set(timezone, formatter);
+  }
+  let year = 0;
+  let month = 0;
+  let dayOfMonth = 0;
+  let hour = 0;
+  let minute = 0;
+  for (const part of formatter.formatToParts(new Date(time))) {
+    if (part.type === "year") year = Number(part.value);
+    else if (part.type === "month") month = Number(part.value);
+    else if (part.type === "day") dayOfMonth = Number(part.value);
+    else if (part.type === "hour") hour = Number(part.value);
+    else if (part.type === "minute") minute = Number(part.value);
+  }
+  const date = new Date(Date.UTC(year, month - 1, dayOfMonth));
+  if (hour * 60 + minute < startMinutes) date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
 const svwapDescriptor = makeNative(
   "svwap",
   "Session VWAP",
@@ -742,14 +844,19 @@ const svwapDescriptor = makeNative(
   true,
   [],
   {},
-  (bars) => {
+  (bars, _inputs, meta) => {
+    const info = meta as { timezone?: string; session?: string } | null;
+    const timezone = info?.timezone || "Etc/UTC";
+    const session = info?.session || "";
     const values: Array<number | null> = new Array(bars.length).fill(null);
     let day = "";
     let pv = 0;
     let volume = 0;
     for (let i = 0; i < bars.length; i += 1) {
       const bar = bars[i]!;
-      const currentDay = new Date(bar.time).toISOString().slice(0, 10);
+      // Session VWAP resets at the exchange session open when symbol metadata
+      // is available; otherwise it anchors to UTC midnight.
+      const currentDay = sessionDayKey(bar.time, timezone, session);
       if (currentDay !== day) {
         day = currentDay;
         pv = 0;
@@ -762,6 +869,17 @@ const svwapDescriptor = makeNative(
       values[i] = volume > 0 ? pv / volume : typical;
     }
     return { series: [lineSeries("svwap", "SVWAP", pointsFrom(bars, values), VIOLET, { width: 2, overlay: true })] };
+  },
+  async (ctx) => {
+    const info = await ctx.data.symbolInfo(ctx.symbol);
+    if (!info) return null;
+    const session =
+      ctx.session === "all"
+        ? info.session_all ?? info.session_extended ?? info.session
+        : ctx.session === "extended"
+          ? info.session_extended ?? info.session
+          : info.session;
+    return { timezone: info.timezone ?? "Etc/UTC", session: session ?? "" };
   },
 );
 
@@ -1036,12 +1154,21 @@ function registerDepthHeatmap(): void {
       let timer: number | null = null;
       let stopped = false;
       let rowsSet = false;
+      let loading = false;
       const poll = async () => {
+        if (loading) return;
+        loading = true;
         try {
           const payload = await feedGet<{ ok?: boolean; bids?: Array<[number, number]>; asks?: Array<[number, number]> }>(
             `/api/markets/feed/depth?symbol=${encodeURIComponent(ctx.symbol)}&limit=500`,
           );
-          if (stopped || payload.ok === false || !payload.bids?.length || !payload.asks?.length) return;
+          if (stopped) return;
+          if (payload.ok === false || !payload.bids?.length || !payload.asks?.length) {
+            ctx.grid.clear();
+            rowsSet = false;
+            ctx.setStatus("idle");
+            return;
+          }
           if (!rowsSet) {
             rowsSet = true;
             ctx.grid.setRows({ step: niceStep(Number(payload.bids[0]![0]) * 0.0002) });
@@ -1056,6 +1183,8 @@ function registerDepthHeatmap(): void {
           ctx.setStatus("live");
         } catch {
           ctx.setStatus("idle");
+        } finally {
+          loading = false;
         }
       };
       void poll();
@@ -1111,13 +1240,47 @@ function registerFootprintHeatmap(): void {
       let stopped = false;
       let timer: number | null = null;
       let lastKey = "";
+      let loading = false;
+      let lastTitle = "";
+      const baseTitle = "Footprint (Recent Trades)";
+      const noteText = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+      const setTitle = (note: string) => {
+        const title = note ? `${baseTitle} · ${note}` : baseTitle;
+        if (title === lastTitle) return;
+        lastTitle = title;
+        ctx.emit({ title });
+      };
       const load = async () => {
+        if (loading) return;
+        loading = true;
         try {
           const limit = Math.max(4, Math.min(120, Math.round(num(ctx.inputs.limit, 24))));
-          const payload = await feedGet<{ ok?: boolean; bars?: Array<{ time: number; levels?: Array<{ price: number; buy: number; sell: number; total: number; delta: number }> }> }>(
+          const payload = await feedGet<{
+            ok?: boolean;
+            bars?: Array<{ time: number; levels?: Array<{ price: number; buy: number; sell: number; total: number; delta: number }> }>;
+            coverageNote?: string;
+            coveredBars?: number;
+            timeframeSupported?: boolean;
+            note?: string;
+            error?: string;
+          }>(
             `/api/markets/feed/footprint?symbol=${encodeURIComponent(ctx.symbol)}&timeframe=${encodeURIComponent(ctx.timeframe)}&limit=${limit}`,
           );
-          if (stopped || payload.ok === false || !Array.isArray(payload.bars)) return;
+          if (stopped) return;
+          const coveredBars = typeof payload.coveredBars === "number" && Number.isFinite(payload.coveredBars) ? payload.coveredBars : null;
+          const coverage =
+            noteText(payload.coverageNote) ||
+            noteText(payload.note) ||
+            (coveredBars != null ? `Covered ${coveredBars} bars` : "") ||
+            (payload.timeframeSupported === false ? "Limited coverage for this timeframe" : "");
+          if (payload.ok === false || !Array.isArray(payload.bars)) {
+            ctx.grid.clear();
+            lastKey = "";
+            ctx.setStatus("idle");
+            setTitle(coverage || noteText(payload.error));
+            return;
+          }
+          setTitle(coverage);
           const metric = String(ctx.inputs.metric ?? "delta");
           const key = `${metric}:${payload.bars.length}:${payload.bars[0]?.time ?? 0}:${payload.bars[payload.bars.length - 1]?.time ?? 0}`;
           if (key === lastKey) return;
@@ -1135,15 +1298,20 @@ function registerFootprintHeatmap(): void {
           if (columns.length) {
             ctx.grid.set(columns);
             ctx.setStatus("live");
+          } else {
+            ctx.grid.clear();
+            lastKey = "";
+            ctx.setStatus("idle");
           }
         } catch {
           ctx.setStatus("idle");
+        } finally {
+          loading = false;
         }
       };
       void load();
       timer = window.setInterval(() => void load(), 15_000);
       return {
-        onBars: () => void load(),
         onInputs: () => {
           lastKey = "";
           void load();
@@ -1191,7 +1359,12 @@ function registerGexHeatmap(): void {
     }),
     source: (ctx) => {
       let stopped = false;
+      let loading = false;
+      let lastLoadAt = 0;
       const load = async () => {
+        if (loading) return;
+        loading = true;
+        lastLoadAt = Date.now();
         try {
           const payload = await feedGet<{ ok?: boolean; strikes?: Array<{ strike: number; netGex: number }>; underlyingPrice?: number }>(
             `/api/markets/feed/gex?symbol=${encodeURIComponent(ctx.symbol)}`,
@@ -1217,11 +1390,15 @@ function registerGexHeatmap(): void {
           ctx.setStatus("live");
         } catch {
           ctx.setStatus("idle");
+        } finally {
+          loading = false;
         }
       };
       void load();
       return {
-        onBars: () => void load(),
+        onBars: () => {
+          if (Date.now() - lastLoadAt >= 60_000) void load();
+        },
         stop: () => {
           stopped = true;
         },
@@ -1253,6 +1430,10 @@ export function registerKovaExtensions(): void {
         };
       },
     });
+  } catch {
+    /* hollow chart type may already be registered in a hot-reload session */
+  }
+  try {
     registerChartType({
       id: "renko",
       label: "Renko",
@@ -1279,7 +1460,7 @@ export function registerKovaExtensions(): void {
       },
     });
   } catch {
-    /* chart types may already be registered in a hot-reload session */
+    /* renko chart type may already be registered in a hot-reload session */
   }
   for (const descriptor of [
     kdjDescriptor,
