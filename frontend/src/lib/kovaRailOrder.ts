@@ -459,6 +459,9 @@ export function mountOrderPanel(ctx: WidgetContext, body: HTMLElement) {
     if (!(qtyRaw > 0) || !Number.isFinite(qtyRaw)) return { ok: false, error: "Quantity must be greater than zero." };
 
     const quote = await loadQuote(symbol);
+    if (!quote.live || quote.source === "simulated") {
+      return { ok: false, error: "Live quote unavailable — paper orders are blocked until a real price loads." };
+    }
     quotes[symbol] = quote;
     seedQuoteCache([quote]);
     let price = quote.price;

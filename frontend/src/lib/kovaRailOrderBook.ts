@@ -1,31 +1,48 @@
 /**
- * Order Book & Trades rail panel: live Binance L2 depth and recent trades with
- * a ● Live / Reconnecting… status badge and a clear empty state for symbols
- * without an L2 book (stocks and forex).
+ * Order Book & Trades rail panel backed by the unified market feed.
+ *
+ * Depth and recent trades come from `/api/markets/feed/depth` and
+ * `/api/markets/feed/trades`, so the panel follows the chart's venue (Binance,
+ * Bybit, MEXC, OKX, Coinbase, Kraken, Bitstamp, Deribit, Hyperliquid, KuCoin)
+ * instead of assuming Binance. Stocks/FX show a clear empty state.
  */
 
 import type { WidgetContext } from "@luxalgo/vela/plugin";
-import {
-  BINANCE_REST,
-  BINANCE_WS,
-  bareSymbol,
-  binanceSymbol,
-  el,
-  fetchJson,
-  formatPrice,
-} from "@/lib/velaKovaMarket";
+import { authHeaders } from "@/lib/apiAuth";
+import { bareSymbol, el, formatPrice } from "@/lib/velaKovaMarket";
 
-type DepthPayload = { bids?: Array<[string, string]>; asks?: Array<[string, string]> };
-type TradePayload = { p?: string; q?: string; m?: boolean; T?: number };
+type DepthPayload = {
+  ok?: boolean;
+  bids?: Array<[number | string, number | string]>;
+  asks?: Array<[number | string, number | string]>;
+  sourceLabel?: string;
+  error?: string;
+};
+type TradeRow = { price?: number | string; size?: number | string; side?: string; time?: number | string };
+type TradesPayload = { ok?: boolean; trades?: TradeRow[]; sourceLabel?: string; error?: string };
 type LiveTrade = { price: number; qty: number; buyerMaker: boolean; time: number };
 
-const L2_EMPTY_MESSAGE = "Live L2 order book is available for crypto pairs (Binance / Coinbase / Hyperliquid)";
+const L2_EMPTY_MESSAGE =
+  "Live L2 order book is available for crypto venues (Binance, Bybit, MEXC, OKX, Coinbase, Kraken, Bitstamp, Deribit, Hyperliquid, KuCoin).";
+const POLL_MS = 2_000;
 
 function readActive(ctx: WidgetContext): string {
   try {
     return bareSymbol(ctx.symbol);
   } catch {
     return "";
+  }
+}
+
+async function feedGet<T>(path: string): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetch(path, { headers: authHeaders(), signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return (await response.json()) as T;
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
@@ -60,8 +77,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
   root.append(summary, emptyState, depthWrap, tradesTitle, trades);
 
   let active = readActive(ctx);
-  let socket: WebSocket | null = null;
-  let reconnectTimer: number | null = null;
+  let timer: number | null = null;
   let off: (() => void) | null = null;
   let disposed = false;
   let lastTrades: LiveTrade[] = [];
@@ -70,6 +86,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
   let streamSymbol = "";
   let opened = false;
   let live = false;
+  let sourceLabel = "";
 
   const setBadge = (state: "connecting" | "live" | "retry" | "hidden") => {
     if (state === "hidden") {
@@ -78,7 +95,12 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
     }
     statusLabel.hidden = false;
     statusLabel.className = `kova-live-badge is-${state}`;
-    statusLabel.textContent = state === "live" ? "● Live" : state === "retry" ? "Reconnecting…" : "Connecting…";
+    statusLabel.textContent =
+      state === "live"
+        ? `● Live${sourceLabel ? ` · ${sourceLabel}` : ""}`
+        : state === "retry"
+          ? "Reconnecting…"
+          : "Connecting…";
   };
 
   const showEmpty = (symbol: string | null) => {
@@ -154,134 +176,70 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
   };
 
   const stopStream = () => {
-    if (reconnectTimer != null) {
-      window.clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
-    if (socket) {
-      socket.onmessage = null;
-      socket.onclose = null;
-      socket.onerror = null;
-      try {
-        socket.close();
-      } catch {
-        /* already closed */
-      }
-      socket = null;
+    if (timer != null) {
+      window.clearInterval(timer);
+      timer = null;
     }
     live = false;
   };
 
-  const markLive = () => {
-    if (live) return;
-    live = true;
-    setBadge("live");
+  const poll = async (symbol: string) => {
+    if (disposed || streamSymbol !== symbol) return;
+    try {
+      const [depth, tradePayload] = await Promise.all([
+        feedGet<DepthPayload>(`/api/markets/feed/depth?symbol=${encodeURIComponent(symbol)}&limit=20`),
+        feedGet<TradesPayload>(`/api/markets/feed/trades?symbol=${encodeURIComponent(symbol)}&limit=30`),
+      ]);
+      if (disposed || streamSymbol !== symbol) return;
+      if (depth.ok === false || !Array.isArray(depth.bids) || !Array.isArray(depth.asks)) {
+        live = false;
+        setBadge("retry");
+        return;
+      }
+      lastBids = depth.bids
+        .map(([p, q]) => [Number(p), Number(q)] as [number, number])
+        .filter(([p, q]) => p > 0 && q > 0);
+      lastAsks = depth.asks
+        .map(([p, q]) => [Number(p), Number(q)] as [number, number])
+        .filter(([p, q]) => p > 0 && q > 0);
+      if (depth.sourceLabel) sourceLabel = depth.sourceLabel;
+      if (tradePayload.ok !== false && Array.isArray(tradePayload.trades)) {
+        lastTrades = tradePayload.trades
+          .map((row) => ({
+            price: Number(row.price),
+            qty: Number(row.size),
+            buyerMaker: String(row.side ?? "").toLowerCase() === "sell",
+            time: Number(row.time) || Date.now(),
+          }))
+          .filter((row) => row.price > 0 && row.qty > 0)
+          .sort((a, b) => b.time - a.time);
+      }
+      showEmpty(symbol);
+      renderDepth();
+      renderTrades();
+      if (!live) {
+        live = true;
+        setBadge("live");
+      }
+    } catch {
+      if (disposed || streamSymbol !== symbol) return;
+      live = false;
+      setBadge("retry");
+    }
   };
 
   const connect = (symbol: string) => {
     stopStream();
     streamSymbol = symbol;
+    sourceLabel = "";
     setBadge("connecting");
-    const lower = symbol.toLowerCase();
-    const url = `${BINANCE_WS}${lower}@depth20@100ms/${lower}@aggTrade`;
-
-    void fetchJson<DepthPayload>(`${BINANCE_REST}/depth?symbol=${encodeURIComponent(symbol)}&limit=20`)
-      .then((data) => {
-        if (disposed || streamSymbol !== symbol) return;
-        lastBids = (data.bids ?? []).map(([p, q]) => [Number(p), Number(q)] as [number, number]).filter(([p, q]) => p > 0 && q > 0);
-        lastAsks = (data.asks ?? []).map(([p, q]) => [Number(p), Number(q)] as [number, number]).filter(([p, q]) => p > 0 && q > 0);
-        renderDepth();
-      })
-      .catch(() => {
-        /* the socket also sends a depth snapshot */
-      });
-
-    void fetchJson<TradePayload[]>(`${BINANCE_REST}/aggTrades?symbol=${encodeURIComponent(symbol)}&limit=30`)
-      .then((rows) => {
-        if (disposed || streamSymbol !== symbol || !Array.isArray(rows)) return;
-        lastTrades = rows
-          .map((row) => ({
-            price: Number(row.p),
-            qty: Number(row.q),
-            buyerMaker: Boolean(row.m),
-            time: Number(row.T) || Date.now(),
-          }))
-          .filter((row) => row.price > 0 && row.qty > 0)
-          .reverse();
-        renderTrades();
-      })
-      .catch(() => {
-        /* live trades still arrive over the socket */
-      });
-
-    try {
-      socket = new WebSocket(url);
-    } catch {
-      setBadge("retry");
-      reconnectTimer = window.setTimeout(() => {
-        if (!disposed && streamSymbol === symbol) connect(symbol);
-      }, 3000);
-      return;
-    }
-    socket.onmessage = (event) => {
-      if (disposed || streamSymbol !== symbol) return;
-      let message: { stream?: string; data?: unknown };
-      try {
-        message = JSON.parse(String(event.data)) as { stream?: string; data?: unknown };
-      } catch {
-        return;
-      }
-      const stream = message.stream ?? "";
-      if (stream.includes("@depth")) {
-        const data = message.data as DepthPayload | undefined;
-        if (!data) return;
-        markLive();
-        const nextBids = (data.bids ?? [])
-          .map(([p, q]) => [Number(p), Number(q)] as [number, number])
-          .filter(([p, q]) => p > 0 && q > 0);
-        const nextAsks = (data.asks ?? [])
-          .map(([p, q]) => [Number(p), Number(q)] as [number, number])
-          .filter(([p, q]) => p > 0 && q > 0);
-        if (nextBids.length) lastBids = nextBids;
-        if (nextAsks.length) lastAsks = nextAsks;
-        renderDepth();
-      } else if (stream.includes("@aggTrade")) {
-        const data = message.data as TradePayload | undefined;
-        if (!data) return;
-        markLive();
-        const trade: LiveTrade = {
-          price: Number(data.p),
-          qty: Number(data.q),
-          buyerMaker: Boolean(data.m),
-          time: Number(data.T) || Date.now(),
-        };
-        if (!(trade.price > 0) || !(trade.qty > 0)) return;
-        lastTrades = [trade, ...lastTrades].slice(0, 40);
-        renderTrades();
-      }
-    };
-    socket.onopen = () => {
-      if (disposed || streamSymbol !== symbol) return;
-      if (!live) setBadge("connecting");
-    };
-    socket.onclose = () => {
-      if (disposed || streamSymbol !== symbol) return;
-      live = false;
-      setBadge("retry");
-      reconnectTimer = window.setTimeout(() => {
-        if (!disposed && streamSymbol === symbol) connect(symbol);
-      }, 3000);
-    };
-    socket.onerror = () => {
-      if (disposed || streamSymbol !== symbol) return;
-      live = false;
-      setBadge("retry");
-    };
+    void poll(symbol);
+    timer = window.setInterval(() => void poll(symbol), POLL_MS);
   };
 
   const syncMarket = () => {
     if (!opened) {
-      active = bareSymbol(readActive(ctx));
+      active = readActive(ctx);
       symbolLabel.textContent = active || "No active symbol";
       return;
     }
@@ -292,10 +250,9 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
         /* no active cell yet */
       }
     }
-    active = bareSymbol(readActive(ctx));
+    active = readActive(ctx);
     symbolLabel.textContent = active || "No active symbol";
-    const symbol = binanceSymbol(active);
-    if (!symbol) {
+    if (!active) {
       stopStream();
       streamSymbol = "";
       lastBids = [];
@@ -309,8 +266,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
       setBadge("hidden");
       return;
     }
-    showEmpty(symbol);
-    if (symbol === streamSymbol && socket) return;
+    if (active === streamSymbol && timer != null) return;
     lastBids = [];
     lastAsks = [];
     lastTrades = [];
@@ -318,7 +274,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
     bids.replaceChildren();
     trades.replaceChildren(el("p", "kova-panel-empty", "Waiting for trades…"));
     spread.textContent = "Waiting for depth…";
-    connect(symbol);
+    connect(active);
   };
 
   symbolLabel.textContent = active || "No active symbol";

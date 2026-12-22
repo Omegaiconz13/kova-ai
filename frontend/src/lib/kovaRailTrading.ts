@@ -45,7 +45,9 @@ export function mountTradingPanel(ctx: WidgetContext, body: HTMLElement) {
     try {
       const loaded = await loadQuotes(symbols);
       if (disposed) return;
-      for (const [symbol, quote] of Object.entries(loaded)) quotes[symbol] = quote;
+      for (const [symbol, quote] of Object.entries(loaded)) {
+        if (quote.live && quote.source !== "simulated") quotes[symbol] = quote;
+      }
       render();
     } catch {
       /* keep last quotes or entry prices */

@@ -508,7 +508,7 @@ export function mountAlerts(ctx: WidgetContext, body: HTMLElement, header: SideP
       const closesBySymbol = new Map<string, number[]>();
       for (const alert of live) {
         const quote = quotes[alert.symbol];
-        if (!quote) continue;
+        if (!quote || !quote.live || quote.source === "simulated") continue;
         if (alert.expiresAt && Date.now() > alert.expiresAt) {
           alert.paused = true;
           changed = true;
@@ -527,7 +527,7 @@ export function mountAlerts(ctx: WidgetContext, body: HTMLElement, header: SideP
             changed = true;
           }
         } else if (alert.kind === "indicator") {
-          let closes = closesBySymbol.get(alert.symbol) ?? lastCloses.get(alert.symbol);
+          let closes = closesBySymbol.get(alert.symbol);
           if (!closes || closes.length < 3) {
             closes = await fetchCloses(alert.symbol);
             closesBySymbol.set(alert.symbol, closes);

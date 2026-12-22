@@ -63,12 +63,57 @@ export function mountJournalDrawer(_ctx: WidgetContext, body: HTMLElement) {
     if (showFilter) filterInput.focus();
   });
 
+  const csvBtn = el("button", "kova-btn", "CSV");
+  csvBtn.type = "button";
+  csvBtn.title = "Export journal as CSV";
+  csvBtn.setAttribute("aria-label", "Export journal as CSV");
+  csvBtn.addEventListener("click", () => {
+    const rows = loadTrades();
+    const header = ["id", "symbol", "side", "entryPrice", "exitPrice", "size", "fees", "pnl", "openedAt", "closedAt", "setupTag", "notes"];
+    const escape = (value: unknown) => {
+      const text = value == null ? "" : String(value);
+      return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const lines = [header.join(",")];
+    for (const trade of rows) {
+      lines.push(
+        [
+          trade.id,
+          trade.symbol,
+          trade.side,
+          trade.entryPrice,
+          trade.exitPrice,
+          trade.size,
+          trade.fees,
+          trade.pnl,
+          trade.openedAt,
+          trade.closedAt,
+          trade.setupTag,
+          trade.notes,
+        ]
+          .map(escape)
+          .join(","),
+      );
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "kova-journal.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    flashStatus(`Exported ${rows.length} trade${rows.length === 1 ? "" : "s"} to CSV.`);
+    window.setTimeout(() => flashStatus(""), 2500);
+  });
+
   const expandLink = el("a", "kova-link kova-j-expand", "Expand ↗");
   expandLink.href = "/journal";
   expandLink.title = "Open full Journal";
   expandLink.setAttribute("aria-label", "Expand to Journal");
 
-  toolbar.append(accountSelect, refreshBtn, addBtn, filterBtn, expandLink);
+  toolbar.append(accountSelect, refreshBtn, addBtn, filterBtn, csvBtn, expandLink);
 
   const filterInput = el("input", "kova-input kova-j-filter");
   filterInput.type = "search";
