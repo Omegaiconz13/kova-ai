@@ -323,6 +323,10 @@ register_options_routes(app)
 from src.api.markets_routes import register_markets_routes  # noqa: E402
 register_markets_routes(app, require_auth)
 
+# --- Unified market feed (crypto venues, equities, public endpoints) ---
+from src.api.market_feed_routes import register_market_feed_routes  # noqa: E402
+register_market_feed_routes(app, require_auth)
+
 # --- AI chart drawing (drawings from natural language + screenshot) ---
 from src.api.chart_ai_routes import register_chart_ai_routes  # noqa: E402
 register_chart_ai_routes(app, require_auth)

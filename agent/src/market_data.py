@@ -368,6 +368,8 @@ def _fetch_market_data_direct(
         market_chain = FALLBACK_CHAINS.get(market, [])
         if src in market_chain:
             return market_chain
+        if market_chain:
+            return [src, *[candidate for candidate in market_chain if candidate != src]]
         return [src]
 
     def _fetch_via_chain(

@@ -1,0 +1,860 @@
+"""Unified market-feed service with bounded caching and venue failover."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+from . import analytics, crypto, equities, public_endpoints
+from .http import FeedError
+from .schema import Instrument, normalize_bars, to_float
+from .timeframes import (
+    STANDARD_TIMEFRAMES,
+    is_intraday,
+    normalize_timeframe,
+    timeframe_ms,
+    timeframe_seconds,
+)
+
+CRYPTO_BASES = {
+    "BTC", "ETH", "SOL", "XRP", "BNB", "ADA", "DOGE", "AVAX", "DOT", "LINK",
+    "LTC", "BCH", "TRX", "SHIB", "UNI", "ATOM", "XLM", "NEAR", "APT", "ARB",
+    "OP", "SUI", "INJ", "FIL", "ICP", "AAVE", "TIA", "WIF", "PEPE", "TON",
+    "MATIC", "POL", "ETC", "XMR", "ALGO", "VET", "RNDR", "RENDER", "SEI",
+    "STX", "IMX", "GRT", "LDO", "MKR", "SNX", "CRV", "COMP", "SAND", "MANA",
+    "AXS", "GALA", "FTM", "THETA", "EOS", "NEO", "IOTA", "QNT", "KAS", "TAO",
+    "ONDO", "ENA", "JUP", "PYTH", "WLD", "FET", "RUNE", "ORDI", "1000SATS",
+    "BONK", "FLOKI", "MEME", "NOT", "DOGS", "HMSTR", "CATI", "NEIRO",
+}
+
+CRYPTO_SEEDS: list[tuple[str, str]] = [
+    ("BTCUSDT", "Bitcoin / TetherUS · Binance"),
+    ("ETHUSDT", "Ethereum / TetherUS · Binance"),
+    ("BNBUSDT", "BNB / TetherUS · Binance"),
+    ("SOLUSDT", "Solana / TetherUS · Binance"),
+    ("XRPUSDT", "XRP / TetherUS · Binance"),
+    ("ADAUSDT", "Cardano / TetherUS · Binance"),
+    ("DOGEUSDT", "Dogecoin / TetherUS · Binance"),
+    ("AVAXUSDT", "Avalanche / TetherUS · Binance"),
+    ("DOTUSDT", "Polkadot / TetherUS · Binance"),
+    ("LINKUSDT", "Chainlink / TetherUS · Binance"),
+    ("LTCUSDT", "Litecoin / TetherUS · Binance"),
+    ("BCHUSDT", "Bitcoin Cash / TetherUS · Binance"),
+    ("TRXUSDT", "TRON / TetherUS · Binance"),
+    ("SHIBUSDT", "Shiba Inu / TetherUS · Binance"),
+    ("UNIUSDT", "Uniswap / TetherUS · Binance"),
+    ("ATOMUSDT", "Cosmos / TetherUS · Binance"),
+    ("XLMUSDT", "Stellar / TetherUS · Binance"),
+    ("NEARUSDT", "NEAR Protocol / TetherUS · Binance"),
+    ("APTUSDT", "Aptos / TetherUS · Binance"),
+    ("ARBUSDT", "Arbitrum / TetherUS · Binance"),
+    ("OPUSDT", "Optimism / TetherUS · Binance"),
+    ("SUIUSDT", "Sui / TetherUS · Binance"),
+    ("INJUSDT", "Injective / TetherUS · Binance"),
+    ("FILUSDT", "Filecoin / TetherUS · Binance"),
+    ("ICPUSDT", "Internet Computer / TetherUS · Binance"),
+    ("AAVEUSDT", "Aave / TetherUS · Binance"),
+    ("TIAUSDT", "Celestia / TetherUS · Binance"),
+    ("PEPEUSDT", "Pepe / TetherUS · Binance"),
+    ("WIFUSDT", "dogwifhat / TetherUS · Binance"),
+    ("TONUSDT", "Toncoin / TetherUS · Binance"),
+    ("BTCUSDT.P", "Bitcoin / TetherUS Perpetual · Binance Futures"),
+    ("ETHUSDT.P", "Ethereum / TetherUS Perpetual · Binance Futures"),
+    ("SOLUSDT.P", "Solana / TetherUS Perpetual · Binance Futures"),
+    ("BNBUSDT.P", "BNB / TetherUS Perpetual · Binance Futures"),
+    ("XRPUSDT.P", "XRP / TetherUS Perpetual · Binance Futures"),
+    ("DOGEUSDT.P", "Dogecoin / TetherUS Perpetual · Binance Futures"),
+    ("AVAXUSDT.P", "Avalanche / TetherUS Perpetual · Binance Futures"),
+    ("LINKUSDT.P", "Chainlink / TetherUS Perpetual · Binance Futures"),
+    ("ARBUSDT.P", "Arbitrum / TetherUS Perpetual · Binance Futures"),
+    ("OPUSDT.P", "Optimism / TetherUS Perpetual · Binance Futures"),
+    ("SUIUSDT.P", "Sui / TetherUS Perpetual · Binance Futures"),
+    ("LTCUSDT.P", "Litecoin / TetherUS Perpetual · Binance Futures"),
+    ("BCHUSDT.P", "Bitcoin Cash / TetherUS Perpetual · Binance Futures"),
+    ("AAVEUSDT.P", "Aave / TetherUS Perpetual · Binance Futures"),
+    ("UNIUSDT.P", "Uniswap / TetherUS Perpetual · Binance Futures"),
+    ("APTUSDT.P", "Aptos / TetherUS Perpetual · Binance Futures"),
+    ("TIAUSDT.P", "Celestia / TetherUS Perpetual · Binance Futures"),
+    ("INJUSDT.P", "Injective / TetherUS Perpetual · Binance Futures"),
+    ("WIFUSDT.P", "dogwifhat / TetherUS Perpetual · Binance Futures"),
+    ("PEPEUSDT.P", "Pepe / TetherUS Perpetual · Binance Futures"),
+    ("BTCUSDT.BYBIT", "Bitcoin / TetherUS · Bybit"),
+    ("ETHUSDT.BYBIT", "Ethereum / TetherUS · Bybit"),
+    ("SOLUSDT.BYBIT", "Solana / TetherUS · Bybit"),
+    ("XRPUSDT.BYBIT", "XRP / TetherUS · Bybit"),
+    ("DOGEUSDT.BYBIT", "Dogecoin / TetherUS · Bybit"),
+    ("BNBUSDT.BYBIT", "BNB / TetherUS · Bybit"),
+    ("ADAUSDT.BYBIT", "Cardano / TetherUS · Bybit"),
+    ("BTCUSDT.BYBIT.P", "Bitcoin / TetherUS Perpetual · Bybit"),
+    ("ETHUSDT.BYBIT.P", "Ethereum / TetherUS Perpetual · Bybit"),
+    ("SOLUSDT.BYBIT.P", "Solana / TetherUS Perpetual · Bybit"),
+    ("XRPUSDT.BYBIT.P", "XRP / TetherUS Perpetual · Bybit"),
+    ("DOGEUSDT.BYBIT.P", "Dogecoin / TetherUS Perpetual · Bybit"),
+    ("BTCUSDT.MEXC", "Bitcoin / TetherUS · MEXC"),
+    ("ETHUSDT.MEXC", "Ethereum / TetherUS · MEXC"),
+    ("SOLUSDT.MEXC", "Solana / TetherUS · MEXC"),
+    ("XRPUSDT.MEXC", "XRP / TetherUS · MEXC"),
+    ("DOGEUSDT.MEXC", "Dogecoin / TetherUS · MEXC"),
+    ("BNBUSDT.MEXC", "BNB / TetherUS · MEXC"),
+    ("ADAUSDT.MEXC", "Cardano / TetherUS · MEXC"),
+    ("TRXUSDT.MEXC", "TRON / TetherUS · MEXC"),
+    ("PEPEUSDT.MEXC", "Pepe / TetherUS · MEXC"),
+    ("BTC-USDT.OKX", "Bitcoin / TetherUS · OKX"),
+    ("ETH-USDT.OKX", "Ethereum / TetherUS · OKX"),
+    ("SOL-USDT.OKX", "Solana / TetherUS · OKX"),
+    ("XRP-USDT.OKX", "XRP / TetherUS · OKX"),
+    ("DOGE-USDT.OKX", "Dogecoin / TetherUS · OKX"),
+    ("BNB-USDT.OKX", "BNB / TetherUS · OKX"),
+    ("ADA-USDT.OKX", "Cardano / TetherUS · OKX"),
+    ("OKB-USDT.OKX", "OKB / TetherUS · OKX"),
+    ("LINK-USDT.OKX", "Chainlink / TetherUS · OKX"),
+    ("AVAX-USDT.OKX", "Avalanche / TetherUS · OKX"),
+    ("BTC-USDT-SWAP.OKX", "Bitcoin / TetherUS Perpetual · OKX"),
+    ("ETH-USDT-SWAP.OKX", "Ethereum / TetherUS Perpetual · OKX"),
+    ("SOL-USDT-SWAP.OKX", "Solana / TetherUS Perpetual · OKX"),
+    ("XRP-USDT-SWAP.OKX", "XRP / TetherUS Perpetual · OKX"),
+    ("DOGE-USDT-SWAP.OKX", "Dogecoin / TetherUS Perpetual · OKX"),
+    ("BTC-USD.COINBASE", "Bitcoin / US Dollar · Coinbase"),
+    ("ETH-USD.COINBASE", "Ethereum / US Dollar · Coinbase"),
+    ("SOL-USD.COINBASE", "Solana / US Dollar · Coinbase"),
+    ("XRP-USD.COINBASE", "XRP / US Dollar · Coinbase"),
+    ("ADA-USD.COINBASE", "Cardano / US Dollar · Coinbase"),
+    ("DOGE-USD.COINBASE", "Dogecoin / US Dollar · Coinbase"),
+    ("AVAX-USD.COINBASE", "Avalanche / US Dollar · Coinbase"),
+    ("LINK-USD.COINBASE", "Chainlink / US Dollar · Coinbase"),
+    ("LTC-USD.COINBASE", "Litecoin / US Dollar · Coinbase"),
+    ("BTC-EUR.COINBASE", "Bitcoin / Euro · Coinbase"),
+    ("ETH-EUR.COINBASE", "Ethereum / Euro · Coinbase"),
+    ("XBTUSD.KRAKEN", "Bitcoin / US Dollar · Kraken"),
+    ("ETHUSD.KRAKEN", "Ethereum / US Dollar · Kraken"),
+    ("SOLUSD.KRAKEN", "Solana / US Dollar · Kraken"),
+    ("XRPUSD.KRAKEN", "XRP / US Dollar · Kraken"),
+    ("ADAUSD.KRAKEN", "Cardano / US Dollar · Kraken"),
+    ("DOGEUSD.KRAKEN", "Dogecoin / US Dollar · Kraken"),
+    ("DOTUSD.KRAKEN", "Polkadot / US Dollar · Kraken"),
+    ("LINKUSD.KRAKEN", "Chainlink / US Dollar · Kraken"),
+    ("LTCUSD.KRAKEN", "Litecoin / US Dollar · Kraken"),
+    ("XBTEUR.KRAKEN", "Bitcoin / Euro · Kraken"),
+    ("BTCUSD.BITSTAMP", "Bitcoin / US Dollar · Bitstamp"),
+    ("ETHUSD.BITSTAMP", "Ethereum / US Dollar · Bitstamp"),
+    ("SOLUSD.BITSTAMP", "Solana / US Dollar · Bitstamp"),
+    ("XRPUSD.BITSTAMP", "XRP / US Dollar · Bitstamp"),
+    ("ADAUSD.BITSTAMP", "Cardano / US Dollar · Bitstamp"),
+    ("DOGEUSD.BITSTAMP", "Dogecoin / US Dollar · Bitstamp"),
+    ("LTCUSD.BITSTAMP", "Litecoin / US Dollar · Bitstamp"),
+    ("BTC-PERPETUAL.DERIBIT", "Bitcoin Perpetual · Deribit"),
+    ("ETH-PERPETUAL.DERIBIT", "Ethereum Perpetual · Deribit"),
+    ("SOL-PERPETUAL.DERIBIT", "Solana Perpetual · Deribit"),
+    ("XRP-PERPETUAL.DERIBIT", "XRP Perpetual · Deribit"),
+    ("AVAX-PERPETUAL.DERIBIT", "Avalanche Perpetual · Deribit"),
+    ("LTC-PERPETUAL.DERIBIT", "Litecoin Perpetual · Deribit"),
+    ("DOGE-PERPETUAL.DERIBIT", "Dogecoin Perpetual · Deribit"),
+    ("BTC.HYPERLIQUID", "Bitcoin Perpetual · Hyperliquid"),
+    ("ETH.HYPERLIQUID", "Ethereum Perpetual · Hyperliquid"),
+    ("SOL.HYPERLIQUID", "Solana Perpetual · Hyperliquid"),
+    ("XRP.HYPERLIQUID", "XRP Perpetual · Hyperliquid"),
+    ("DOGE.HYPERLIQUID", "Dogecoin Perpetual · Hyperliquid"),
+    ("AVAX.HYPERLIQUID", "Avalanche Perpetual · Hyperliquid"),
+    ("LINK.HYPERLIQUID", "Chainlink Perpetual · Hyperliquid"),
+    ("ARB.HYPERLIQUID", "Arbitrum Perpetual · Hyperliquid"),
+    ("OP.HYPERLIQUID", "Optimism Perpetual · Hyperliquid"),
+    ("SUI.HYPERLIQUID", "Sui Perpetual · Hyperliquid"),
+    ("BTC-USDT.KUCOIN", "Bitcoin / TetherUS · KuCoin"),
+    ("ETH-USDT.KUCOIN", "Ethereum / TetherUS · KuCoin"),
+    ("SOL-USDT.KUCOIN", "Solana / TetherUS · KuCoin"),
+    ("XRP-USDT.KUCOIN", "XRP / TetherUS · KuCoin"),
+    ("DOGE-USDT.KUCOIN", "Dogecoin / TetherUS · KuCoin"),
+    ("ADA-USDT.KUCOIN", "Cardano / TetherUS · KuCoin"),
+    ("BNB-USDT.KUCOIN", "BNB / TetherUS · KuCoin"),
+    ("TRX-USDT.KUCOIN", "TRON / TetherUS · KuCoin"),
+]
+
+
+class BoundedCache:
+    """Byte-bounded LRU cache with per-entry TTL."""
+
+    def __init__(self, max_bytes: int):
+        self.max_bytes = max(1, max_bytes)
+        self._entries: OrderedDict[str, tuple[float, int, Any]] = OrderedDict()
+        self._bytes = 0
+        self._lock = threading.Lock()
+
+    def get(self, key: str) -> Any | None:
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            expires_at, size, value = entry
+            if time.monotonic() >= expires_at:
+                self._entries.pop(key, None)
+                self._bytes -= size
+                return None
+            self._entries.move_to_end(key)
+            return value
+
+    def set(self, key: str, value: Any, ttl: float) -> None:
+        try:
+            size = len(json.dumps(value, default=str).encode("utf-8"))
+        except Exception:  # noqa: BLE001
+            return
+        if size > self.max_bytes:
+            return
+        with self._lock:
+            existing = self._entries.pop(key, None)
+            if existing is not None:
+                self._bytes -= existing[1]
+            self._entries[key] = (time.monotonic() + ttl, size, value)
+            self._bytes += size
+            while self._bytes > self.max_bytes and self._entries:
+                _, (_, old_size, _) = self._entries.popitem(last=False)
+                self._bytes -= old_size
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._bytes = 0
+
+    def stats(self) -> dict[str, int]:
+        with self._lock:
+            return {"entries": len(self._entries), "bytes": self._bytes, "maxBytes": self.max_bytes}
+
+
+def _cache_bytes() -> int:
+    raw = os.environ.get("VIBE_CHART_CACHE_MB", "10")
+    try:
+        megabytes = float(raw)
+    except ValueError:
+        megabytes = 10.0
+    megabytes = min(1024.0, max(1.0, megabytes))
+    return int(megabytes * 1024 * 1024)
+
+
+def _looks_crypto(raw: str) -> bool:
+    text = str(raw or "").strip().upper()
+    if not text:
+        return False
+    if ":" in text and text.split(":", 1)[0].lower() in crypto.VENUES:
+        return True
+    for suffix, _ in crypto.SUFFIX_VENUES:
+        if text.endswith(suffix):
+            return True
+    if "/" in text:
+        base, quote = text.split("/", 1)
+        return base in CRYPTO_BASES and quote in {"USD", "USDT", "USDC", "EUR", "BTC", "ETH"}
+    if "-" in text:
+        parts = text.split("-")
+        if parts[0] in CRYPTO_BASES and parts[1] in {"USD", "USDT", "USDC", "EUR"}:
+            return True
+    for quote in ("USDT", "USDC", "FDUSD", "BUSD"):
+        if text.endswith(quote) and len(text) > len(quote) and text[: -len(quote)] in CRYPTO_BASES:
+            return True
+    return text in CRYPTO_BASES
+
+
+def _resolve_crypto(raw: str) -> tuple[crypto.CryptoVenue, str] | None:
+    text = str(raw or "").strip().upper()
+    if not text:
+        return None
+    direct = crypto.venue_for_symbol(text)
+    if direct is not None:
+        return direct
+    if "/" in text:
+        base, quote = text.split("/", 1)
+        if base in CRYPTO_BASES:
+            if quote in {"USD", "EUR"}:
+                return crypto.VENUES["coinbase"], text
+            if quote in {"USDT", "USDC"}:
+                return crypto.VENUES["binance"], text
+            return crypto.VENUES["binance"], text
+    if "-" in text:
+        parts = text.split("-")
+        if parts[0] in CRYPTO_BASES and parts[1] in {"USD", "EUR"}:
+            return crypto.VENUES["coinbase"], text
+        if parts[0] in CRYPTO_BASES and parts[1] in {"USDT", "USDC"}:
+            return crypto.VENUES["binance"], text
+    if text in CRYPTO_BASES:
+        return crypto.VENUES["binance"], f"{text}USDT"
+    return None
+
+
+class MarketFeedService:
+    def __init__(self) -> None:
+        self.cache = BoundedCache(_cache_bytes())
+        self.quote_cache = BoundedCache(max(1 * 1024 * 1024, _cache_bytes() // 4))
+        self.meta_cache = BoundedCache(max(1 * 1024 * 1024, _cache_bytes() // 4))
+        self._symbols: list[dict[str, Any]] | None = None
+        self._lock = threading.Lock()
+
+    # -- symbol resolution ---------------------------------------------
+    def resolve(self, raw: str) -> tuple[Instrument, crypto.CryptoVenue | None]:
+        text = str(raw or "").strip()
+        if not text:
+            raise FeedError("symbol is required", code="invalid_symbol")
+        if _looks_crypto(text):
+            resolved = _resolve_crypto(text)
+            if resolved is not None:
+                venue, symbol = resolved
+                return venue.instrument(symbol), venue
+        inst = equities.instrument_for(text)
+        return inst, None
+
+    def get_instrument(self, raw: str) -> Instrument:
+        return self.resolve(raw)[0]
+
+    # -- bars -----------------------------------------------------------
+    def _bars_ttl(self, timeframe: str) -> float:
+        if is_intraday(timeframe):
+            return 5.0
+        seconds = timeframe_seconds(timeframe)
+        if seconds is not None and seconds >= 7 * 86400:
+            return 300.0
+        return 30.0
+
+    def get_bars(
+        self,
+        raw: str,
+        timeframe: str = "D",
+        *,
+        limit: int = 500,
+        start_ms: int | None = None,
+        end_ms: int | None = None,
+    ) -> dict[str, Any]:
+        inst, venue = self.resolve(raw)
+        try:
+            target = normalize_timeframe(timeframe)
+        except ValueError as exc:
+            raise FeedError(str(exc), code="invalid_timeframe") from exc
+        limit = max(1, min(5000, int(limit or 500)))
+        cache_key = f"bars:{inst.symbol}:{target}:{limit}:{start_ms}:{end_ms}"
+        cached = self.cache.get(cache_key)
+        if cached is not None:
+            return cached
+        if venue is not None:
+            payload = self._crypto_bars(inst, venue, target, limit, start_ms, end_ms)
+        else:
+            payload = self._equity_bars(inst, target, limit, start_ms, end_ms)
+        payload["timeframe"] = target
+        payload["fetchedAt"] = int(time.time() * 1000)
+        self.cache.set(cache_key, payload, self._bars_ttl(target))
+        return payload
+
+    def _crypto_bars(self, inst: Instrument, venue: crypto.CryptoVenue, target: str, limit: int, start_ms: int | None, end_ms: int | None) -> dict[str, Any]:
+        if not venue.supports_timeframe(target):
+            raise FeedError(f"timeframe {target!r} is not served for {inst.symbol}", source=venue.name, code="unsupported_timeframe")
+        base, quote = venue.base_quote(inst.venue_symbol)
+        fallback_raw = f"{base}{quote}"
+        attempts: list[tuple[crypto.CryptoVenue, str]] = [(venue, inst.venue_symbol)]
+        for fallback in crypto.fallback_venues(venue, inst.venue_symbol):
+            attempts.append((fallback, fallback_raw))
+        errors: list[str] = []
+        for index, (adapter, symbol) in enumerate(attempts):
+            try:
+                bars = adapter.fetch_bars(symbol, target, limit=limit, start_ms=start_ms, end_ms=end_ms)
+            except Exception as exc:  # noqa: BLE001 - try the next public venue
+                errors.append(f"{adapter.name}: {exc}")
+                continue
+            if not bars:
+                errors.append(f"{adapter.name}: empty")
+                continue
+            delay = adapter.delay_minutes
+            return {
+                "ok": True,
+                "symbol": inst.symbol,
+                "instrument": inst.to_dict(),
+                "timeframe": target,
+                "bars": bars,
+                "source": adapter.name,
+                "sourceLabel": adapter.display_name,
+                "delayMinutes": delay,
+                "failover": index > 0,
+                "errors": errors,
+                "currency": inst.currency,
+            }
+        raise FeedError(f"no bars for {inst.symbol}: {'; '.join(errors)}", source=venue.name)
+
+    def _equity_bars(self, inst: Instrument, target: str, limit: int, start_ms: int | None, end_ms: int | None) -> dict[str, Any]:
+        meta = equities.EQUITY_VENUE.fetch_bars_with_meta(inst.symbol, target, limit=limit, start_ms=start_ms, end_ms=end_ms)
+        return {
+            "ok": True,
+            "symbol": inst.symbol,
+            "instrument": inst.to_dict(),
+            "timeframe": target,
+            "bars": meta["bars"],
+            "source": meta["source"],
+            "sourceLabel": meta["sourceLabel"],
+            "delayMinutes": meta["delayMinutes"],
+            "failover": meta["failover"],
+            "errors": meta.get("errors") or [],
+            "currency": inst.currency,
+        }
+
+    # -- quotes ---------------------------------------------------------
+    def get_quote(self, raw: str) -> dict[str, Any]:
+        inst, venue = self.resolve(raw)
+        cache_key = f"quote:{inst.symbol}"
+        cached = self.quote_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        if venue is not None:
+            base, quote = venue.base_quote(inst.venue_symbol)
+            fallback_raw = f"{base}{quote}"
+            attempts: list[tuple[crypto.CryptoVenue, str]] = [(venue, inst.venue_symbol)]
+            for fallback in crypto.fallback_venues(venue, inst.venue_symbol):
+                attempts.append((fallback, fallback_raw))
+            errors: list[str] = []
+            for index, (adapter, symbol) in enumerate(attempts):
+                try:
+                    quote = adapter.fetch_quote(symbol)
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"{adapter.name}: {exc}")
+                    continue
+                if not quote or quote.get("price") is None:
+                    errors.append(f"{adapter.name}: empty")
+                    continue
+                quote["symbol"] = inst.symbol
+                quote["failover"] = index > 0
+                quote["errors"] = errors
+                quote["ok"] = True
+                self.quote_cache.set(cache_key, quote, 10.0)
+                return quote
+            raise FeedError(f"no quote for {inst.symbol}: {'; '.join(errors)}", source=venue.name)
+        quote = equities.EQUITY_VENUE.fetch_quote(inst.symbol)
+        quote["symbol"] = inst.symbol
+        quote["ok"] = True
+        self.quote_cache.set(cache_key, quote, 15.0)
+        return quote
+
+    def get_quotes(self, symbols: list[str]) -> list[dict[str, Any]]:
+        cleaned = [str(symbol).strip() for symbol in symbols if str(symbol).strip()][:50]
+        if not cleaned:
+            return []
+        results: list[dict[str, Any] | None] = [None] * len(cleaned)
+        with ThreadPoolExecutor(max_workers=min(8, len(cleaned))) as pool:
+            futures = {pool.submit(self.get_quote, symbol): index for index, symbol in enumerate(cleaned)}
+            for future, index in futures.items():
+                try:
+                    results[index] = future.result()
+                except Exception as exc:  # noqa: BLE001
+                    results[index] = {"ok": False, "symbol": cleaned[index], "error": str(exc)}
+        return [item for item in results if item is not None]
+
+    # -- symbol metadata / search --------------------------------------
+    def get_symbol_info(self, raw: str) -> dict[str, Any]:
+        inst = self.get_instrument(raw)
+        cache_key = f"info:{inst.symbol}"
+        cached = self.meta_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        info = inst.vela_symbol_info()
+        info["timeframes"] = {"finest": "1", "default": "D"}
+        self.meta_cache.set(cache_key, info, 3600.0)
+        return info
+
+    def _symbol_catalog(self) -> list[dict[str, Any]]:
+        if self._symbols is not None:
+            return self._symbols
+        with self._lock:
+            if self._symbols is not None:
+                return self._symbols
+            items: list[dict[str, Any]] = []
+            for seed, description in CRYPTO_SEEDS:
+                try:
+                    inst = self.get_instrument(seed)
+                except Exception:  # noqa: BLE001
+                    continue
+                items.append({
+                    "ticker": inst.symbol,
+                    "description": description,
+                    "type": "crypto",
+                    "market": inst.market,
+                    "provider": "kova",
+                })
+            for item in equities.CATALOG:
+                items.append({
+                    "ticker": item["symbol"],
+                    "description": item["description"],
+                    "type": item["asset_class"],
+                    "prefix": item["prefix"],
+                    "market": item["market"],
+                    "provider": "kova",
+                })
+            self._symbols = items
+            return items
+
+    def list_symbols(self, query: str = "", limit: int = 500, asset_class: str = "") -> list[dict[str, Any]]:
+        needle = str(query or "").strip().lower()
+        limit = max(1, min(2000, int(limit or 500)))
+        items = self._symbol_catalog()
+        if asset_class:
+            items = [item for item in items if str(item.get("type") or "").lower() == asset_class.lower()]
+        if needle:
+            prefix: list[dict[str, Any]] = []
+            contains: list[dict[str, Any]] = []
+            for item in items:
+                ticker = str(item.get("ticker") or "").lower()
+                description = str(item.get("description") or "").lower()
+                if ticker.startswith(needle):
+                    prefix.append(item)
+                elif needle in ticker or needle in description:
+                    contains.append(item)
+            items = prefix + contains
+        return items[:limit]
+
+    # -- depth / trades / derivatives ----------------------------------
+    def _crypto_adapter(self, raw: str) -> tuple[Instrument, crypto.CryptoVenue]:
+        inst, venue = self.resolve(raw)
+        if venue is None:
+            raise FeedError(f"{inst.symbol} is not a crypto market", code="unsupported")
+        return inst, venue
+
+    def get_depth(self, raw: str, limit: int = 50) -> dict[str, Any]:
+        inst, venue = self._crypto_adapter(raw)
+        base, quote = venue.base_quote(inst.venue_symbol)
+        fallback_raw = f"{base}{quote}"
+        errors: list[str] = []
+        for index, (adapter, symbol) in enumerate([(venue, inst.venue_symbol)] + [(fb, fallback_raw) for fb in crypto.fallback_venues(venue, inst.venue_symbol)]):
+            try:
+                depth = adapter.fetch_depth(symbol, limit=limit)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{adapter.name}: {exc}")
+                continue
+            depth["symbol"] = inst.symbol
+            depth["sourceLabel"] = adapter.display_name
+            depth["failover"] = index > 0
+            depth["ok"] = True
+            return depth
+        raise FeedError(f"no depth for {inst.symbol}: {'; '.join(errors)}", source=venue.name)
+
+    def get_trades(self, raw: str, limit: int = 100) -> dict[str, Any]:
+        inst, venue = self._crypto_adapter(raw)
+        base, quote = venue.base_quote(inst.venue_symbol)
+        fallback_raw = f"{base}{quote}"
+        errors: list[str] = []
+        for index, (adapter, symbol) in enumerate([(venue, inst.venue_symbol)] + [(fb, fallback_raw) for fb in crypto.fallback_venues(venue, inst.venue_symbol)]):
+            try:
+                trades = adapter.fetch_trades(symbol, limit=limit)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{adapter.name}: {exc}")
+                continue
+            if not trades:
+                errors.append(f"{adapter.name}: empty")
+                continue
+            return {"ok": True, "symbol": inst.symbol, "trades": trades, "source": adapter.name, "sourceLabel": adapter.display_name, "failover": index > 0, "errors": errors}
+        raise FeedError(f"no trades for {inst.symbol}: {'; '.join(errors)}", source=venue.name)
+
+    def get_derivatives(self, raw: str) -> dict[str, Any]:
+        inst, venue = self._crypto_adapter(raw)
+        cache_key = f"derivatives:{inst.symbol}"
+        cached = self.cache.get(cache_key)
+        if cached is not None:
+            return cached
+        base, quote = venue.base_quote(inst.venue_symbol)
+        candidates: list[tuple[crypto.CryptoVenue, str]] = [(venue, inst.venue_symbol)]
+        if venue.market == "spot":
+            derivative_map = {
+                "binance": ("binance_futures", "okx_swap", "hyperliquid", "bybit_futures"),
+                "bybit": ("bybit_futures", "okx_swap", "hyperliquid"),
+                "okx": ("okx_swap", "hyperliquid", "bybit_futures"),
+                "mexc": ("okx_swap", "hyperliquid", "bybit_futures"),
+                "kucoin": ("okx_swap", "hyperliquid", "bybit_futures"),
+            }
+            for derivative_name in derivative_map.get(venue.name, ("okx_swap", "hyperliquid")):
+                derivative_venue = crypto.VENUES.get(derivative_name)
+                if derivative_venue is not None and all(derivative_venue.name != item[0].name for item in candidates):
+                    candidates.append((derivative_venue, f"{base}{quote}"))
+        for fallback in crypto.fallback_venues(venue, inst.venue_symbol):
+            if fallback.market != "spot" and all(fallback.name != item[0].name for item in candidates):
+                candidates.append((fallback, f"{base}{quote}"))
+        funding = None
+        open_interest = None
+        mark = None
+        errors: list[str] = []
+        used_venue = venue
+        for adapter, symbol in candidates:
+            funding = None
+            open_interest = None
+            mark = None
+            for method_name in ("fetch_funding", "fetch_open_interest", "fetch_mark"):
+                try:
+                    value = getattr(adapter, method_name)(symbol)
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"{adapter.name}.{method_name}: {exc}")
+                    value = None
+                if method_name == "fetch_funding":
+                    funding = value
+                elif method_name == "fetch_open_interest":
+                    open_interest = value
+                else:
+                    mark = value
+            if any(value is not None for value in (funding, open_interest, mark)):
+                used_venue = adapter
+                break
+        available = any(value is not None for value in (funding, open_interest, mark))
+        payload = {
+            "ok": True,
+            "symbol": inst.symbol,
+            "available": available,
+            "funding": funding,
+            "openInterest": open_interest,
+            "mark": mark,
+            "source": used_venue.name,
+            "sourceLabel": used_venue.display_name,
+            "errors": errors,
+            "reason": None if available else "no public derivatives feed for this symbol",
+        }
+        self.cache.set(cache_key, payload, 15.0)
+        return payload
+
+    def get_liquidations(self, raw: str, timeframe: str = "60", limit: int = 200) -> dict[str, Any]:
+        inst, venue = self._crypto_adapter(raw)
+        bars_payload = self.get_bars(inst.symbol, timeframe, limit=limit)
+        levels = analytics.liquidation_levels(bars_payload["bars"])
+        return {
+            "ok": True,
+            "symbol": inst.symbol,
+            "timeframe": normalize_timeframe(timeframe),
+            "source": venue.name,
+            "sourceLabel": venue.display_name,
+            "estimated": True,
+            "levels": levels.get("levels") or [],
+            "lastPrice": levels.get("lastPrice"),
+            "step": levels.get("step"),
+            "method": levels.get("method"),
+            "note": "Estimated from public OHLCV and typical leverage tiers; not an exchange liquidation feed.",
+        }
+
+    def get_footprint(self, raw: str, timeframe: str = "5", limit: int = 24) -> dict[str, Any]:
+        inst, venue = self._crypto_adapter(raw)
+        cache_key = f"footprint:{inst.symbol}:{normalize_timeframe(timeframe)}:{limit}"
+        cached = self.cache.get(cache_key)
+        if cached is not None:
+            return cached
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            bars_future = pool.submit(self.get_bars, inst.symbol, timeframe, limit=limit)
+            trades_future = pool.submit(self.get_trades, inst.symbol, limit=1000)
+            bars_payload = bars_future.result()
+            trades_payload = trades_future.result()
+        footprint = analytics.footprint_from_trades(bars_payload["bars"], trades_payload["trades"], bucket_count=24)
+        payload = {
+            "ok": True,
+            "symbol": inst.symbol,
+            "timeframe": normalize_timeframe(timeframe),
+            "source": venue.name,
+            "sourceLabel": venue.display_name,
+            "bars": footprint,
+            "partial": True,
+            "note": "Built from recent public trades; coverage is shown per bar.",
+        }
+        self.cache.set(cache_key, payload, 5.0)
+        return payload
+
+    def get_orderflow(self, raw: str, timeframe: str = "5", limit: int = 100) -> dict[str, Any]:
+        inst, venue = self._crypto_adapter(raw)
+        cache_key = f"orderflow:{inst.symbol}:{normalize_timeframe(timeframe)}:{limit}"
+        cached = self.cache.get(cache_key)
+        if cached is not None:
+            return cached
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            bars_future = pool.submit(self.get_bars, inst.symbol, timeframe, limit=limit)
+            trades_future = pool.submit(self.get_trades, inst.symbol, limit=500)
+            depth_future = pool.submit(self.get_depth, inst.symbol, limit=50)
+            bars_payload = bars_future.result()
+            try:
+                trades = trades_future.result()["trades"]
+            except Exception:  # noqa: BLE001
+                trades = []
+            try:
+                depth = depth_future.result()
+            except Exception:  # noqa: BLE001
+                depth = None
+        metrics = analytics.orderflow_metrics(bars_payload["bars"], trades, depth)
+        payload = {
+            "ok": True,
+            "symbol": inst.symbol,
+            "timeframe": normalize_timeframe(timeframe),
+            "source": venue.name,
+            "sourceLabel": venue.display_name,
+            "metrics": metrics,
+            "depth": depth,
+            "trades": trades[:100],
+        }
+        self.cache.set(cache_key, payload, 5.0)
+        return payload
+
+    def get_gex(self, raw: str, expiration: int | None = None) -> dict[str, Any]:
+        inst = self.get_instrument(raw)
+        if inst.asset_class not in {"stock", "index"} or inst.market not in {"us_equity", "index"}:
+            raise FeedError("GEX is available for US-listed equities and indices", code="unsupported")
+        ticker = inst.symbol
+        if not ticker.startswith("^") and not ticker.endswith(".US"):
+            ticker = f"{ticker}.US"
+        cache_key = f"gex:{ticker}:{expiration}"
+        cached = self.cache.get(cache_key)
+        if cached is not None:
+            return cached
+        from src.data_gateway import get_gateway
+
+        result = get_gateway().options_chain(ticker, expiration, full=True)
+        if not result.get("ok"):
+            raise FeedError(str(result.get("error") or "options chain unavailable"), source="options")
+        gex = analytics.compute_gex(result)
+        gex["source"] = result.get("source")
+        gex["ticker"] = inst.symbol
+        self.cache.set(cache_key, gex, 60.0)
+        return gex
+
+    # -- public endpoints ----------------------------------------------
+    def get_public_catalog(self) -> list[dict[str, Any]]:
+        return public_endpoints.catalog()
+
+    def get_public_endpoint(self, endpoint_id: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        cache_key = f"public:{endpoint_id}:{json.dumps(params or {}, sort_keys=True, default=str)}"
+        cached = self.cache.get(cache_key)
+        if cached is not None:
+            return cached
+        payload = public_endpoints.fetch_public_endpoint(endpoint_id, params)
+        self.cache.set(cache_key, payload, 30.0)
+        return payload
+
+    # -- screener / news / calendar ------------------------------------
+    DEFAULT_SCREENER_SYMBOLS: tuple[str, ...] = (
+        "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT",
+        "ADAUSDT", "AVAXUSDT", "LINKUSDT", "LTCUSDT", "AAPL", "MSFT", "NVDA",
+        "TSLA", "AMZN", "GOOGL", "META", "SPY", "QQQ", "EURUSD", "XAUUSD",
+    )
+
+    def get_screener(self, symbols: list[str], *, timeframe: str = "D", limit: int = 120) -> dict[str, Any]:
+        cleaned = [str(symbol).strip() for symbol in symbols if str(symbol).strip()][:40]
+        if not cleaned:
+            cleaned = list(self.DEFAULT_SCREENER_SYMBOLS)
+        cache_key = f"screener:{normalize_timeframe(timeframe)}:{limit}:{','.join(cleaned)}"
+        cached = self.cache.get(cache_key)
+        if cached is not None:
+            return cached
+        rows: list[dict[str, Any]] = []
+        def fetch(symbol: str) -> tuple[str, list[dict[str, Any]] | Exception]:
+            try:
+                return symbol, self.get_bars(symbol, timeframe, limit=limit)["bars"]
+            except Exception as exc:  # noqa: BLE001
+                return symbol, exc
+        with ThreadPoolExecutor(max_workers=min(8, len(cleaned))) as pool:
+            fetched = list(pool.map(fetch, cleaned))
+        for symbol, result in fetched:
+            if isinstance(result, Exception):
+                rows.append({"symbol": symbol, "ok": False, "error": str(result)})
+                continue
+            bars = result
+            closes = [bar["close"] for bar in bars]
+            volumes = [bar["volume"] for bar in bars]
+            if len(closes) < 20:
+                rows.append({"symbol": symbol, "ok": False, "error": "not enough bars"})
+                continue
+            def sma(values: list[float], period: int) -> float | None:
+                return sum(values[-period:]) / period if len(values) >= period else None
+            def ema(values: list[float], period: int) -> float:
+                k = 2.0 / (period + 1.0)
+                value = values[0]
+                for item in values[1:]:
+                    value = item * k + value * (1 - k)
+                return value
+            def rsi(values: list[float], period: int = 14) -> float | None:
+                if len(values) <= period:
+                    return None
+                gains = []
+                losses = []
+                for index in range(-period, 0):
+                    delta = values[index] - values[index - 1]
+                    gains.append(max(delta, 0.0))
+                    losses.append(max(-delta, 0.0))
+                avg_gain = sum(gains) / period
+                avg_loss = sum(losses) / period
+                if avg_loss == 0:
+                    return 100.0
+                rs = avg_gain / avg_loss
+                return 100.0 - 100.0 / (1.0 + rs)
+            last = closes[-1]
+            ema12 = ema(closes[-60:], 12)
+            ema26 = ema(closes[-60:], 26)
+            macd = ema12 - ema26
+            signal = ema([ema(closes[max(0, i - 25):i + 1], 12) - ema(closes[max(0, i - 25):i + 1], 26) for i in range(max(26, len(closes) - 35), len(closes))], 9) if len(closes) >= 35 else macd
+            sma20 = sma(closes, 20)
+            sma50 = sma(closes, 50)
+            rsi14 = rsi(closes, 14)
+            avg_volume = sum(volumes[-20:]) / min(20, len(volumes)) if volumes else 0.0
+            rvol = (volumes[-1] / avg_volume) if avg_volume > 0 else None
+            flags: list[str] = []
+            if rsi14 is not None and rsi14 >= 70:
+                flags.append("overbought")
+            if rsi14 is not None and rsi14 <= 30:
+                flags.append("oversold")
+            if sma20 and sma50 and sma20 > sma50:
+                flags.append("uptrend")
+            if sma20 and sma50 and sma20 < sma50:
+                flags.append("downtrend")
+            if macd > signal:
+                flags.append("macd_bull")
+            else:
+                flags.append("macd_bear")
+            if rvol is not None and rvol >= 2:
+                flags.append("volume_spike")
+            rows.append({
+                "symbol": symbol,
+                "ok": True,
+                "price": last,
+                "changePercent": ((last - closes[-2]) / closes[-2] * 100.0) if len(closes) > 1 and closes[-2] else None,
+                "rsi": rsi14,
+                "macd": macd,
+                "macdSignal": signal,
+                "ema12": ema12,
+                "ema26": ema26,
+                "sma20": sma20,
+                "sma50": sma50,
+                "rvol": rvol,
+                "flags": flags,
+            })
+        payload = {"ok": True, "timeframe": normalize_timeframe(timeframe), "rows": rows}
+        self.cache.set(cache_key, payload, 30.0)
+        return payload
+
+    def get_news(self, raw: str, limit: int = 12) -> dict[str, Any]:
+        inst = self.get_instrument(raw)
+        if inst.asset_class not in {"stock", "index"}:
+            return {"ok": True, "symbol": inst.symbol, "items": [], "note": "News feed is wired for equities and indices."}
+        try:
+            from backtest.loaders import yahoo_client
+
+            items = yahoo_client.search_news(inst.symbol, max(1, min(30, limit)))
+        except Exception as exc:  # noqa: BLE001
+            raise FeedError(f"news unavailable: {exc}", source="yahoo") from exc
+        normalized = []
+        for item in items or []:
+            if not isinstance(item, dict):
+                continue
+            normalized.append({
+                "title": item.get("title"),
+                "publisher": item.get("publisher"),
+                "link": item.get("link") or item.get("url"),
+                "publishedAt": item.get("providerPublishTime") or item.get("publishedAt"),
+                "summary": item.get("summary"),
+            })
+        return {"ok": True, "symbol": inst.symbol, "items": normalized[:limit], "source": "yahoo"}
+
+    def cache_stats(self) -> dict[str, Any]:
+        return {"bars": self.cache.stats(), "quotes": self.quote_cache.stats(), "meta": self.meta_cache.stats()}
+
+
+_service: MarketFeedService | None = None
+_service_lock = threading.Lock()
+
+
+def get_market_feed() -> MarketFeedService:
+    global _service
+    with _service_lock:
+        if _service is None:
+            _service = MarketFeedService()
+        return _service
