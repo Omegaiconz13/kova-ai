@@ -327,6 +327,9 @@ register_markets_routes(app, require_auth)
 from src.api.market_feed_routes import register_market_feed_routes  # noqa: E402
 register_market_feed_routes(app, require_auth)
 
+from src.api.agent_routes import register_agent_routes  # noqa: E402
+register_agent_routes(app)
+
 # --- AI chart drawing (drawings from natural language + screenshot) ---
 from src.api.chart_ai_routes import register_chart_ai_routes  # noqa: E402
 register_chart_ai_routes(app, require_auth)

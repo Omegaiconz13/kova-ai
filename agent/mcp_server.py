@@ -3106,6 +3106,181 @@ def research_lab(action: str, request: dict | None = None) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Unified market-feed chart tools
+# ---------------------------------------------------------------------------
+
+
+def _market_feed():
+    from src.market_feed.service import get_market_feed
+
+    return get_market_feed()
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def chart_state(symbol: str, timeframe: str = "D", limit: int = 120) -> str:
+    """Return instrument metadata, quote and a bar summary for a chart symbol.
+
+    Args:
+        symbol: Ticker, e.g. BTCUSDT, AAPL, EURUSD, XAUUSD, ^GSPC, GC=F.
+        timeframe: Vela timeframe code (1, 5, 60, 240, D, W, M, ...).
+        limit: Number of bars to summarize (1-5000).
+    """
+    try:
+        feed = _market_feed()
+        instrument = feed.get_instrument(symbol)
+        quote = feed.get_quote(symbol)
+        bars_payload = feed.get_bars(symbol, timeframe, limit=limit)
+        bars = bars_payload.get("bars") or []
+        closes = [bar.get("close") for bar in bars if isinstance(bar, dict) and bar.get("close") is not None]
+        change = None
+        change_pct = None
+        if len(closes) >= 2 and closes[0]:
+            change = closes[-1] - closes[0]
+            change_pct = (change / closes[0]) * 100.0
+        return _json_ok(
+            symbol=instrument.symbol,
+            timeframe=bars_payload.get("timeframe"),
+            instrument=instrument.to_dict(),
+            quote=quote,
+            bars={
+                "count": len(bars),
+                "first": bars[0] if bars else None,
+                "last": bars[-1] if bars else None,
+                "change": change,
+                "changePercent": change_pct,
+            },
+            source=bars_payload.get("source"),
+            sourceLabel=bars_payload.get("sourceLabel"),
+            delayMinutes=bars_payload.get("delayMinutes"),
+            failover=bars_payload.get("failover"),
+        )
+    except Exception as exc:  # noqa: BLE001 - MCP tools return structured errors
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def chart_bars(
+    symbol: str,
+    timeframe: str = "D",
+    limit: int = 200,
+    from_ms: int | None = None,
+    to_ms: int | None = None,
+) -> str:
+    """Return normalized OHLCV bars from the unified market feed.
+
+    Args:
+        symbol: Ticker, e.g. BTCUSDT, AAPL, EURUSD, XAUUSD, ^GSPC, GC=F.
+        timeframe: Vela timeframe code (1, 5, 60, 240, D, W, M, ...).
+        limit: Maximum bars (1-5000).
+        from_ms: Optional inclusive start time in epoch milliseconds.
+        to_ms: Optional inclusive end time in epoch milliseconds.
+    """
+    try:
+        payload = _market_feed().get_bars(symbol, timeframe, limit=limit, start_ms=from_ms, end_ms=to_ms)
+        return _json_ok(**payload)
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def footprint(symbol: str, timeframe: str = "5", limit: int = 24) -> str:
+    """Return recent-trade footprint buckets for the latest bars.
+
+    Args:
+        symbol: Crypto ticker, e.g. BTCUSDT.
+        timeframe: Vela timeframe code for the bars.
+        limit: Number of recent bars (1-120).
+    """
+    try:
+        return _json_ok(**_market_feed().get_footprint(symbol, timeframe=timeframe, limit=limit))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def gex_report(symbol: str, expiration: int | None = None) -> str:
+    """Return dealer gamma exposure by strike for a US equity or index.
+
+    Args:
+        symbol: US ticker or index, e.g. AAPL, SPY, ^GSPC.
+        expiration: Optional option expiration (epoch seconds or milliseconds).
+    """
+    try:
+        return _json_ok(**_market_feed().get_gex(symbol, expiration=expiration))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def derivatives(symbol: str) -> str:
+    """Return funding, open interest and mark price for a crypto symbol.
+
+    Args:
+        symbol: Crypto ticker, e.g. BTCUSDT or BTCUSDT.P.
+    """
+    try:
+        return _json_ok(**_market_feed().get_derivatives(symbol))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def liquidations(symbol: str, timeframe: str = "60", limit: int = 200) -> str:
+    """Return estimated liquidation clusters from OHLCV and leverage tiers.
+
+    Args:
+        symbol: Crypto ticker, e.g. BTCUSDT.
+        timeframe: Vela timeframe code for the bars.
+        limit: Number of bars used in the estimate (1-500).
+    """
+    try:
+        return _json_ok(**_market_feed().get_liquidations(symbol, timeframe=timeframe, limit=limit))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def liquidation_levels(symbol: str, timeframe: str = "60", limit: int = 200) -> str:
+    """Return a compact liquidation-level list for chart overlays.
+
+    Args:
+        symbol: Crypto ticker, e.g. BTCUSDT.
+        timeframe: Vela timeframe code for the bars.
+        limit: Number of bars used in the estimate (1-500).
+    """
+    try:
+        payload = _market_feed().get_liquidations(symbol, timeframe=timeframe, limit=limit)
+        return _json_ok(
+            symbol=payload.get("symbol"),
+            timeframe=payload.get("timeframe"),
+            source=payload.get("source"),
+            sourceLabel=payload.get("sourceLabel"),
+            estimated=payload.get("estimated"),
+            lastPrice=payload.get("lastPrice"),
+            step=payload.get("step"),
+            method=payload.get("method"),
+            levels=payload.get("levels") or [],
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def screener(symbols: list[str] | None = None, timeframe: str = "D", limit: int = 120) -> str:
+    """Scan a symbol universe for momentum, RSI and volume flags.
+
+    Args:
+        symbols: Optional tickers; omitted scans the default multi-asset universe.
+        timeframe: Vela timeframe code for the scan.
+        limit: Bars per symbol (20-500).
+    """
+    try:
+        return _json_ok(**_market_feed().get_screener(symbols or [], timeframe=timeframe, limit=limit))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
