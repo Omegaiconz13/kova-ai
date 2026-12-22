@@ -20,6 +20,7 @@ from .timeframes import (
     STANDARD_TIMEFRAMES,
     aggregate_bars,
     base_timeframe_for,
+    is_intraday,
     normalize_timeframe,
     parse_timeframe,
     timeframe_ms,
@@ -149,22 +150,24 @@ def _build_catalog() -> list[dict[str, Any]]:
         ("6A=F", "Australian Dollar Futures", "CME", 100000.0, "USD"),
         ("6C=F", "Canadian Dollar Futures", "CME", 100000.0, "USD"),
         ("6S=F", "Swiss Franc Futures", "CME", 125000.0, "USD"),
+        ("XAUUSD", "Gold Futures", "COMEX", 100.0, "USD"),
+        ("XAGUSD", "Silver Futures", "COMEX", 5000.0, "USD"),
     ]
     for ticker, name, exch, unit, ccy in futures:
         items.append(_catalog_item(ticker, name, asset_class="futures", exchange=exch, prefix=exch, timezone_name="America/Chicago", session="1700-1600", session_extended=None, currency=ccy, market="futures", contract_unit=unit, logo_key=ticker))
 
     fx = [
-        ("EURUSD=X", "Euro / US Dollar"), ("GBPUSD=X", "British Pound / US Dollar"),
-        ("USDJPY=X", "US Dollar / Japanese Yen"), ("AUDUSD=X", "Australian Dollar / US Dollar"),
-        ("USDCAD=X", "US Dollar / Canadian Dollar"), ("USDCHF=X", "US Dollar / Swiss Franc"),
-        ("NZDUSD=X", "New Zealand Dollar / US Dollar"), ("EURGBP=X", "Euro / British Pound"),
-        ("EURJPY=X", "Euro / Japanese Yen"), ("GBPJPY=X", "British Pound / Japanese Yen"),
-        ("USDCNH=X", "US Dollar / Offshore Yuan"), ("USDHKD=X", "US Dollar / Hong Kong Dollar"),
-        ("USDZAR=X", "US Dollar / South African Rand"), ("USDMXN=X", "US Dollar / Mexican Peso"),
-        ("USDSGD=X", "US Dollar / Singapore Dollar"), ("USDINR=X", "US Dollar / Indian Rupee"),
-        ("USDTRY=X", "US Dollar / Turkish Lira"), ("USDBRL=X", "US Dollar / Brazilian Real"),
-        ("USDKRW=X", "US Dollar / South Korean Won"), ("USDSEK=X", "US Dollar / Swedish Krona"),
-        ("USDNOK=X", "US Dollar / Norwegian Krone"), ("USDPLN=X", "US Dollar / Polish Zloty"),
+        ("EURUSD", "Euro / US Dollar"), ("GBPUSD", "British Pound / US Dollar"),
+        ("USDJPY", "US Dollar / Japanese Yen"), ("AUDUSD", "Australian Dollar / US Dollar"),
+        ("USDCAD", "US Dollar / Canadian Dollar"), ("USDCHF", "US Dollar / Swiss Franc"),
+        ("NZDUSD", "New Zealand Dollar / US Dollar"), ("EURGBP", "Euro / British Pound"),
+        ("EURJPY", "Euro / Japanese Yen"), ("GBPJPY", "British Pound / Japanese Yen"),
+        ("USDCNH", "US Dollar / Offshore Yuan"), ("USDHKD", "US Dollar / Hong Kong Dollar"),
+        ("USDZAR", "US Dollar / South African Rand"), ("USDMXN", "US Dollar / Mexican Peso"),
+        ("USDSGD", "US Dollar / Singapore Dollar"), ("USDINR", "US Dollar / Indian Rupee"),
+        ("USDTRY", "US Dollar / Turkish Lira"), ("USDBRL", "US Dollar / Brazilian Real"),
+        ("USDKRW", "US Dollar / South Korean Won"), ("USDSEK", "US Dollar / Swedish Krona"),
+        ("USDNOK", "US Dollar / Norwegian Krone"), ("USDPLN", "US Dollar / Polish Zloty"),
     ]
     for ticker, name in fx:
         items.append(_catalog_item(ticker, name, asset_class="forex", exchange="FX", prefix="FX", timezone_name="UTC", session="24x7", session_extended=None, currency="USD", market="forex", volume=False, pricescale=100000, mintick=0.00001, logo_key=ticker))
@@ -251,6 +254,10 @@ def _canonical_symbol(raw: str) -> str:
         compact = text.replace("/", "")
         if len(compact) == 6 and compact.isalpha():
             text = compact
+    if text.endswith("=X"):
+        base = text[:-2]
+        if len(base) == 6 and base.isalpha() and base[:3] in _CURRENCIES and base[3:] in _CURRENCIES:
+            text = base
     return text
 
 
@@ -342,6 +349,10 @@ def _yahoo_symbol(symbol: str) -> str:
         return symbol
     if symbol.endswith(".US"):
         return symbol[:-3].replace(".", "-")
+    if symbol.endswith(".SH") and symbol[:6].isdigit():
+        return symbol[:-3] + ".SS"
+    if symbol.endswith(".HK") and symbol[:-3].isdigit():
+        return f"{symbol[:-3].lstrip('0').zfill(4)}.HK"
     if "." in symbol and len(symbol) <= 7 and symbol.rsplit(".", 1)[1].isalpha() and not symbol.endswith((".SH", ".SZ", ".HK", ".L", ".PA", ".DE", ".AS", ".MI", ".SW", ".WA", ".T", ".KS", ".KQ", ".NS", ".BO", ".TO", ".V", ".VN", ".TW", ".TWO", ".SA", ".BA")):
         return symbol.replace(".", "-")
     return symbol
@@ -428,12 +439,30 @@ def _ratio_for(target: str, base_tf: str, base_ms: int) -> int:
     return 1
 
 
+_YAHOO_INTRADAY_LOOKBACK_MS: dict[int, int] = {
+    60_000: 29 * 86400_000,
+    300_000: 59 * 86400_000,
+    900_000: 59 * 86400_000,
+    1_800_000: 59 * 86400_000,
+    3_600_000: 729 * 86400_000,
+}
+
+
 def _date_range(limit: int, base_ms: int, start_ms: int | None, end_ms: int | None) -> tuple[str, str, int, int]:
     end = end_ms if end_ms is not None else _now_ms()
     if start_ms is not None:
         start = start_ms
     else:
-        span = max(base_ms * max(limit, 2) * (1.7 if base_ms >= 86400_000 else 1.25), 86400_000)
+        if base_ms >= 86400_000:
+            span = base_ms * max(limit, 2) * 1.7
+        else:
+            # Equities trade ~6.5h/day, 5 days/week; a 5x calendar buffer keeps
+            # intraday requests near the requested bar count.
+            span = base_ms * max(limit, 2) * 5.0
+            lookback = _YAHOO_INTRADAY_LOOKBACK_MS.get(base_ms)
+            if lookback is not None:
+                span = min(span, lookback)
+        span = max(span, 86400_000)
         start = end - int(span)
     start_dt = datetime.fromtimestamp(start / 1000.0, tz=timezone.utc).date()
     end_dt = datetime.fromtimestamp(end / 1000.0, tz=timezone.utc).date()
@@ -508,6 +537,8 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
         if daily:
             local = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).astimezone(ZoneInfo(exchange_tz))
             ms = int(datetime(local.year, local.month, local.day, tzinfo=timezone.utc).timestamp() * 1000)
+        elif base_ms > 0 and is_intraday(base_tf):
+            ms -= ms % base_ms
         out.append({
             "time": ms,
             "open": row.get("open"),

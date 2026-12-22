@@ -262,7 +262,7 @@ def aggregate_bars(
 
 
 def base_timeframe_for(target: str, supported: Iterable[str]) -> str | None:
-    """Pick the finest supported timeframe that can be aggregated to *target*.
+    """Pick the coarsest supported timeframe that divides *target* evenly.
 
     Returns ``None`` when no supported interval divides the target evenly.
     """

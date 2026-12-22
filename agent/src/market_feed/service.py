@@ -630,7 +630,8 @@ class MarketFeedService:
 
     def get_footprint(self, raw: str, timeframe: str = "5", limit: int = 24) -> dict[str, Any]:
         inst, venue = self._crypto_adapter(raw)
-        cache_key = f"footprint:{inst.symbol}:{normalize_timeframe(timeframe)}:{limit}"
+        target = normalize_timeframe(timeframe)
+        cache_key = f"footprint:{inst.symbol}:{target}:{limit}"
         cached = self.cache.get(cache_key)
         if cached is not None:
             return cached
@@ -639,15 +640,42 @@ class MarketFeedService:
             trades_future = pool.submit(self.get_trades, inst.symbol, limit=1000)
             bars_payload = bars_future.result()
             trades_payload = trades_future.result()
-        footprint = analytics.footprint_from_trades(bars_payload["bars"], trades_payload["trades"], bucket_count=24)
+        trades = trades_payload["trades"]
+        footprint = analytics.footprint_from_trades(bars_payload["bars"], trades, bucket_count=24)
+        covered_bars = sum(1 for bar in footprint if bar.get("levels"))
+        total_bars = len(footprint)
+        timeframe_supported = target in {"1", "3", "5"}
+        if not trades:
+            coverage_note = "No recent public trades were returned, so footprint levels are empty."
+        elif covered_bars == 0:
+            coverage_note = (
+                f"Recent public trades did not fall inside the displayed {target} bars; "
+                "the public trade feed only returns the latest 1,000 trades."
+            )
+        elif covered_bars < total_bars:
+            coverage_note = (
+                f"Recent public trades cover {covered_bars} of {total_bars} displayed bars; "
+                "older bars are empty because the public trade feed only returns the latest 1,000 trades."
+            )
+        else:
+            coverage_note = f"Recent public trades cover all {total_bars} displayed bars."
+        if not timeframe_supported:
+            coverage_note += (
+                f" Footprint uses the latest 1,000 public trades (~1-2 minutes of flow), so {target} bars "
+                "older than that window stay empty; use 1m, 3m, or 5m for fuller coverage."
+            )
         payload = {
             "ok": True,
             "symbol": inst.symbol,
-            "timeframe": normalize_timeframe(timeframe),
+            "timeframe": target,
             "source": venue.name,
             "sourceLabel": venue.display_name,
             "bars": footprint,
             "partial": True,
+            "coveredBars": covered_bars,
+            "totalBars": total_bars,
+            "timeframeSupported": timeframe_supported,
+            "coverageNote": coverage_note,
             "note": "Built from recent public trades; coverage is shown per bar.",
         }
         self.cache.set(cache_key, payload, 5.0)
