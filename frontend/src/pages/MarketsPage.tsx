@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Bookmark,
@@ -50,19 +50,15 @@ import {
   type MarketsPanel,
 } from "@/lib/velaKova";
 import {
-  LSE_API_KEY_PROMPT,
-  LSE_SOURCE_LABEL,
-  LSE_STATUS_EVENT,
+  KOVA_MARKET_EVENT,
   PAPER_EVENT,
   bareSymbol,
   formatPrice,
-  getLseStatus,
   isCryptoSymbol,
   loadPaperAccount,
   loadQuote,
   placePaperOrder,
   seedQuoteCache,
-  type LseStatusDetail,
 } from "@/lib/velaKovaMarket";
 
 /* Palette: #000000 page · #0B0B0D surfaces · #141418 editor · #232329 borders
@@ -79,7 +75,7 @@ type IndicatorTemplate = {
 
 type FavoriteIndicator = { id: string; name: string; type: string; inputs?: Record<string, string | number | boolean> };
 
-const FAVORITE_INDICATORS: FavoriteIndicator[] = [
+export const FAVORITE_INDICATORS: FavoriteIndicator[] = [
   { id: "volume", name: "Volume", type: "volume" },
   { id: "ema-9", name: "EMA 9", type: "moving-average", inputs: { maType: "EMA", length: 9 } },
   { id: "ema-21", name: "EMA 21", type: "moving-average", inputs: { maType: "EMA", length: 21 } },
@@ -90,13 +86,13 @@ const FAVORITE_INDICATORS: FavoriteIndicator[] = [
   { id: "kdj", name: "KDJ Stochastic", type: "kdj" },
   { id: "amo", name: "AMO Amount", type: "amo" },
   { id: "smc", name: "Smart Money Concepts", type: "smc" },
-  { id: "patterns", name: "Candlestick Patterns", type: "patterns" },
+  { id: "patterns", name: "Candlestick Patterns", type: "candlestick-patterns" },
   { id: "rsi-div", name: "RSI Divergence", type: "rsi-divergence" },
-  { id: "regression", name: "Regression Channel", type: "regression-channel" },
+  { id: "regression", name: "Regression Channel", type: "linear-regression-channel" },
   { id: "cvd", name: "CVD", type: "cvd" },
   { id: "volz", name: "Volume Z-Score", type: "volz" },
   { id: "svwap", name: "Session VWAP", type: "svwap" },
-  { id: "big-trades", name: "Big Trades", type: "big-trades" },
+  { id: "big-trades", name: "Big Trades", type: "bigtrades" },
   { id: "obi", name: "Order Book Imbalance", type: "obi" },
   { id: "micro", name: "Microstructure", type: "micro" },
   { id: "spcvd", name: "SPCVD", type: "spcvd" },
@@ -111,7 +107,7 @@ const WORKSPACE_KEY = "kova_vela_workspaces";
 const TEMPLATE_KEY = "kova_vela_indicator_templates";
 const CHART_TABS_KEY = "kova_vela_chart_tabs_v1";
 
-const DEFAULT_CHART_TABS: ChartTab[] = [
+export const DEFAULT_CHART_TABS: ChartTab[] = [
   { id: "tab-btc", symbol: "BTCUSDT", timeframe: "60" },
   { id: "tab-eurusd", symbol: "EURUSD", timeframe: "60" },
 ];
@@ -238,6 +234,61 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function sameReplayState(a: VelaReplayUiState | null, b: VelaReplayUiState | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.active === b.active &&
+    a.playing === b.playing &&
+    a.cursorTime === b.cursorTime &&
+    a.nextTime === b.nextTime &&
+    a.remaining === b.remaining &&
+    a.intervalMs === b.intervalMs
+  );
+}
+
+function sameReplayAccount(a: ReplayAccountSnapshot | null, b: ReplayAccountSnapshot): boolean {
+  if (!a) return false;
+  if (
+    a.balance !== b.balance ||
+    a.equity !== b.equity ||
+    a.realizedPnl !== b.realizedPnl ||
+    a.unrealizedPnl !== b.unrealizedPnl ||
+    a.winRate !== b.winRate ||
+    a.maxDrawdown !== b.maxDrawdown ||
+    a.profitFactor !== b.profitFactor ||
+    a.totalTrades !== b.totalTrades ||
+    a.lastPrice !== b.lastPrice ||
+    a.trades.length !== b.trades.length ||
+    a.pendingOrders.length !== b.pendingOrders.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.pendingOrders.length; i += 1) {
+    const ao = a.pendingOrders[i]!;
+    const bo = b.pendingOrders[i]!;
+    if (ao.id !== bo.id || ao.side !== bo.side || ao.type !== bo.type || ao.qty !== bo.qty || ao.price !== bo.price) {
+      return false;
+    }
+  }
+  const ap = a.position;
+  const bp = b.position;
+  if (ap === bp) return true;
+  if (!ap || !bp) return false;
+  return (
+    ap.side === bp.side &&
+    ap.qty === bp.qty &&
+    ap.entry === bp.entry &&
+    ap.entryTime === bp.entryTime &&
+    ap.sl === bp.sl &&
+    ap.tp === bp.tp
+  );
+}
+
+function replayMarkerKey(snapshot: ReplayAccountSnapshot): string {
+  return `${snapshot.trades.length}:${snapshot.position?.entryTime ?? 0}:${snapshot.position?.side ?? ""}`;
+}
+
 function ToolButton({
   label,
   onClick,
@@ -292,16 +343,6 @@ export function MarketsPage() {
     return () => window.removeEventListener(KOVA_STATUS_EVENT, onStatus);
   }, []);
 
-  // Legacy LSE status remains for the API-key/source-disabled prompt.
-  useEffect(() => {
-    const onStatus = (event: Event) => {
-      const detail = (event as CustomEvent<LseStatusDetail>).detail;
-      if (detail && typeof detail === "object") setLseTick((tick) => tick + 1);
-    };
-    window.addEventListener(LSE_STATUS_EVENT, onStatus);
-    return () => window.removeEventListener(LSE_STATUS_EVENT, onStatus);
-  }, []);
-
   // Toolbar overlays share one store with the Vela topbar actions.
   const [panel, setPanel] = useState<MarketsPanel>(() => getMarketsPanel());
   useEffect(() => subscribeMarketsPanel(setPanel), []);
@@ -334,8 +375,6 @@ export function MarketsPage() {
       /* storage full or blocked */
     }
   }, [activeTabId, tabs]);
-  const [, setLseTick] = useState(0);
-  const [dismissedLse, setDismissedLse] = useState<string | null>(null);
   const [chartError, setChartError] = useState<string | null>(null);
   const [quickBar, setQuickBar] = useState(() => loadPaperAccount().quickBar);
   const [quickBarBusy, setQuickBarBusy] = useState(false);
@@ -372,7 +411,10 @@ export function MarketsPage() {
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [indicatorStatus, setIndicatorStatus] = useState<string | null>(null);
 
-  const refreshReplay = () => setReplay(chartRef.current?.getReplayState() ?? null);
+  const refreshReplay = () => {
+    const next = chartRef.current?.getReplayState() ?? null;
+    setReplay((prev) => (sameReplayState(prev, next) ? prev : next));
+  };
 
   // Entering replay rewinds the loaded history once, loads the same history for
   // the replay paper account, then polls the workspace replay state while the
@@ -383,6 +425,7 @@ export function MarketsPage() {
     const chart = chartRef.current;
     if (!chart) return;
     let cancelled = false;
+    let loadSeq = 0;
 
     setReplayError(null);
     setReplayStatus(null);
@@ -391,9 +434,10 @@ export function MarketsPage() {
       const activeTf = chart.getTimeframe() || "60";
       const key = `${activeSymbol}:${activeTf}`;
       if (replayBarsKeyRef.current === key && replayBarsRef.current.length) return;
+      const seq = ++loadSeq;
       try {
         const bars = await replayProvider.getBars(activeSymbol, activeTf, { limit: 500 });
-        if (cancelled) return;
+        if (cancelled || seq !== loadSeq) return;
         replayBarsRef.current = bars.map((bar) => ({
           time: bar.time,
           open: bar.open,
@@ -406,14 +450,24 @@ export function MarketsPage() {
         if (!replayEngineRef.current) replayEngineRef.current = new ReplayTradingEngine();
         replayEngineRef.current.reset();
         replayMarkerKeyRef.current = "";
-        setReplayAccount(replayEngineRef.current.getSnapshot());
+        setReplayAccount(replayEngineRef.current.getCardSnapshot());
         chart.clearReplayMarkers();
       } catch (err) {
-        if (!cancelled) setReplayStatus(`Replay history unavailable: ${errorText(err)}`);
+        if (!cancelled && seq === loadSeq) setReplayStatus(`Replay history unavailable: ${errorText(err)}`);
       }
     };
     const current = chart.getReplayState();
     if (!current?.active) {
+      // Entering replay always starts from a clean paper account and fresh
+      // history for the active market, even when the previous session cached
+      // the same symbol and timeframe.
+      if (!replayEngineRef.current) replayEngineRef.current = new ReplayTradingEngine();
+      replayEngineRef.current.reset();
+      replayBarsRef.current = [];
+      replayBarsKeyRef.current = "";
+      replayMarkerKeyRef.current = "";
+      setReplayAccount(replayEngineRef.current.getCardSnapshot());
+      chart.clearReplayMarkers();
       setReplayStarting(true);
       void chart
         .startReplay()
@@ -421,7 +475,8 @@ export function MarketsPage() {
           if (cancelled) return;
           if (!started) setReplayError("No loaded history to replay yet.");
           else await loadBars();
-          setReplay(chart.getReplayState());
+          const next = chart.getReplayState();
+          setReplay((prev) => (sameReplayState(prev, next) ? prev : next));
         })
         .catch((err) => {
           if (!cancelled) setReplayError(errorText(err));
@@ -433,17 +488,22 @@ export function MarketsPage() {
       void loadBars();
     }
 
+    const onMarketChange = () => {
+      if (!cancelled) void loadBars();
+    };
+    window.addEventListener(KOVA_MARKET_EVENT, onMarketChange);
+
     const sync = () => {
       if (cancelled) return;
       const state = chart.getReplayState();
-      setReplay(state);
+      setReplay((prev) => (sameReplayState(prev, state) ? prev : state));
       const engine = replayEngineRef.current;
       const bars = replayBarsRef.current;
       if (state?.active && engine && bars.length) {
         engine.syncToBars(bars, state.cursorTime);
-        const snapshot = engine.getSnapshot();
-        setReplayAccount(snapshot);
-        const markerKey = `${snapshot.trades.length}:${snapshot.position?.entryTime ?? 0}:${snapshot.position?.side ?? ""}:${state.cursorTime ?? 0}`;
+        const snapshot = engine.getCardSnapshot();
+        setReplayAccount((prev) => (sameReplayAccount(prev, snapshot) ? prev : snapshot));
+        const markerKey = replayMarkerKey(snapshot);
         if (markerKey !== replayMarkerKeyRef.current) {
           replayMarkerKeyRef.current = markerKey;
           const markers: Array<{ time: number; price: number; side: "buy" | "sell"; label?: string }> = [];
@@ -479,6 +539,7 @@ export function MarketsPage() {
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener(KOVA_MARKET_EVENT, onMarketChange);
       chart.stopReplay();
       chart.clearReplayMarkers();
       replayMarkerKeyRef.current = "";
@@ -740,7 +801,7 @@ export function MarketsPage() {
   };
 
   const replayPlayPause = () => {
-    chartRef.current?.toggleReplayPlay();
+    chartRef.current?.toggleReplayPlay(replaySpeed);
     refreshReplay();
   };
 
@@ -769,7 +830,7 @@ export function MarketsPage() {
         const state = chart.getReplayState();
         if (replayEngineRef.current && replayBarsRef.current.length) {
           replayEngineRef.current.syncToBars(replayBarsRef.current, state?.cursorTime ?? null);
-          setReplayAccount(replayEngineRef.current.getSnapshot());
+          setReplayAccount(replayEngineRef.current.getCardSnapshot());
         }
       }
     } catch (err) {
@@ -808,7 +869,7 @@ export function MarketsPage() {
       setReplayStatus(result.error ?? "Order rejected.");
       return;
     }
-    setReplayAccount(engine.getSnapshot());
+    setReplayAccount(engine.getCardSnapshot());
     replayMarkerKeyRef.current = "";
     setReplayStatus(
       result.filled
@@ -825,7 +886,7 @@ export function MarketsPage() {
       setReplayStatus("No open replay position to close.");
       return;
     }
-    setReplayAccount(engine.getSnapshot());
+    setReplayAccount(engine.getCardSnapshot());
     replayMarkerKeyRef.current = "";
     setReplayStatus(`Closed replay position @ ${formatPrice(bar.close)}`);
   };
@@ -837,7 +898,7 @@ export function MarketsPage() {
     engine.reset();
     const state = chart.getReplayState();
     engine.syncToBars(replayBarsRef.current, state?.cursorTime ?? null);
-    setReplayAccount(engine.getSnapshot());
+    setReplayAccount(engine.getCardSnapshot());
     replayMarkerKeyRef.current = "";
     chart.clearReplayMarkers();
     setReplayStatus("Replay paper account reset.");
@@ -857,14 +918,14 @@ export function MarketsPage() {
 
   const replayChangeSpeed = (ms: number) => {
     setReplaySpeed(ms);
-    chartRef.current?.playReplay(ms);
+    if (replay?.playing) chartRef.current?.playReplay(ms);
   };
 
   const cancelReplayOrder = (id: string) => {
     const engine = replayEngineRef.current;
     if (!engine) return;
     engine.cancelPending(id);
-    setReplayAccount(engine.getSnapshot());
+    setReplayAccount(engine.getCardSnapshot());
   };
 
   const runReplayBacktest = async () => {
@@ -906,7 +967,16 @@ export function MarketsPage() {
         });
       }
       chartRef.current?.drawReplayMarkers(markers);
-      replayMarkerKeyRef.current = "";
+      // Sync the engine and match the sync loop's key so the 250 ms replay poll
+      // does not redraw (and wipe) the backtest markers on its next tick.
+      const engine = replayEngineRef.current;
+      if (engine) {
+        const state = chartRef.current?.getReplayState();
+        if (state?.active) engine.syncToBars(bars, state.cursorTime);
+        replayMarkerKeyRef.current = replayMarkerKey(engine.getCardSnapshot());
+      } else {
+        replayMarkerKeyRef.current = "";
+      }
       setReplayStatus(`Backtest complete: ${result.trades.length} trade${result.trades.length === 1 ? "" : "s"}.`);
     } catch (err) {
       setReplayStatus(`Backtest failed: ${errorText(err)}`);
@@ -1001,26 +1071,22 @@ export function MarketsPage() {
   };
 
   const addFavoriteIndicator = (item: FavoriteIndicator) => {
-    const added = chartRef.current?.addNativeIndicator(item.type, item.inputs ? { inputs: item.inputs } : undefined);
-    setIndicatorStatus(added ? `Added ${item.name} to the chart.` : "The chart is still loading.");
+    const chart = chartRef.current;
+    if (!chart) {
+      setIndicatorStatus("The chart is still loading.");
+      return;
+    }
+    const added = chart.addNativeIndicator(item.type, item.inputs ? { inputs: item.inputs } : undefined);
+    setIndicatorStatus(added ? `Added ${item.name} to the chart.` : `Could not add ${item.name} to the chart.`);
   };
 
   const activeBare = bareSymbol(symbol);
   const isLseSymbol = Boolean(activeBare) && !isCryptoSymbol(activeBare);
-  const activeLseStatus = isLseSymbol ? getLseStatus(activeBare) : null;
   const activeKovaStatus =
     kovaStatus && (kovaStatus.symbol === symbol || bareSymbol(kovaStatus.symbol) === activeBare)
       ? kovaStatus
       : null;
-  const lsePromptMessage =
-    isLseSymbol && activeLseStatus && activeLseStatus.ok === false
-      ? activeLseStatus.needsApiKey
-        ? LSE_API_KEY_PROMPT
-        : activeLseStatus.message || `LSE Data could not load ${activeBare}.`
-      : null;
-  const lsePromptKey = `${activeBare}:${activeLseStatus?.needsApiKey ? "key" : activeLseStatus?.sourceDisabled ? "off" : "error"}:${lsePromptMessage ?? ""}`;
-  const showLseBanner = Boolean(lsePromptMessage) && dismissedLse !== lsePromptKey;
-  const activeSourceLabel = activeLseStatus?.sourceLabel || LSE_SOURCE_LABEL;
+  const activeSourceLabel = activeKovaStatus?.sourceLabel || (isLseSymbol ? "LSE Data" : "Kova Unified");
 
   return (
     <div
@@ -1091,7 +1157,7 @@ export function MarketsPage() {
                 <span
                   role="status"
                   data-testid="lse-source-badge"
-                  title={`Chart data source: ${activeKovaStatus?.sourceLabel || activeSourceLabel}`}
+                  title={`Chart data source: ${activeSourceLabel}`}
                   className="inline-flex items-center gap-1.5 rounded-md border border-[#232329] bg-[#0B0B0D] px-2 py-1 text-[11px] font-medium text-[#F5F5F7]"
                 >
                   <span
@@ -1101,14 +1167,10 @@ export function MarketsPage() {
                         ? activeKovaStatus.ok
                           ? "bg-[#22C55E]"
                           : "bg-[#E50914]"
-                        : activeLseStatus?.ok
-                          ? "bg-[#22C55E]"
-                          : activeLseStatus
-                            ? "bg-[#E50914]"
-                            : "bg-[#38BDF8]"
+                        : "bg-[#38BDF8]"
                     }`}
                   />
-                  {activeKovaStatus?.sourceLabel || activeSourceLabel}
+                  {activeSourceLabel}
                   {activeKovaStatus?.delayMinutes ? (
                     <span className="rounded bg-[#141418] px-1 py-0.5 text-[10px] font-semibold text-[#F5F5F7]">
                       Delayed {activeKovaStatus.delayMinutes}m
@@ -1120,33 +1182,6 @@ export function MarketsPage() {
                     </span>
                   ) : null}
                 </span>
-              </div>
-            )}
-            {showLseBanner && lsePromptMessage && (
-              <div
-                role="status"
-                data-testid="lse-data-banner"
-                className="pointer-events-auto absolute left-1/2 top-24 z-40 flex w-[min(92%,540px)] -translate-x-1/2 items-start gap-2 rounded-lg border border-[#38BDF8]/45 bg-[#0B0B0D] px-3 py-2 text-[11.5px] leading-relaxed text-[#F5F5F7] shadow-2xl"
-              >
-                <span className="flex-1">
-                  {lsePromptMessage}
-                  {(activeLseStatus?.needsApiKey || activeLseStatus?.sourceDisabled) && (
-                    <>
-                      {" "}
-                      <Link to="/settings?tab=data" className="font-semibold text-[#38BDF8] underline hover:text-[#5CC8FF]">
-                        Open Settings
-                      </Link>
-                    </>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Dismiss LSE Data notice"
-                  onClick={() => setDismissedLse(lsePromptKey)}
-                  className="rounded p-0.5 text-[#8E8E95] transition-colors hover:bg-white/5 hover:text-[#F5F5F7]"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
               </div>
             )}
             {chartError && (

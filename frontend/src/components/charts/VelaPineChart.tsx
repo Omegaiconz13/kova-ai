@@ -190,20 +190,16 @@ export type VelaPineChartHandle = {
   getTimeframe: () => string;
   /** Rewind the active workspace to about 30% of its loaded history. */
   startReplay: () => Promise<boolean>;
- /** Current replay state of the active workspace, or null before boot. */
+  /** Current replay state of the active workspace, or null before boot. */
   getReplayState: () => VelaReplayUiState | null;
-  /** Play or pause bar replay at a brisk 800 ms per bar. */
-  toggleReplayPlay: () => void;
+  /** Play or pause bar replay; resumes at `intervalMs` ms per bar (default 800). */
+  toggleReplayPlay: (intervalMs?: number) => void;
   /** Play replay at a chosen pace in milliseconds per bar. */
   playReplay: (intervalMs: number) => void;
   /** Reveal one bar while replay is paused. */
   stepReplay: () => void;
   /** Rewind one bar while replay is paused. */
   stepReplayBack: () => Promise<boolean>;
-  /** Seek replay to an epoch-ms timestamp. */
-  jumpReplayTo: (timeMs: number) => Promise<boolean>;
-  /** Loaded replay bounds, or null before boot. */
-  getReplayBounds: () => { first: number; last: number } | null;
   /** Leave replay and restore live history. */
   stopReplay: () => void;
   /** The workspace document for a saved workspace preset. */
@@ -1298,11 +1294,11 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             intervalMs: state.intervalMs,
           };
         },
-        toggleReplayPlay(): void {
+        toggleReplayPlay(intervalMs = 800): void {
           const replay = workspaceRef.current?.replay;
           if (!replay) return;
           if (replay.state.playing) replay.pause();
-          else replay.play(800);
+          else replay.play(Math.max(50, Math.min(10_000, Math.round(intervalMs))));
         },
         playReplay(intervalMs: number): void {
           const replay = workspaceRef.current?.replay;
@@ -1318,23 +1314,11 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           const state = workspace.replay.state;
           const bounds = workspace.replay.bounds;
           if (!state.active || state.cursorTime == null || !bounds) return false;
+          const prevCursorTime = state.cursorTime;
           const step = replayIntervalMs(workspace.active.timeframe ?? "60");
-          const from = Math.max(bounds.first, state.cursorTime - step);
+          const from = Math.max(bounds.first, prevCursorTime - step);
           await workspace.replay.start({ from });
-          return workspace.replay.state.active;
-        },
-        async jumpReplayTo(timeMs: number): Promise<boolean> {
-          const workspace = workspaceRef.current;
-          if (!workspace || !Number.isFinite(timeMs)) return false;
-          const bounds = workspace.replay.bounds;
-          if (!bounds) return false;
-          const from = Math.max(bounds.first, Math.min(bounds.last, timeMs));
-          await workspace.replay.start({ from });
-          return workspace.replay.state.active;
-        },
-        getReplayBounds(): { first: number; last: number } | null {
-          const bounds = workspaceRef.current?.replay.bounds;
-          return bounds ? { first: bounds.first, last: bounds.last } : null;
+          return workspace.replay.state.active && workspace.replay.state.cursorTime !== prevCursorTime;
         },
         stopReplay(): void {
           workspaceRef.current?.replay.stop();
@@ -1368,7 +1352,9 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             // Use the shell context so the add is recorded in workspace history
             // and Undo/Redo light up after a favorite indicator is inserted.
             workspace.context().addNativeIndicator(type, options);
-            return true;
+            // Vela returns a fail-soft handle for unregistered types, so confirm
+            // the indicator actually landed on the chart before reporting success.
+            return workspace.chart.presentNativeIndicators().includes(type);
           } catch {
             return false;
           }

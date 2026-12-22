@@ -1,0 +1,376 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetMarketsPanel, setMarketsPanel } from "@/lib/velaKova";
+import { DEFAULT_CHART_TABS, FAVORITE_INDICATORS, MarketsPage } from "../MarketsPage";
+
+type TestBar = { time: number; open: number; high: number; low: number; close: number; volume: number };
+type TestReplayState = {
+  active: boolean;
+  playing: boolean;
+  cursorTime: number | null;
+  nextTime: number | null;
+  remaining: number;
+  intervalMs: number;
+};
+
+const chartMock = vi.hoisted(() => {
+  const state = {
+    symbol: "BTCUSDT",
+    timeframe: "60",
+    replay: {
+      active: false,
+      playing: false,
+      cursorTime: null,
+      nextTime: null,
+      remaining: 0,
+      intervalMs: 800,
+    } as TestReplayState,
+    bars: [] as TestBar[],
+    registered: new Set<string>([
+      "volume",
+      "moving-average",
+      "rsi",
+      "macd",
+      "bollinger-bands",
+      "vwap",
+      "kdj",
+      "amo",
+      "smc",
+      "candlestick-patterns",
+      "rsi-divergence",
+      "linear-regression-channel",
+      "cvd",
+      "volz",
+      "svwap",
+      "bigtrades",
+      "obi",
+      "micro",
+      "spcvd",
+      "kova.liquidations",
+      "kova.depth",
+      "kova.footprint",
+      "kova.gex",
+    ]),
+    latestProps: null as null | {
+      onReady?: () => void;
+      onMarketChange?: (symbol: string, timeframe: string) => void;
+    },
+  };
+  const calls = {
+    startReplay: 0,
+    stopReplay: 0,
+    clearReplayMarkers: 0,
+    drawReplayMarkers: [] as Array<Array<{ time: number; price: number; side: "buy" | "sell"; label?: string }>>,
+    addNativeIndicator: [] as Array<{ type: string; options?: unknown }>,
+    toggleReplayPlay: [] as Array<number | undefined>,
+    playReplay: [] as number[],
+  };
+  const reset = () => {
+    state.symbol = "BTCUSDT";
+    state.timeframe = "60";
+    state.replay = {
+      active: false,
+      playing: false,
+      cursorTime: null,
+      nextTime: null,
+      remaining: 0,
+      intervalMs: 800,
+    };
+    state.bars = [];
+    state.latestProps = null;
+    calls.startReplay = 0;
+    calls.stopReplay = 0;
+    calls.clearReplayMarkers = 0;
+    calls.drawReplayMarkers = [];
+    calls.addNativeIndicator = [];
+    calls.toggleReplayPlay = [];
+    calls.playReplay = [];
+  };
+  const handle = {
+    runIndicator: vi.fn(async () => ({ ok: true })),
+    setMarket: vi.fn(async (next: { symbol?: string; timeframe?: string }) => {
+      if (next.symbol) state.symbol = next.symbol;
+      if (next.timeframe) state.timeframe = next.timeframe;
+    }),
+    getSymbol: () => state.symbol,
+    getTimeframe: () => state.timeframe,
+    startReplay: async () => {
+      calls.startReplay += 1;
+      state.replay = {
+        active: true,
+        playing: false,
+        cursorTime: state.bars[10]?.time ?? null,
+        nextTime: state.bars[11]?.time ?? null,
+        remaining: Math.max(0, state.bars.length - 11),
+        intervalMs: 800,
+      };
+      return true;
+    },
+    getReplayState: () => ({ ...state.replay }),
+    toggleReplayPlay: (intervalMs?: number) => {
+      calls.toggleReplayPlay.push(intervalMs);
+      if (state.replay.playing) {
+        state.replay = { ...state.replay, playing: false };
+      } else {
+        state.replay = { ...state.replay, playing: true, intervalMs: intervalMs ?? 800 };
+      }
+    },
+    playReplay: (intervalMs: number) => {
+      calls.playReplay.push(intervalMs);
+      state.replay = { ...state.replay, playing: true, intervalMs };
+    },
+    stepReplay: vi.fn(),
+    stepReplayBack: async () => false,
+    stopReplay: () => {
+      calls.stopReplay += 1;
+      state.replay = {
+        active: false,
+        playing: false,
+        cursorTime: null,
+        nextTime: null,
+        remaining: 0,
+        intervalMs: 800,
+      };
+    },
+    getWorkspaceState: () => ({}),
+    applyWorkspaceState: vi.fn(),
+    setLayout: vi.fn(),
+    getIndicators: () => [],
+    applyIndicatorTemplate: async () => ({ ok: true }),
+    addNativeIndicator: (type: string, options?: { inputs?: Record<string, unknown> }) => {
+      calls.addNativeIndicator.push({ type, options });
+      if (!state.registered.has(type)) return false;
+      return true;
+    },
+    drawTradeLevels: vi.fn(() => true),
+    drawReplayMarkers: (markers: Array<{ time: number; price: number; side: "buy" | "sell"; label?: string }>) => {
+      calls.drawReplayMarkers.push(markers);
+      return true;
+    },
+    clearReplayMarkers: () => {
+      calls.clearReplayMarkers += 1;
+    },
+    getVisibleRange: () => null,
+    getDrawings: () => ({ version: 1, drawings: [] }),
+    applyDrawingPlan: () => ({ ok: true, addedDrawings: 0, addedIndicators: 0 }),
+    restoreDrawings: () => true,
+  };
+  const emitMarketChange = (symbol: string, timeframe: string) => {
+    state.symbol = symbol;
+    state.timeframe = timeframe;
+    state.latestProps?.onMarketChange?.(symbol, timeframe);
+    window.dispatchEvent(new CustomEvent("kova:market-change", { detail: { symbol, timeframe } }));
+  };
+  return { state, calls, reset, handle, emitMarketChange };
+});
+
+const providerMock = vi.hoisted(() => ({
+  getBars: vi.fn(),
+}));
+
+vi.mock("@/components/charts/VelaPineChart", async () => {
+  const React = await import("react");
+  const { forwardRef, useEffect, useImperativeHandle } = React;
+  return {
+    VelaPineChart: forwardRef(function MockVelaPineChart(props: Record<string, unknown>, ref: unknown) {
+      chartMock.state.latestProps = props as {
+        onReady?: () => void;
+        onMarketChange?: (symbol: string, timeframe: string) => void;
+      };
+      useImperativeHandle(ref as React.Ref<unknown>, () => chartMock.handle, []);
+      useEffect(() => {
+        (props.onReady as (() => void) | undefined)?.();
+      }, []);
+      return React.createElement("div", { "data-testid": "mock-vela-chart" });
+    }),
+  };
+});
+
+vi.mock("@/lib/velaKovaProvider", () => ({
+  KOVA_STATUS_EVENT: "kova:market-status",
+  KOVA_TIMEFRAMES: ["1", "3", "5", "15", "30", "60", "120", "240", "720", "D", "W", "M"],
+  KovaMarketProvider: class {
+    getBars(...args: unknown[]) {
+      return providerMock.getBars(...args);
+    }
+  },
+  getKovaStatus: () => null,
+}));
+
+function makeBars(count = 60, stepMs = 3_600_000): TestBar[] {
+  const base = 1_700_000_000_000;
+  return Array.from({ length: count }, (_, i) => {
+    const close = i < 25 ? 100 - i * 0.5 : 87.5 + (i - 24) * 2;
+    return {
+      time: base + i * stepMs,
+      open: close - 0.2,
+      high: close + 0.5,
+      low: close - 0.5,
+      close,
+      volume: 10,
+    };
+  });
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={["/charts"]}>
+      <MarketsPage />
+    </MemoryRouter>,
+  );
+}
+
+async function openReplay() {
+  renderPage();
+  await screen.findByTestId("mock-vela-chart");
+  await act(async () => {
+    setMarketsPanel("replay");
+  });
+  await screen.findByRole("button", { name: "Buy / Long" });
+  await waitFor(() => expect(providerMock.getBars).toHaveBeenCalledTimes(1));
+  // The first sync tick after loadBars() draws the empty replay marker set;
+  // waiting for it guarantees the engine is synced to the loaded bars.
+  await waitFor(() => expect(chartMock.calls.drawReplayMarkers.length).toBeGreaterThan(0));
+}
+
+beforeEach(() => {
+  chartMock.reset();
+  chartMock.state.bars = makeBars();
+  providerMock.getBars.mockReset();
+  providerMock.getBars.mockImplementation(async (_symbol: string, timeframe: string, range?: { limit?: number }) => {
+    const count = Math.min(range?.limit ?? 100, 60);
+    const stepMs = timeframe === "15" ? 15 * 60_000 : 60 * 60_000;
+    const bars = makeBars(count, stepMs);
+    chartMock.state.bars = bars;
+    return bars;
+  });
+  localStorage.clear();
+  resetMarketsPanel();
+});
+
+afterEach(() => {
+  act(() => resetMarketsPanel());
+  localStorage.clear();
+});
+
+describe("FAVORITE_INDICATORS", () => {
+  it("uses the native indicator types Vela actually registers", () => {
+    const types = new Map(FAVORITE_INDICATORS.map((item) => [item.id, item.type]));
+    expect(types.get("patterns")).toBe("candlestick-patterns");
+    expect(types.get("regression")).toBe("linear-regression-channel");
+    expect(types.get("big-trades")).toBe("bigtrades");
+    for (const item of FAVORITE_INDICATORS) {
+      expect(item.type).not.toBe("patterns");
+      expect(item.type).not.toBe("regression-channel");
+      expect(item.type).not.toBe("big-trades");
+    }
+  });
+
+  it("keeps the default EURUSD tab bare for provider FX normalization", () => {
+    expect(DEFAULT_CHART_TABS.find((tab) => tab.id === "tab-eurusd")?.symbol).toBe("EURUSD");
+  });
+});
+
+describe("MarketsPage replay", () => {
+  it("resets the paper account and reloads bars when replay is reopened", async () => {
+    await openReplay();
+    await waitFor(() => expect(providerMock.getBars).toHaveBeenCalledTimes(1));
+    expect(chartMock.calls.startReplay).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Buy / Long" }));
+    await waitFor(() => {
+      expect(screen.getByRole("region", { name: "Replay paper trading" }).textContent).toContain("Long 0.1 @");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Close replay controls" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Replay paper trading" })).toBeNull());
+    expect(chartMock.calls.stopReplay).toBeGreaterThanOrEqual(1);
+
+    await act(async () => {
+      setMarketsPanel("replay");
+    });
+
+    await waitFor(() => expect(chartMock.calls.startReplay).toBe(2));
+    await waitFor(() => expect(providerMock.getBars).toHaveBeenCalledTimes(2));
+    await screen.findByRole("button", { name: "Buy / Long" });
+    await waitFor(() => {
+      const card = screen.getByRole("region", { name: "Replay paper trading" });
+      expect(card.textContent).not.toContain("Long 0.1 @");
+    });
+  });
+
+  it("reloads replay bars when the market changes during replay", async () => {
+    await openReplay();
+    await waitFor(() => expect(providerMock.getBars).toHaveBeenCalledTimes(1));
+    expect(providerMock.getBars).toHaveBeenLastCalledWith("BTCUSDT", "60", { limit: 500 });
+
+    act(() => chartMock.emitMarketChange("ETHUSDT", "15"));
+
+    await waitFor(() => expect(providerMock.getBars).toHaveBeenCalledTimes(2));
+    expect(providerMock.getBars).toHaveBeenLastCalledWith("ETHUSDT", "15", { limit: 500 });
+  });
+
+  it("keeps backtest markers across the 250 ms replay sync tick", async () => {
+    await openReplay();
+    await waitFor(() => expect(providerMock.getBars).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Run backtest" }));
+    await screen.findByText(/Backtest complete/);
+    const drawCount = chartMock.calls.drawReplayMarkers.length;
+    expect(drawCount).toBeGreaterThan(0);
+    expect(chartMock.calls.drawReplayMarkers[drawCount - 1]!.length).toBeGreaterThan(0);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    expect(chartMock.calls.drawReplayMarkers.length).toBe(drawCount);
+  });
+
+  it("changes speed without starting playback and resumes at the chosen speed", async () => {
+    await openReplay();
+
+    const speed = screen.getByLabelText("Replay speed");
+    fireEvent.change(speed, { target: { value: "1600" } });
+    expect(chartMock.calls.playReplay).toEqual([]);
+    expect(chartMock.state.replay.playing).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Play replay" }));
+    expect(chartMock.calls.toggleReplayPlay).toEqual([1600]);
+  });
+});
+
+describe("MarketsPage favorite indicators", () => {
+  it("reports a failed add instead of a fake success toast", async () => {
+    renderPage();
+    await screen.findByTestId("mock-vela-chart");
+    act(() => setMarketsPanel("indicators"));
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Candlestick Patterns" }));
+    expect(await screen.findByText("Added Candlestick Patterns to the chart.")).toBeInTheDocument();
+    expect(chartMock.calls.addNativeIndicator.at(-1)?.type).toBe("candlestick-patterns");
+
+    chartMock.state.registered.delete("bigtrades");
+    fireEvent.click(screen.getByRole("button", { name: "+ Big Trades" }));
+    expect(await screen.findByText("Could not add Big Trades to the chart.")).toBeInTheDocument();
+  });
+});
+
+describe("MarketsPage source badge", () => {
+  it("labels a crypto source error as Kova Unified instead of LSE Data", async () => {
+    renderPage();
+    await screen.findByTestId("mock-vela-chart");
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("kova:market-status", {
+          detail: { symbol: "BTCUSDT", source: "kova", ok: false, state: "error", updatedAt: Date.now() },
+        }),
+      );
+    });
+
+    const badge = await screen.findByTestId("lse-source-badge");
+    expect(badge).toHaveTextContent("Kova Unified");
+    expect(badge).not.toHaveTextContent("LSE Data");
+    expect(screen.queryByTestId("lse-data-banner")).toBeNull();
+  });
+});
