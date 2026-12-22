@@ -6,8 +6,8 @@
  * `/api/charts/ai-draw` route; this module never places orders.
  */
 
-import { api } from "@/lib/api";
-import { bareSymbol, isCryptoSymbol } from "@/lib/velaKovaMarket";
+import { authHeaders } from "@/lib/apiAuth";
+import { bareSymbol } from "@/lib/velaKovaMarket";
 
 export type ChartAiBar = {
   time: number;
@@ -663,13 +663,17 @@ export function saveDrawingTemplates(templates: SavedDrawingTemplate[]): void {
 export function formatTimeframeLabel(timeframe: string): string {
   const map: Record<string, string> = {
     "1": "1m",
+    "3": "3m",
     "5": "5m",
     "15": "15m",
     "30": "30m",
     "60": "1h",
+    "120": "2h",
     "240": "4h",
+    "720": "12h",
     D: "1D",
     W: "1W",
+    M: "1M",
   };
   return map[timeframe] ?? timeframe;
 }
@@ -690,77 +694,53 @@ export function planHasChanges(plan: ChartAiPlan): boolean {
   );
 }
 
-const BINANCE_INTERVALS: Record<string, string> = {
-  "1": "1m",
-  "5": "5m",
-  "15": "15m",
-  "30": "30m",
-  "60": "1h",
-  "240": "4h",
-  D: "1d",
-  W: "1w",
+type FeedBarsResponse = {
+  ok?: boolean;
+  code?: string;
+  error?: string;
+  message?: string;
+  bars?: Array<Record<string, unknown>>;
 };
 
-async function fetchCryptoBars(
+async function fetchFeedBars(
   symbol: string,
   timeframe: string,
   limit: number,
   signal?: AbortSignal,
 ): Promise<ChartAiBar[]> {
-  const interval = BINANCE_INTERVALS[timeframe] ?? "1h";
   const response = await fetch(
-    `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}`,
-    { signal },
+    `/api/markets/feed/bars?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}&limit=${limit}`,
+    { headers: authHeaders(), signal },
   );
-  if (!response.ok) throw new Error(`Could not load ${symbol} candles from Binance.`);
-  const rows = (await response.json()) as unknown;
-  if (!Array.isArray(rows)) throw new Error(`Unexpected candle response for ${symbol}.`);
-  return rows
-    .map((row): ChartAiBar | null => {
-      if (!Array.isArray(row)) return null;
-      const time = Number(row[0]);
-      const open = Number(row[1]);
-      const high = Number(row[2]);
-      const low = Number(row[3]);
-      const close = Number(row[4]);
-      const volume = Number(row[5]);
+  if (!response.ok) throw new Error(`Could not load ${symbol} candles (HTTP ${response.status}).`);
+  const payload = (await response.json()) as FeedBarsResponse;
+  if (payload.ok === false) {
+    throw new Error(payload.error || payload.message || `No candles are available for ${symbol}.`);
+  }
+  const rows = Array.isArray(payload.bars) ? payload.bars : [];
+  const bars = rows
+    .map((raw): ChartAiBar | null => {
+      if (!raw || typeof raw !== "object") return null;
+      const row = raw as Record<string, unknown>;
+      const rawTime = Number(row.time);
+      const time = rawTime > 0 && rawTime < 1e11 ? rawTime * 1000 : rawTime;
+      const open = Number(row.open);
+      const high = Number(row.high);
+      const low = Number(row.low);
+      const close = Number(row.close);
+      const volume = Number(row.volume);
       if (![time, open, high, low, close].every((value) => Number.isFinite(value))) return null;
       return { time, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 };
     })
     .filter((bar): bar is ChartAiBar => bar !== null);
-}
-
-async function fetchLseChartBars(
-  symbol: string,
-  timeframe: string,
-  limit: number,
-  signal?: AbortSignal,
-): Promise<ChartAiBar[]> {
-  const payload = await api.marketBars(symbol, timeframe, limit, signal);
-  if (payload.needsApiKey) {
-    throw new Error(payload.message || "Add your LSE Data API key in Settings to load this market.");
-  }
-  if (payload.ok === false && payload.message) throw new Error(payload.message);
-  const bars = (payload.bars ?? [])
-    .filter((bar) =>
-      [bar.time, bar.open, bar.high, bar.low, bar.close].every((value) => Number.isFinite(value)) &&
-      bar.time > 0,
-    )
-    .map((bar) => ({
-      time: bar.time * 1000,
-      open: bar.open,
-      high: bar.high,
-      low: bar.low,
-      close: bar.close,
-      volume: Number.isFinite(bar.volume) ? bar.volume : 0,
-    }));
-  if (!bars.length) throw new Error(payload.message || `No candles are available for ${symbol}.`);
+  if (!bars.length) throw new Error(payload.error || payload.message || `No candles are available for ${symbol}.`);
   return bars;
 }
 
 /**
  * Fetch the candles currently visible on the active chart (with a small buffer).
- * Uses Binance for crypto and the backend LSE Data route for stocks and FX.
+ * Uses the unified backend feed so venue-qualified crypto, stocks, FX and every
+ * supported timeframe match the candles displayed on screen.
  */
 export async function loadAiChartBars(
   rawSymbol: string,
@@ -771,9 +751,7 @@ export async function loadAiChartBars(
 ): Promise<ChartAiBar[]> {
   const symbol = bareSymbol(rawSymbol) || rawSymbol.trim().toUpperCase();
   if (!symbol) throw new Error("The chart has no active market yet.");
-  const fetched = isCryptoSymbol(symbol)
-    ? await fetchCryptoBars(symbol, timeframe, limit, signal)
-    : await fetchLseChartBars(symbol, timeframe, limit, signal);
+  const fetched = await fetchFeedBars(symbol, timeframe, limit, signal);
   const sorted = cleanBars(fetched);
   if (!sorted.length) throw new Error(`No visible candles are available for ${symbol}.`);
   if (visibleRange && Number.isFinite(visibleRange.from) && Number.isFinite(visibleRange.to)) {

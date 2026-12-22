@@ -10,7 +10,7 @@
 
 import { DataUnavailableError, type BarRange, type DataProvider, type OHLCV, type SymbolDescriptor, type SymbolInfo } from "@luxalgo/vela";
 import { authHeaders } from "@/lib/apiAuth";
-import { SYMBOL_CATALOG, bareSymbol, symbolMeta } from "@/lib/velaKovaMarket";
+import { SYMBOL_CATALOG, symbolMeta } from "@/lib/velaKovaMarket";
 import { symbolIconUrl } from "@/lib/velaKovaIcons";
 
 export const KOVA_STATUS_EVENT = "kova:market-status";
@@ -136,13 +136,28 @@ const INTERVAL_HYPER: Record<string, string> = {
   "120": "2h", "240": "4h", "480": "8h", "720": "12h", D: "1d", "1D": "1d", "3D": "3d", W: "1w", "1W": "1w", M: "1M", "1M": "1M",
 };
 
-type StreamPlan =
+export type StreamPlan =
   | { kind: "binance"; futures: boolean; symbol: string; interval: string }
   | { kind: "bybit"; linear: boolean; symbol: string; interval: string }
   | { kind: "okx"; instId: string; bar: string }
   | { kind: "hyperliquid"; coin: string; interval: string };
 
-function streamPlan(ticker: string, timeframe: string): StreamPlan | null {
+const FX_PAIR = /^[A-Z]{6}$/;
+const FX_YAHOO = /^([A-Z]{6})=X$/;
+const FX_METALS = new Set(["XAUUSD", "XAGUSD"]);
+
+function bareFxTicker(ticker: string): string {
+  const text = ticker.trim().toUpperCase();
+  const match = FX_YAHOO.exec(text);
+  return match ? match[1] : text;
+}
+
+function feedFxTicker(ticker: string): string {
+  const bare = bareFxTicker(ticker);
+  return FX_PAIR.test(bare) && !FX_METALS.has(bare) ? `${bare}=X` : bare;
+}
+
+export function streamPlan(ticker: string, timeframe: string): StreamPlan | null {
   const text = ticker.toUpperCase().replace(/^KOVA:/, "");
   if (text.endsWith(".BYBIT.P") || text.endsWith(".BYBIT")) {
     const linear = text.endsWith(".BYBIT.P");
@@ -171,7 +186,7 @@ function streamPlan(ticker: string, timeframe: string): StreamPlan | null {
     const symbol = text.replace(/\.(BINANCEFUTURES|BINANCE_FUTURES|P)$/, "").replace(/[/-]/g, "");
     return interval && symbol ? { kind: "binance", futures: true, symbol, interval } : null;
   }
-  if (/^[A-Z0-9]{5,14}(?:USDT|USDC|FDUSD|BUSD)$/.test(text) || /^(?:BINANCE:)/.test(text)) {
+  if (/^[A-Z0-9]{2,14}(?:USDT|USDC|FDUSD|BUSD)$/.test(text) || /^(?:BINANCE:)/.test(text)) {
     const interval = INTERVAL_BINANCE[timeframe];
     const symbol = text.replace(/^BINANCE:/, "").replace(/[/-]/g, "");
     return interval && symbol ? { kind: "binance", futures: false, symbol, interval } : null;
@@ -203,11 +218,13 @@ export class KovaMarketProvider implements DataProvider {
       const payload = await feedFetch<FeedEnvelope>("/api/markets/feed/symbols", { limit: 1000 }, 15_000);
       if (payload.ok && Array.isArray(payload.symbols) && payload.symbols.length > 0) {
         const mapped: SymbolDescriptor[] = [];
+        const seen = new Set<string>();
         for (const raw of payload.symbols) {
           if (!raw || typeof raw !== "object") continue;
           const item = raw as Record<string, unknown>;
-          const ticker = String(item.ticker ?? "");
-          if (!ticker) continue;
+          const ticker = bareFxTicker(String(item.ticker ?? ""));
+          if (!ticker || seen.has(ticker)) continue;
+          seen.add(ticker);
           mapped.push({
             ticker,
             description: String(item.description ?? ticker),
@@ -229,15 +246,19 @@ export class KovaMarketProvider implements DataProvider {
   }
 
   async getSymbolInfo(ticker: string): Promise<SymbolInfo> {
+    const symbol = bareFxTicker(ticker);
+    const lookup = feedFxTicker(symbol);
     try {
-      const payload = await feedFetch<FeedEnvelope>("/api/markets/feed/symbol-info", { symbol: ticker }, 10_000);
+      const payload = await feedFetch<FeedEnvelope>("/api/markets/feed/symbol-info", { symbol: lookup }, 10_000);
       if (payload.ok) {
         const info = payload as Record<string, unknown>;
         const tf = (info.timeframes && typeof info.timeframes === "object" ? info.timeframes : {}) as Record<string, unknown>;
+        const responseTicker = bareFxTicker(String(info.ticker ?? symbol));
+        const tickerid = typeof info.tickerid === "string" ? bareFxTicker(info.tickerid) : undefined;
         return {
-          ticker: String(info.ticker ?? ticker),
-          ...(typeof info.tickerid === "string" ? { tickerid: info.tickerid } : {}),
-          description: String(info.description ?? ticker),
+          ticker: responseTicker,
+          ...(tickerid ? { tickerid } : {}),
+          description: String(info.description ?? symbol),
           type: String(info.type ?? "stock"),
           exchange: String(info.exchange ?? "Kova"),
           mintick: numeric(info.mintick, 0.01),
@@ -254,17 +275,17 @@ export class KovaMarketProvider implements DataProvider {
           contractUnit: numeric(info.contractUnit, 1),
           priceType: String(info.priceType ?? "last"),
           venue: String(info.venue ?? "kova"),
-          venueSymbol: String(info.venueSymbol ?? ticker),
-          logoKey: String(info.logoKey ?? ticker),
+          venueSymbol: String(info.venueSymbol ?? lookup),
+          logoKey: String(info.logoKey ?? responseTicker),
         } as SymbolInfo;
       }
     } catch {
       /* fall through to the local fallback */
     }
-    const meta = symbolMeta(bareSymbol(ticker));
+    const meta = symbolMeta(symbol);
     const isForex = meta.group === "forex";
     return {
-      ticker: bareSymbol(ticker) || ticker,
+      ticker: symbol || ticker,
       description: meta.name,
       type: meta.group === "crypto" ? "crypto" : isForex ? "forex" : meta.group === "commodities" ? "futures" : "stock",
       exchange: meta.exchange,
@@ -280,8 +301,10 @@ export class KovaMarketProvider implements DataProvider {
   }
 
   async getBars(ticker: string, timeframe: string, range: BarRange): Promise<OHLCV[]> {
+    const symbol = bareFxTicker(ticker);
+    const lookup = feedFxTicker(symbol);
     const params: Record<string, string | number | undefined> = {
-      symbol: ticker,
+      symbol: lookup,
       timeframe,
       limit: Math.max(2, Math.min(5000, Math.round(range?.limit ?? 500))),
       from: range?.from != null ? String(range.from) : undefined,
@@ -292,21 +315,21 @@ export class KovaMarketProvider implements DataProvider {
       if (payload.ok === false) {
         if (payload.code === "unsupported_timeframe") {
           notifyKovaStatus({
-            symbol: ticker,
+            symbol,
             source: "kova",
             ok: false,
             state: "unsupported",
-            message: payload.error || `${ticker} is not served at ${timeframe}`,
+            message: payload.error || `${symbol} is not served at ${timeframe}`,
             updatedAt: Date.now(),
           });
-          throw new DataUnavailableError({ reason: "timeframe", symbol: ticker, timeframe, finest: "1", default: "D" });
+          throw new DataUnavailableError({ reason: "timeframe", symbol, timeframe, finest: "1", default: "D" });
         }
         notifyKovaStatus({
-          symbol: ticker,
+          symbol,
           source: String(payload.source ?? "kova"),
           ok: false,
           state: "error",
-          message: payload.error || `No market data for ${ticker}.`,
+          message: payload.error || `No market data for ${symbol}.`,
           updatedAt: Date.now(),
         });
         return [];
@@ -314,18 +337,18 @@ export class KovaMarketProvider implements DataProvider {
       const bars = toVelaBars(payload);
       if (!bars.length) {
         notifyKovaStatus({
-          symbol: ticker,
+          symbol,
           source: String(payload.source ?? "kova"),
           sourceLabel: typeof payload.sourceLabel === "string" ? payload.sourceLabel : undefined,
           ok: false,
           state: "error",
-          message: `No data bars for ${ticker} (${timeframe}).`,
+          message: `No data bars for ${symbol} (${timeframe}).`,
           updatedAt: Date.now(),
         });
         return [];
       }
       notifyKovaStatus({
-        symbol: ticker,
+        symbol,
         source: String(payload.source ?? "kova"),
         sourceLabel: typeof payload.sourceLabel === "string" ? payload.sourceLabel : undefined,
         delayMinutes: numeric(payload.delayMinutes, 0),
@@ -340,7 +363,7 @@ export class KovaMarketProvider implements DataProvider {
     } catch (error) {
       if (error instanceof DataUnavailableError) throw error;
       notifyKovaStatus({
-        symbol: ticker,
+        symbol,
         source: "kova",
         ok: false,
         state: "error",

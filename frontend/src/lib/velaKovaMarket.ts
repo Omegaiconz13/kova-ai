@@ -293,47 +293,6 @@ export function fallbackQuote(symbol: string): Quote {
 
 // ── LSE Data (Stocks & FX via backend `/api/markets/*`) ─────────────────────
 
-export const LSE_SOURCE = "lse-data";
-export const LSE_SOURCE_LABEL = "LSE Data";
-export const LSE_API_KEY_PROMPT =
-  "Add your LSE Data API key in Settings → Data & Markets to load live Stocks & FX";
-export const LSE_STATUS_EVENT = "kova:lse-status";
-
-export type LseStatusDetail = {
-  symbol: string;
-  source: string;
-  sourceLabel?: string;
-  ok: boolean;
-  needsApiKey?: boolean;
-  sourceDisabled?: boolean;
-  state?: "loading" | "ready" | "error" | "needs-key" | "disabled";
-  message?: string;
-  count?: number;
-  updatedAt: number;
-};
-
-let latestLseStatus: LseStatusDetail | null = null;
-const lseStatuses = new Map<string, LseStatusDetail>();
-
-export function getLatestLseStatus(): LseStatusDetail | null {
-  return latestLseStatus;
-}
-
-export function getLseStatus(symbol: string): LseStatusDetail | null {
-  return lseStatuses.get(bareSymbol(symbol)) ?? null;
-}
-
-export function notifyLseStatus(detail: LseStatusDetail): void {
-  latestLseStatus = detail;
-  const key = bareSymbol(detail.symbol);
-  if (key) lseStatuses.set(key, detail);
-  try {
-    window.dispatchEvent(new CustomEvent<LseStatusDetail>(LSE_STATUS_EVENT, { detail }));
-  } catch {
-    /* event support is optional */
-  }
-}
-
 export type LseBar = {
   time: number;
   open: number;
