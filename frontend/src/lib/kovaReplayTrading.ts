@@ -217,8 +217,8 @@ export class ReplayTradingEngine {
     const gross = (exitPrice - position.entry) * position.qty * direction;
     const exitFee = this.fee(exitPrice, position.qty);
     const entryFee = this.fee(position.entry, position.qty);
-    const pnl = gross - exitFee;
-    this.balance += pnl;
+    const pnl = gross - exitFee - entryFee;
+    this.balance += gross - exitFee;
     const cost = position.entry * position.qty;
     this.trades.push({
       id: nextTradeId(),
@@ -396,7 +396,8 @@ export class ReplayTradingEngine {
     }
   }
 
-  getSnapshot(): ReplayAccountSnapshot {
+  getSnapshot(options: { includeEquityCurve?: boolean } = {}): ReplayAccountSnapshot {
+    const includeEquityCurve = options.includeEquityCurve ?? true;
     const unrealized = this.unrealizedPnl();
     const stats = computeStats(this.trades, this.equityCurve, this.initialBalance);
     return {
@@ -407,7 +408,7 @@ export class ReplayTradingEngine {
       position: this.position ? { ...this.position } : null,
       pendingOrders: this.pendingOrders.map((order) => ({ ...order })),
       trades: this.trades.map((trade) => ({ ...trade })),
-      equityCurve: this.equityCurve.map((point) => ({ ...point })),
+      equityCurve: includeEquityCurve ? this.equityCurve.map((point) => ({ ...point })) : [],
       winRate: stats.winRate,
       maxDrawdown: stats.maxDrawdown,
       profitFactor: stats.profitFactor,
@@ -415,6 +416,10 @@ export class ReplayTradingEngine {
       lastPrice: this.lastPrice,
       lastTime: this.lastTime,
     };
+  }
+
+  getCardSnapshot(): ReplayAccountSnapshot {
+    return this.getSnapshot({ includeEquityCurve: false });
   }
 }
 
@@ -453,8 +458,8 @@ export function runSmaBacktest(bars: readonly ReplayBar[], options: BacktestOpti
     const gross = (exitPrice - position.entry) * position.qty;
     const exitFee = fee(exitPrice, position.qty);
     const entryFee = fee(position.entry, position.qty);
-    const pnl = gross - exitFee;
-    balance += pnl;
+    const pnl = gross - exitFee - entryFee;
+    balance += gross - exitFee;
     const cost = position.entry * position.qty;
     trades.push({
       id: nextTradeId(),
@@ -481,6 +486,8 @@ export function runSmaBacktest(bars: readonly ReplayBar[], options: BacktestOpti
         close(Math.max(position.tp, bar.open), bar.time, "take profit");
       }
     }
+    const unrealized = position ? (bar.close - position.entry) * position.qty : 0;
+    equityCurve.push({ time: bar.time, equity: balance + unrealized });
     const fastNow = smaAt(closes, i, fast);
     const slowNow = smaAt(closes, i, slow);
     const fastPrev = smaAt(closes, i - 1, fast);
@@ -505,8 +512,6 @@ export function runSmaBacktest(bars: readonly ReplayBar[], options: BacktestOpti
         close(next.open, next.time, "sma cross");
       }
     }
-    const unrealized = position ? (bar.close - position.entry) * position.qty : 0;
-    equityCurve.push({ time: bar.time, equity: balance + unrealized });
   }
   if (position) {
     const last = sorted[sorted.length - 1]!;
