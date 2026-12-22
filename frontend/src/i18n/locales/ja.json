@@ -1344,7 +1344,10 @@
         "sdkMissing": "ランタイム SDK が未インストール — {{hint}}",
         "sdkMissingNoHint": "ランタイム SDK が未インストールです。設定はできますが、起動できない場合があります。",
         "noFields": "このチャンネルに設定可能な項目はありません。",
-        "loadFailed": "チャンネル設定を読み込めませんでした。"
+        "loadFailed": "チャンネル設定を読み込めませんでした。",
+        "behavior": "動作",
+        "advanced": "詳細設定",
+        "close": "閉じる"
       },
       "fields": {
         "dingtalk": {
@@ -1832,7 +1835,8 @@
       "activeOnly": "Active only",
       "allChannels": "All channels",
       "visibleCount": "{{visible}} of {{total}} channels",
-      "noMatches": "No channels match this filter."
+      "noMatches": "No channels match this filter.",
+      "configure": "設定"
     },
     "generation": "生成設定",
     "dataSourceSettings": "データソース設定",
@@ -1928,7 +1932,22 @@
       "channels": "Channels",
       "system": "System & Storage"
     },
-    "chartsDataTag": "For Charts"
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "データプロバイダー",
+      "description": "プロバイダーをオンまたはオフにします。有効なプロバイダーは自動的に順番に試され、利用できない場合や失敗した場合は次の利用可能なプロバイダーに切り替わります。",
+      "keysHint": "以下に API キーまたはトークンを入力して保存をクリックしてください。保存されたキーはこのデバイスに保管され、再表示されません。",
+      "keyedGroup": "キーが必要なプロバイダー",
+      "builtInGroup": "組み込みプロバイダー",
+      "toggle": "{{name}} をオンまたはオフにする",
+      "statusReady": "準備完了",
+      "statusNeedsKey": "API キーが必要",
+      "statusNotConfigured": "未設定",
+      "automaticDescription": "優先順位は有効なプロバイダーと直近の状態から自動的に計算されます。無効なプロバイダーは使用されず、明示的なデータソース指定は固定されます。",
+      "showOrder": "市場別のフォールバック順を表示",
+      "hideOrder": "フォールバック順を隠す",
+      "noEnabledProviders": "この市場に有効なプロバイダーはありません。"
+    }
   },
   "agent": {
     "reasoningStrength": "推論強度",
@@ -3374,12 +3393,19 @@
     "test": "接続をテスト",
     "saving": "保存中…",
     "save": "テスト済みプロバイダーを保存",
-    "saveHint": "テスト成功後に保存できます。有効化には別途確認が必要です。",
+    "saveHint": "接続をテストし、キーをOSの資格情報ボールトに保存して、このプロバイダーを有効にします。",
     "confirm": "今後のエージェントリクエストに {{label}} を使用しますか？",
     "activated": "{{label}} が有効になりました",
     "preview": "テスト成功：{{preview}}",
     "error": "プロバイダーテスト失敗：{{error}}",
-    "waiting": "プロバイダーの応答に時間がかかっています（{{seconds}} 秒）。サーバーがタイムアウトするまで待機します。"
+    "waiting": "プロバイダーの応答に時間がかかっています（{{seconds}} 秒）。サーバーがタイムアウトするまで待機します。",
+    "optionAdd": "カスタム OpenAI 互換…",
+    "optionGroup": "カスタムプロバイダー",
+    "builtInGroup": "プロバイダー",
+    "use": "このプロバイダーを使用",
+    "using": "切り替え中…",
+    "testAndUse": "テストしてプロバイダーを使用",
+    "activating": "有効化中…"
   },
   "runnerBudget": {
     "unavailable": "モデル費用の状態を取得できません。",
@@ -3685,7 +3711,10 @@
     "autoSource": "自動ルーティング・切替",
     "credentialsRequired": "認証情報が必要",
     "downloaded": "取得済み · 網羅性未検証",
-    "coverageHint": "取得行は間引かず保存します。取引カレンダーや時間グリッドで検証したデータのみ完全と表示し、履歴の欠落を直近データで置き換えません。"
+    "coverageHint": "取得行は間引かず保存します。取引カレンダーや時間グリッドで検証したデータのみ完全と表示し、履歴の欠落を直近データで置き換えません。",
+    "downloadTitle": "履歴バーをダウンロード",
+    "scanTitle": "バックグラウンド取得",
+    "jobsTitle": "最近のダウンロード"
   },
   "updates": {
     "title": "ソフトウェア更新",
@@ -3942,6 +3971,7 @@
     "modelSettings": "Model settings",
     "voiceInput": "Voice input",
     "voiceListening": "Listening…",
+    "voiceError": "音声入力に失敗しました。マイクへのアクセスを確認して再試行してください。",
     "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

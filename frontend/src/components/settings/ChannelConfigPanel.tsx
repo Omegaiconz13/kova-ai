@@ -173,6 +173,66 @@ const GUIDE_DEFS: Record<
   },
 };
 
+const CONNECTION_FIELD_KEYS = new Set([
+  "client_id",
+  "app_id",
+  "imap_host",
+  "imap_port",
+  "imap_mailbox",
+  "smtp_host",
+  "smtp_port",
+  "from_address",
+  "host",
+  "port",
+  "path",
+  "domain",
+  "token_issue_path",
+]);
+
+const BEHAVIOR_FIELD_KEYS = new Set([
+  "allow_from",
+  "allow_channels",
+  "group_policy",
+  "group_allow_from",
+  "group_require_mention",
+  "group_user_isolation",
+  "topic_isolation",
+  "reply_in_thread",
+  "reply_to_message",
+  "react_emoji",
+  "done_emoji",
+  "working_emoji",
+  "read_receipt_emoji",
+  "streaming",
+  "user_token_read_only",
+  "include_thread_context",
+  "auto_reply_enabled",
+  "mark_seen",
+  "post_action",
+  "post_action_move_mailbox",
+  "subject_prefix",
+  "msg_format",
+  "ack_message",
+  "tool_hint_prefix",
+  "verify_dkim",
+  "verify_spf",
+  "allowed_attachment_types",
+  "imap_use_ssl",
+  "imap_use_tls",
+  "smtp_use_tls",
+  "smtp_use_ssl",
+  "websocket_requires_token",
+  "consent_granted",
+]);
+
+type FieldGroup = "connection" | "behavior" | "advanced";
+
+function fieldGroup(field: ChannelFieldHint): FieldGroup {
+  if (field.secret || CONNECTION_FIELD_KEYS.has(field.key)) return "connection";
+  if (BEHAVIOR_FIELD_KEYS.has(field.key)) return "behavior";
+  return "advanced";
+}
+
 export interface ChannelConfigPanelProps {
   name: string;
   entry: ChannelConfigEntry;
@@ -352,6 +412,16 @@ export function ChannelConfigPanel({
     if (!definition) return null;
     return { ...definition.build(t), docsUrl: definition.docsUrl };
   }, [name, t]);
+
+  const groupedFields = useMemo(() => {
+    const groups: Record<FieldGroup, ChannelFieldHint[]> = {
+      connection: [],
+      behavior: [],
+      advanced: [],
+    };
+    for (const field of entry.fields) groups[fieldGroup(field)].push(field);
+    return groups;
+  }, [entry.fields]);
 
   const setValue = (key: string, value: FormValue) => {
     setValues((current) => ({ ...current, [key]: value }));
@@ -541,7 +611,7 @@ export function ChannelConfigPanel({
 
     if (field.type === "bool") {
       return (
-        <div key={field.key} className="grid gap-2">
+        <div key={field.key} className="grid gap-2 sm:col-span-2">
           <label className="flex items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2">
             <span className={labelClass}>{text.label}</span>
             <input
@@ -561,7 +631,7 @@ export function ChannelConfigPanel({
     if (field.type === "list") {
       const items = Array.isArray(values[field.key]) ? (values[field.key] as string[]) : [];
       return (
-        <div key={field.key} className="grid gap-2">
+        <div key={field.key} className="grid gap-2 sm:col-span-2">
           <label className={labelClass} htmlFor={inputId}>{text.label}</label>
           <div className={`${fieldClass} flex min-h-10 flex-wrap items-center gap-1.5`}>
             {items.map((item) => (
@@ -767,9 +837,25 @@ export function ChannelConfigPanel({
         </div>
       ) : null}
 
-      <form onSubmit={submit} className="grid gap-4">
+      <form onSubmit={submit} className="grid gap-5">
         {entry.fields.length ? (
-          entry.fields.map(renderField)
+          <div className="grid gap-6">
+            {(["connection", "behavior", "advanced"] as const).map((group) => {
+              const fields = groupedFields[group];
+              if (!fields.length) return null;
+              const heading = group === "connection"
+                ? t("settings.connection")
+                : group === "behavior"
+                  ? t("settings.channels.config.behavior")
+                  : t("settings.channels.config.advanced");
+              return (
+                <fieldset key={group} className="min-w-0">
+                  <legend className="mb-3 text-xs font-medium text-muted-foreground">{heading}</legend>
+                  <div className="grid gap-4 sm:grid-cols-2">{fields.map(renderField)}</div>
+                </fieldset>
+              );
+            })}
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground">
             {t("settings.channels.config.noFields")}

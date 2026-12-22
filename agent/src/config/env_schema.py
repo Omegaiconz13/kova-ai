@@ -289,11 +289,17 @@ class DataConfig(_EnvBase):
     longbridge_access_token: str = Field(alias="LONGBRIDGE_ACCESS_TOKEN", default="")
     etoro_api_key: str = Field(alias="ETORO_API_KEY", default="")
     etoro_user_key: str = Field(alias="ETORO_USER_KEY", default="")
-    # Per-market source-order overrides (Settings page "source priority").
-    # Value: comma-separated permutation of the market's default chain, e.g.
-    # MARKET_DATA_ORDER_A_SHARE=tushare,tencent,eastmoney,... Applied by
-    # backtest.loaders.registry.refresh_source_order_overrides() (which reads
-    # os.getenv directly); declared here for visibility/validation parity.
+    # Data providers the user turned off in Settings. Value: comma-separated
+    # source names, e.g. "lse,tushare". Applied by
+    # backtest.loaders.registry.refresh_source_order_overrides().
+    vibe_trading_disabled_data_sources: str = Field(
+        alias="VIBE_TRADING_DISABLED_DATA_SOURCES", default=""
+    )
+    # Per-market source-order overrides (legacy; Settings now uses automatic
+    # priority). Value: comma-separated permutation of the market's default
+    # chain, e.g. MARKET_DATA_ORDER_A_SHARE=tushare,tencent,eastmoney,...
+    # Applied by backtest.loaders.registry.refresh_source_order_overrides()
+    # (which reads os.getenv directly); declared here for visibility/validation parity.
     market_data_order_a_share: str = Field(alias="MARKET_DATA_ORDER_A_SHARE", default="")
     market_data_order_us_equity: str = Field(alias="MARKET_DATA_ORDER_US_EQUITY", default="")
     market_data_order_hk_equity: str = Field(alias="MARKET_DATA_ORDER_HK_EQUITY", default="")

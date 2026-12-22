@@ -371,8 +371,11 @@ class MarketDataGateway:
         if source not in VALID_SOURCES:
             return {"ok": False, "error": f"Unknown data source: {source}"}
 
-        # Source ordering changes must invalidate cache identities.
-        policy = {k: v for k, v in os.environ.items() if k.startswith("MARKET_DATA_ORDER_")}
+        # Source ordering and enabled-provider changes must invalidate cache identities.
+        policy = {
+            k: v for k, v in os.environ.items()
+            if k.startswith("MARKET_DATA_ORDER_") or k == "VIBE_TRADING_DISABLED_DATA_SOURCES"
+        }
         local = params.get("source") == "local" or any(c.startswith("local:") for c in params.get("codes", []))
         return self.request("bars", {**params, "routing_policy": policy}, allow_stale=False, cacheable=not local)
 

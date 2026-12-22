@@ -1350,7 +1350,10 @@
         "sdkMissing": "SDK de execução não instalado — {{hint}}",
         "sdkMissingNoHint": "O SDK de execução não está instalado; o canal pode ser configurado, mas talvez não inicie.",
         "noFields": "Este canal não tem campos configuráveis.",
-        "loadFailed": "Não foi possível carregar a configuração do canal."
+        "loadFailed": "Não foi possível carregar a configuração do canal.",
+        "behavior": "Comportamento",
+        "advanced": "Avançado",
+        "close": "Fechar"
       },
       "fields": {
         "dingtalk": {
@@ -1838,7 +1841,8 @@
       "activeOnly": "Active only",
       "allChannels": "All channels",
       "visibleCount": "{{visible}} of {{total}} channels",
-      "noMatches": "No channels match this filter."
+      "noMatches": "No channels match this filter.",
+      "configure": "Configurar"
     },
     "generation": "Geração",
     "dataSourceSettings": "Configurações de fonte de dados",
@@ -1934,7 +1938,22 @@
       "channels": "Channels",
       "system": "System & Storage"
     },
-    "chartsDataTag": "For Charts"
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "Provedores de dados",
+      "description": "Ative ou desative provedores. Os provedores ativos são testados automaticamente em ordem; se um não estiver disponível ou falhar, o próximo que funcionar assume.",
+      "keysHint": "Digite uma chave de API ou token abaixo e clique em Salvar. As chaves salvas ficam neste dispositivo e nunca são exibidas novamente.",
+      "keyedGroup": "Provedores com chave",
+      "builtInGroup": "Provedores integrados",
+      "toggle": "Ativar ou desativar {{name}}",
+      "statusReady": "Pronto",
+      "statusNeedsKey": "Requer chave de API",
+      "statusNotConfigured": "Não configurado",
+      "automaticDescription": "A prioridade é calculada automaticamente a partir dos provedores ativos e da saúde recente. Provedores desativados nunca são usados e solicitações explícitas de fonte permanecem fixas.",
+      "showOrder": "Mostrar ordem de fallback por mercado",
+      "hideOrder": "Ocultar ordem de fallback",
+      "noEnabledProviders": "Nenhum provedor ativo para este mercado."
+    }
   },
   "agent": {
     "reasoningStrength": "Esforço de raciocínio",
@@ -3374,12 +3393,19 @@
     "test": "Testar conexão",
     "saving": "Salvando…",
     "save": "Salvar provedor testado",
-    "saveHint": "Só é possível salvar após um teste bem-sucedido. A ativação exige confirmação separada.",
+    "saveHint": "Testa a conexão, salva a chave no cofre de credenciais do sistema operacional e ativa este provedor.",
     "confirm": "Ativar {{label}} para novas solicitações do agente?",
     "activated": "{{label}} está ativo",
     "preview": "Teste aprovado: {{preview}}",
     "error": "Falha no teste do provedor: {{error}}",
-    "waiting": "O provedor está demorando mais que o normal ({{seconds}} s). A solicitação continuará até o tempo limite do servidor."
+    "waiting": "O provedor está demorando mais que o normal ({{seconds}} s). A solicitação continuará até o tempo limite do servidor.",
+    "optionAdd": "OpenAI compatível personalizado…",
+    "optionGroup": "Provedores personalizados",
+    "builtInGroup": "Provedores",
+    "use": "Usar este provedor",
+    "using": "Alternando…",
+    "testAndUse": "Testar e usar provedor",
+    "activating": "Ativando…"
   },
   "runnerBudget": {
     "unavailable": "Estado de custos do modelo indisponível.",
@@ -3685,7 +3711,10 @@
     "autoSource": "Automática · seleção e alternativa",
     "credentialsRequired": "Exige credenciais",
     "downloaded": "Baixado · cobertura não verificada",
-    "coverageHint": "As linhas disponíveis são salvas sem amostragem. Só dados verificados pelo calendário ou grade temporal são marcados como completos; lacunas históricas não são substituídas por dados recentes."
+    "coverageHint": "As linhas disponíveis são salvas sem amostragem. Só dados verificados pelo calendário ou grade temporal são marcados como completos; lacunas históricas não são substituídas por dados recentes.",
+    "downloadTitle": "Baixar barras históricas",
+    "scanTitle": "Coleta em segundo plano",
+    "jobsTitle": "Downloads recentes"
   },
   "updates": {
     "title": "Atualizações",
@@ -3942,6 +3971,7 @@
     "modelSettings": "Model settings",
     "voiceInput": "Voice input",
     "voiceListening": "Listening…",
+    "voiceError": "Falha na entrada de voz. Verifique o acesso ao microfone e tente novamente.",
     "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

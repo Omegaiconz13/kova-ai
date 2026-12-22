@@ -780,9 +780,11 @@ export interface GatewayBarsResponse {
 export interface MarketBarsResponse {
   ok: boolean;
   source?: string;
+  sourceLabel?: string;
   symbol?: string;
   timeframe?: string;
   needsApiKey?: boolean;
+  sourceDisabled?: boolean;
   message?: string;
   bars?: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }>;
 }
@@ -1492,6 +1494,21 @@ export const gildataFeatures = [
 ] as const;
 export type GildataFeature = typeof gildataFeatures[number];
 
+export interface DataSourceProvider {
+  id: string;
+  label: string;
+  description: string;
+  group: "keyed" | "builtin";
+  enabled: boolean;
+  configured: boolean;
+  requires_key: boolean;
+  credential_env?: string | null;
+  credential_label?: string | null;
+  credential_configured: boolean;
+  status: "ready" | "needs_key" | "missing_package" | "not_configured" | "disabled";
+  status_detail?: string | null;
+}
+
 export interface DataSourceSettings {
   gildata_features?: GildataFeature[];
   tushare_token_configured: boolean;
@@ -1506,6 +1523,8 @@ export interface DataSourceSettings {
   baostock_message: string;
   env_path: string;
   source_orders?: SourceOrderEntry[];
+  disabled_sources?: string[];
+  providers?: DataSourceProvider[];
 }
 
 export interface UpdateDataSourceSettingsRequest {
@@ -1516,6 +1535,19 @@ export interface UpdateDataSourceSettingsRequest {
   clear_gildata_token?: boolean;
   lse_api_key?: string;
   clear_lse_api_key?: boolean;
+  fmp_api_key?: string;
+  clear_fmp_api_key?: boolean;
+  finnhub_api_key?: string;
+  clear_finnhub_api_key?: boolean;
+  alphavantage_api_key?: string;
+  clear_alphavantage_api_key?: boolean;
+  tiingo_api_key?: string;
+  clear_tiingo_api_key?: boolean;
+  twelve_data_api_key?: string;
+  clear_twelve_data_api_key?: boolean;
+  oanda_api_key?: string;
+  clear_oanda_api_key?: boolean;
+  disabled_sources?: string[];
   source_orders?: SourceOrderUpdate[];
 }
 

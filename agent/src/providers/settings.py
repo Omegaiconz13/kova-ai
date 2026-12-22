@@ -237,7 +237,11 @@ def secret_names() -> set[str]:
     Returns:
         The API key environment names from the provider catalog and the market data token names.
     """
-    return {"TUSHARE_TOKEN", "GILDATA_TOKEN", "LSE_API_KEY"} | {
+    return {
+        "TUSHARE_TOKEN", "GILDATA_TOKEN", "LSE_API_KEY",
+        "FMP_API_KEY", "FINNHUB_API_KEY", "ALPHAVANTAGE_API_KEY", "TIINGO_API_KEY",
+        "TWELVE_DATA_API_KEY", "OANDA_API_KEY",
+    } | {
         p["api_key_env"] for p in provider_catalog() if p.get("api_key_env")
     }
 

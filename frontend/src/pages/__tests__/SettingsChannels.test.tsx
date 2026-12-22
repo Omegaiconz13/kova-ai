@@ -1,5 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
 import { Settings } from "../Settings";
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname}{location.search}</output>;
+}
 
 const apiMock = vi.hoisted(() => ({
   getLLMSettings: vi.fn(),
@@ -143,7 +149,7 @@ describe("Settings IM channels panel", () => {
   });
 
   it("renders channel runtime status and refreshes it", async () => {
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /><LocationProbe /></MemoryRouter>);
     fireEvent.click(screen.getByRole("tab", { name: "Channels" }));
 
     expect(await screen.findByText("IM Channels")).toBeInTheDocument();
@@ -157,10 +163,11 @@ describe("Settings IM channels panel", () => {
   });
 
   it("starts channels from the settings control surface", async () => {
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /><LocationProbe /></MemoryRouter>);
     fireEvent.click(screen.getByRole("tab", { name: "Channels" }));
-    // Start stays disabled until the runtime status lands, so wait for the row
-    // the status request renders before clicking.
+    // Start stays disabled until the runtime status lands, so wait for the
+    // panel and the row the status request renders before clicking.
+    await screen.findByText("IM Channels");
     await screen.findByText("websocket");
 
     fireEvent.click(screen.getByRole("button", { name: "Start channels" }));
@@ -173,7 +180,7 @@ describe("Settings IM channels panel", () => {
       new Error('Expected JSON from /channels/status, got text/html: <!doctype html>'),
     );
 
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /><LocationProbe /></MemoryRouter>);
 
     expect(await screen.findByText("LLM Settings")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Data & Markets" }));
@@ -207,7 +214,7 @@ describe("Settings IM channels panel", () => {
       ],
     });
 
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /><LocationProbe /></MemoryRouter>);
 
     expect(
       await screen.findByDisplayValue("https://api.githubcopilot.com"),
@@ -219,7 +226,7 @@ describe("Settings IM channels panel", () => {
   });
 
   it("switches tabs and keeps the active tab in the URL query", async () => {
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /><LocationProbe /></MemoryRouter>);
     await screen.findByText("LLM Settings");
     expect(screen.getByRole("tab", { name: "Models & AI" })).toHaveAttribute("aria-selected", "true");
 
@@ -227,12 +234,12 @@ describe("Settings IM channels panel", () => {
     expect(screen.getByRole("tab", { name: "Data & Markets" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Data Source Settings")).toBeVisible();
     expect(screen.getByText("LLM Settings")).not.toBeVisible();
-    expect(window.location.search).toBe("?tab=data");
+    expect(screen.getByTestId("location")).toHaveTextContent("/settings?tab=data");
   });
 
   it("opens System & Storage from the history-storage hash", async () => {
     window.history.replaceState({}, "", "/settings#history-storage");
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /><LocationProbe /></MemoryRouter>);
 
     expect(await screen.findByText("Historical data storage")).toBeVisible();
     expect(screen.getByRole("tab", { name: "System & Storage" })).toHaveAttribute("aria-selected", "true");
@@ -240,7 +247,7 @@ describe("Settings IM channels panel", () => {
   });
 
   it("translates stable model-discovery warning codes in the frontend", async () => {
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /><LocationProbe /></MemoryRouter>);
     await screen.findByText("LLM Settings");
 
     fireEvent.click(screen.getByRole("button", { name: "Load models" }));

@@ -1344,7 +1344,10 @@
         "sdkMissing": "런타임 SDK가 설치되지 않음 — {{hint}}",
         "sdkMissingNoHint": "런타임 SDK가 설치되어 있지 않습니다. 설정은 가능하지만 시작하지 못할 수 있습니다.",
         "noFields": "이 채널에는 구성할 수 있는 필드가 없습니다.",
-        "loadFailed": "채널 설정을 불러오지 못했습니다."
+        "loadFailed": "채널 설정을 불러오지 못했습니다.",
+        "behavior": "동작",
+        "advanced": "고급",
+        "close": "닫기"
       },
       "fields": {
         "dingtalk": {
@@ -1832,7 +1835,8 @@
       "activeOnly": "Active only",
       "allChannels": "All channels",
       "visibleCount": "{{visible}} of {{total}} channels",
-      "noMatches": "No channels match this filter."
+      "noMatches": "No channels match this filter.",
+      "configure": "구성"
     },
     "generation": "생성 설정",
     "dataSourceSettings": "데이터 소스 설정",
@@ -1928,7 +1932,22 @@
       "channels": "Channels",
       "system": "System & Storage"
     },
-    "chartsDataTag": "For Charts"
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "데이터 공급자",
+      "description": "공급자를 켜거나 끕니다. 활성화된 공급자는 자동으로 순서대로 시도되며, 사용할 수 없거나 실패하면 다음 작동하는 공급자로 넘어갑니다.",
+      "keysHint": "아래에 API 키 또는 토큰을 입력하고 저장을 클릭하세요. 저장된 키는 이 기기에 보관되며 다시 표시되지 않습니다.",
+      "keyedGroup": "키가 필요한 공급자",
+      "builtInGroup": "기본 제공 공급자",
+      "toggle": "{{name}} 켜기 또는 끄기",
+      "statusReady": "준비됨",
+      "statusNeedsKey": "API 키 필요",
+      "statusNotConfigured": "구성되지 않음",
+      "automaticDescription": "우선순위는 활성화된 공급자와 최근 상태를 기준으로 자동 계산됩니다. 비활성화된 공급자는 사용되지 않으며 명시적 소스 요청은 고정됩니다.",
+      "showOrder": "시장별 대체 순서 보기",
+      "hideOrder": "대체 순서 숨기기",
+      "noEnabledProviders": "이 시장에 활성화된 공급자가 없습니다."
+    }
   },
   "agent": {
     "reasoningStrength": "추론 강도",
@@ -3374,12 +3393,19 @@
     "test": "연결 테스트",
     "saving": "저장 중…",
     "save": "테스트한 공급자 저장",
-    "saveHint": "테스트 성공 후 저장할 수 있습니다. 활성화는 별도로 확인합니다.",
+    "saveHint": "연결을 테스트하고 키를 OS 자격 증명 보관소에 저장한 뒤 이 공급자를 활성화합니다.",
     "confirm": "이후 에이전트 요청에 {{label}}을 사용하시겠습니까?",
     "activated": "{{label}}이 활성화되었습니다",
     "preview": "테스트 통과: {{preview}}",
     "error": "공급자 테스트 실패: {{error}}",
-    "waiting": "공급자 응답이 평소보다 느립니다({{seconds}}초). 서버 시간 초과까지 요청을 계속 기다립니다."
+    "waiting": "공급자 응답이 평소보다 느립니다({{seconds}}초). 서버 시간 초과까지 요청을 계속 기다립니다.",
+    "optionAdd": "사용자 지정 OpenAI 호환…",
+    "optionGroup": "사용자 지정 공급자",
+    "builtInGroup": "공급자",
+    "use": "이 공급자 사용",
+    "using": "전환 중…",
+    "testAndUse": "공급자 테스트 및 사용",
+    "activating": "활성화 중…"
   },
   "runnerBudget": {
     "unavailable": "모델 비용 상태를 불러올 수 없습니다.",
@@ -3685,7 +3711,10 @@
     "autoSource": "자동 라우팅 및 전환",
     "credentialsRequired": "인증 정보 필요",
     "downloaded": "다운로드됨 · 범위 미검증",
-    "coverageHint": "가용 행은 샘플링 없이 저장합니다. 거래 달력이나 시간 간격 검증을 통과한 데이터만 완전으로 표시하며 누락된 과거 데이터를 최근 데이터로 대체하지 않습니다."
+    "coverageHint": "가용 행은 샘플링 없이 저장합니다. 거래 달력이나 시간 간격 검증을 통과한 데이터만 완전으로 표시하며 누락된 과거 데이터를 최근 데이터로 대체하지 않습니다.",
+    "downloadTitle": "과거 바 다운로드",
+    "scanTitle": "백그라운드 수집",
+    "jobsTitle": "최근 다운로드"
   },
   "updates": {
     "title": "소프트웨어 업데이트",
@@ -3942,6 +3971,7 @@
     "modelSettings": "Model settings",
     "voiceInput": "Voice input",
     "voiceListening": "Listening…",
+    "voiceError": "음성 입력에 실패했습니다. 마이크 접근 권한을 확인한 후 다시 시도하세요.",
     "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

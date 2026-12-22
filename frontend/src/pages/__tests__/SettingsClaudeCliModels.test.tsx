@@ -1,4 +1,5 @@
 import providerCatalog from "../../../../agent/src/providers/llm_providers.json";
+import { MemoryRouter } from "react-router";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Settings } from "../Settings";
 
@@ -8,6 +9,7 @@ const apiMock = vi.hoisted(() => ({
   listLLMModels: vi.fn(),
   updateLLMSettings: vi.fn(),
   updateDataSourceSettings: vi.fn(),
+  listCustomProviders: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async () => {
@@ -25,9 +27,6 @@ vi.mock("@/lib/apiAuth", () => ({
 }));
 
 vi.mock("@/components/settings/ChannelSettings", () => ({ ChannelSettings: () => null }));
-vi.mock("@/components/settings/SourcePrioritySettings", () => ({
-  SourcePrioritySettings: () => null,
-}));
 
 const providers = [
   { name: "openai-codex", label: "OpenAI Codex", api_key_env: null, base_url_env: null,
@@ -114,8 +113,9 @@ it.each([
   try {
     apiMock.getLLMSettings.mockResolvedValue(settings);
     apiMock.getDataSourceSettings.mockResolvedValue({});
+    apiMock.listCustomProviders.mockResolvedValue({ status: "ok", providers: [] });
     apiMock.updateLLMSettings.mockResolvedValue(settings);
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /></MemoryRouter>);
     const form = (await screen.findByDisplayValue(provider.label)).closest("form")!;
     fireEvent.change(form.querySelector('input[type="password"]')!, { target: { value: "desktop-test-secret" } });
     fireEvent.click(form.querySelector('button[type="submit"]')!);
@@ -144,6 +144,7 @@ describe("Settings with the claude-cli provider", () => {
       baostock_message: "BaoStock available",
       env_path: "agent/.env",
     });
+    apiMock.listCustomProviders.mockResolvedValue({ status: "ok", providers: [] });
     apiMock.listLLMModels.mockResolvedValue(modelList);
   });
 
@@ -161,7 +162,7 @@ describe("Settings with the claude-cli provider", () => {
     });
     apiMock.getLLMSettings.mockResolvedValue(settings);
     apiMock.updateLLMSettings.mockResolvedValue({ ...settings, model_name: candidate });
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /></MemoryRouter>);
     const input = await screen.findByRole("combobox", { name: "Model" });
     expect(effortOptions()).toEqual(["", "none", "low", "medium", "high", "max"]);
     fireEvent.click(input);
@@ -179,14 +180,14 @@ describe("Settings with the claude-cli provider", () => {
     apiMock.getLLMSettings.mockResolvedValue(llmSettings({
       providers: providers.map((provider) => ({ ...provider, automatic_model_list: false })),
     }));
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /></MemoryRouter>);
     await screen.findByRole("combobox", { name: "Model" });
     expect(apiMock.listLLMModels).not.toHaveBeenCalled();
   });
 
   it("loads the CLI model list on open and offers the selected model's levels", async () => {
     apiMock.getLLMSettings.mockResolvedValue(llmSettings());
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /></MemoryRouter>);
 
     await waitFor(() =>
       expect(apiMock.listLLMModels).toHaveBeenCalledWith(
@@ -199,7 +200,7 @@ describe("Settings with the claude-cli provider", () => {
 
   it("narrows the levels when a model without them is picked", async () => {
     apiMock.getLLMSettings.mockResolvedValue(llmSettings());
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /></MemoryRouter>);
     // xhigh is also offered by the provider fallback while the per-model
     // levels are still loading, so wait for the fetch to actually land.
     expect(await screen.findByText("Loaded 3 available models.")).toBeInTheDocument();
@@ -215,7 +216,7 @@ describe("Settings with the claude-cli provider", () => {
     apiMock.getLLMSettings.mockResolvedValue(
       llmSettings({ model_name: "claude-sonnet-4-6", reasoning_effort: "xhigh" }),
     );
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /></MemoryRouter>);
 
     // The hint appears once the model list says sonnet-4-6 has no xhigh.
     // The hint names the level by its label, as the menu does, not by its id.
@@ -236,7 +237,7 @@ describe("Settings with the claude-cli provider", () => {
     let answer: (value: typeof modelList) => void = () => {};
     apiMock.listLLMModels.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     apiMock.getLLMSettings.mockResolvedValue(llmSettings());
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /></MemoryRouter>);
     await waitFor(() => expect(apiMock.listLLMModels).toHaveBeenCalled());
 
     fireEvent.change(screen.getByDisplayValue("Claude Code CLI (local login)"), {
@@ -255,6 +256,7 @@ describe("Settings with Codex OAuth discovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     apiMock.getDataSourceSettings.mockResolvedValue({});
+    apiMock.listCustomProviders.mockResolvedValue({ status: "ok", providers: [] });
     apiMock.getLLMSettings.mockResolvedValue(llmSettings({
       provider: "openai-codex", model_name: "openai-codex/saved-model",
     }));
@@ -267,7 +269,7 @@ describe("Settings with Codex OAuth discovery", () => {
       effort_levels: {"openai-codex/available": ["medium", "ultra"]},
       default_effort_levels: {"openai-codex/available": "medium"},
     });
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /></MemoryRouter>);
     await waitFor(() => expect(apiMock.listLLMModels).toHaveBeenCalledWith(
       expect.objectContaining({provider: "openai-codex", refresh: false}),
     ));
@@ -286,7 +288,7 @@ describe("Settings with Codex OAuth discovery", () => {
       provider: "openai-codex", models: ["openai-codex/gpt-6-sol"],
       source: "default", warning_code: "model_list_unavailable",
     });
-    render(<Settings />);
+    render(<MemoryRouter initialEntries={["/settings"]}><Settings /></MemoryRouter>);
     await waitFor(() => expect(apiMock.listLLMModels).toHaveBeenCalled());
     const input = screen.getByRole("combobox", {name: "Model"});
     expect(input).toHaveValue("openai-codex/saved-model");
@@ -298,9 +300,10 @@ describe("Settings with Codex OAuth discovery", () => {
 it("saves only the explicitly selected Gildata feature for an existing token", async () => {
   const saved = { gildata_token_configured: true, gildata_features: [] };
   apiMock.getLLMSettings.mockResolvedValue(llmSettings());
+  apiMock.listCustomProviders.mockResolvedValue({ status: "ok", providers: [] });
   apiMock.getDataSourceSettings.mockResolvedValue(saved);
   apiMock.updateDataSourceSettings.mockResolvedValue({ ...saved, gildata_features: ["fin_query"] });
-  render(<Settings />);
+  render(<MemoryRouter initialEntries={["/settings"]}><Settings /></MemoryRouter>);
   fireEvent.click(screen.getByRole("tab", { name: "Data & Markets" }));
   const query = await screen.findByRole("checkbox", { name: "Combined financial queries" });
   expect(query).not.toBeChecked();

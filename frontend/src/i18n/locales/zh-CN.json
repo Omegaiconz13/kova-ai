@@ -1344,7 +1344,10 @@
         "sdkMissing": "运行依赖未安装 — {{hint}}",
         "sdkMissingNoHint": "运行依赖未安装；仍可配置该渠道，但可能无法启动。",
         "noFields": "该渠道没有可配置的字段。",
-        "loadFailed": "无法加载渠道配置。"
+        "loadFailed": "无法加载渠道配置。",
+        "behavior": "行为",
+        "advanced": "高级",
+        "close": "关闭"
       },
       "fields": {
         "dingtalk": {
@@ -1832,7 +1835,8 @@
       "activeOnly": "Active only",
       "allChannels": "All channels",
       "visibleCount": "{{visible}} of {{total}} channels",
-      "noMatches": "No channels match this filter."
+      "noMatches": "No channels match this filter.",
+      "configure": "配置"
     },
     "generation": "生成设置",
     "dataSourceSettings": "数据源设置",
@@ -1928,7 +1932,22 @@
       "channels": "Channels",
       "system": "System & Storage"
     },
-    "chartsDataTag": "For Charts"
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "数据提供商",
+      "description": "开启或关闭数据提供商。已启用的提供商会自动按顺序尝试；如果某个不可用或失败，会自动切换到下一个可用提供商。",
+      "keysHint": "在下方输入 API 密钥或令牌，然后点击保存。保存的密钥仅存储在本机，之后不会再显示。",
+      "keyedGroup": "需要密钥的提供商",
+      "builtInGroup": "内置提供商",
+      "toggle": "开启或关闭 {{name}}",
+      "statusReady": "就绪",
+      "statusNeedsKey": "需要 API 密钥",
+      "statusNotConfigured": "未配置",
+      "automaticDescription": "优先级会根据已启用的提供商和近期健康状态自动计算。已关闭的提供商不会被使用，显式指定的数据源保持不变。",
+      "showOrder": "按市场显示回退顺序",
+      "hideOrder": "隐藏回退顺序",
+      "noEnabledProviders": "该市场没有已启用的提供商。"
+    }
   },
   "agent": {
     "reasoningStrength": "推理强度",
@@ -3374,12 +3393,19 @@
     "test": "测试连接",
     "saving": "正在保存…",
     "save": "保存已测试的服务商",
-    "saveHint": "测试成功后才能保存。启用时需要单独确认。",
+    "saveHint": "测试连接，将密钥保存到操作系统凭据库，并启用此提供商。",
     "confirm": "将 {{label}} 用于后续 Agent 请求？",
     "activated": "已启用 {{label}}",
     "preview": "测试通过：{{preview}}",
     "error": "服务商测试失败：{{error}}",
-    "waiting": "服务商响应较慢（{{seconds}} 秒）。请求将继续等待，直到服务器超时。"
+    "waiting": "服务商响应较慢（{{seconds}} 秒）。请求将继续等待，直到服务器超时。",
+    "optionAdd": "自定义 OpenAI 兼容接口…",
+    "optionGroup": "自定义提供商",
+    "builtInGroup": "提供商",
+    "use": "使用此提供商",
+    "using": "正在切换…",
+    "testAndUse": "测试并使用提供商",
+    "activating": "正在激活…"
   },
   "runnerBudget": {
     "unavailable": "无法读取模型费用状态。",
@@ -3685,7 +3711,10 @@
     "autoSource": "自动路由与切换",
     "credentialsRequired": "需要凭据",
     "downloaded": "已下载 · 覆盖未验证",
-    "coverageHint": "可用数据按原始行保存，不抽样。只有通过交易日历或时间网格验证的数据才标为完整；历史缺口会明确报告，不用近期数据替代。"
+    "coverageHint": "可用数据按原始行保存，不抽样。只有通过交易日历或时间网格验证的数据才标为完整；历史缺口会明确报告，不用近期数据替代。",
+    "downloadTitle": "下载历史 K 线",
+    "scanTitle": "后台获取",
+    "jobsTitle": "最近下载"
   },
   "updates": {
     "title": "软件更新",
@@ -3942,6 +3971,7 @@
     "modelSettings": "Model settings",
     "voiceInput": "Voice input",
     "voiceListening": "Listening…",
+    "voiceError": "语音输入失败。请检查麦克风权限后重试。",
     "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

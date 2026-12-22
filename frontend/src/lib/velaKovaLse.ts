@@ -108,11 +108,14 @@ export class LseDataProvider implements DataProvider {
     const symbol = bareSymbol(ticker);
     const limit = Math.max(2, Math.min(5000, Math.round(range?.limit ?? 600)));
     try {
-      const payload = await fetchLseBars(symbol, timeframe, limit);
+      const payload = await fetchLseBars(symbol, timeframe, limit, range);
+      const source = payload.source || LSE_SOURCE;
+      const sourceLabel = payload.sourceLabel;
       if (payload.needsApiKey) {
         notifyLseStatus({
           symbol,
-          source: LSE_SOURCE,
+          source,
+          sourceLabel,
           ok: false,
           needsApiKey: true,
           state: "needs-key",
@@ -121,21 +124,36 @@ export class LseDataProvider implements DataProvider {
         });
         return [];
       }
+      if (payload.sourceDisabled) {
+        notifyLseStatus({
+          symbol,
+          source,
+          sourceLabel,
+          ok: false,
+          sourceDisabled: true,
+          state: "disabled",
+          message: payload.error || payload.message || "LSE Data is turned off in Settings.",
+          updatedAt: Date.now(),
+        });
+        return [];
+      }
       const bars = toVelaBars(payload.bars);
       if (payload.ok === false || !bars.length) {
         notifyLseStatus({
           symbol,
-          source: LSE_SOURCE,
+          source,
+          sourceLabel,
           ok: false,
           state: "error",
-          message: payload.error || payload.message || `No LSE Data bars for ${symbol} (${timeframe}).`,
+          message: payload.error || payload.message || `No data bars for ${symbol} (${timeframe}).`,
           updatedAt: Date.now(),
         });
         return [];
       }
       notifyLseStatus({
         symbol,
-        source: LSE_SOURCE,
+        source,
+        sourceLabel,
         ok: true,
         state: "ready",
         count: bars.length,
@@ -170,30 +188,45 @@ export class LseDataProvider implements DataProvider {
       try {
         const payload = await fetchLseBars(symbol, timeframe, 2);
         if (stopped) return;
+        const source = payload.source || LSE_SOURCE;
+        const sourceLabel = payload.sourceLabel;
         if (payload.needsApiKey) {
           notifyLseStatus({
             symbol,
-            source: LSE_SOURCE,
+            source,
+            sourceLabel,
             ok: false,
             needsApiKey: true,
             state: "needs-key",
             message: payload.message || LSE_API_KEY_PROMPT,
             updatedAt: Date.now(),
           });
-          return;
-        }
-        const bars = toVelaBars(payload.bars);
-        if (bars.length) {
-          for (const bar of bars) onBar(bar);
-        } else if (payload.ok === false) {
+        } else if (payload.sourceDisabled) {
           notifyLseStatus({
             symbol,
-            source: LSE_SOURCE,
+            source,
+            sourceLabel,
             ok: false,
-            state: "error",
-            message: payload.error || payload.message || `No LSE Data bars for ${symbol}.`,
+            sourceDisabled: true,
+            state: "disabled",
+            message: payload.error || payload.message || "LSE Data is turned off in Settings.",
             updatedAt: Date.now(),
           });
+        } else {
+          const bars = toVelaBars(payload.bars);
+          if (bars.length) {
+            for (const bar of bars) onBar(bar);
+          } else if (payload.ok === false) {
+            notifyLseStatus({
+              symbol,
+              source,
+              sourceLabel,
+              ok: false,
+              state: "error",
+              message: payload.error || payload.message || `No data bars for ${symbol}.`,
+              updatedAt: Date.now(),
+            });
+          }
         }
       } catch {
         /* transient: retry on the next tick */

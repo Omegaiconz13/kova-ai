@@ -1350,7 +1350,10 @@
         "sdkMissing": "Laufzeit-SDK nicht installiert – {{hint}}",
         "sdkMissingNoHint": "Laufzeit-SDK nicht installiert; der Kanal lässt sich konfigurieren, startet aber möglicherweise nicht.",
         "noFields": "Dieser Kanal hat keine konfigurierbaren Felder.",
-        "loadFailed": "Kanal-Konfiguration konnte nicht geladen werden."
+        "loadFailed": "Kanal-Konfiguration konnte nicht geladen werden.",
+        "behavior": "Verhalten",
+        "advanced": "Erweitert",
+        "close": "Schließen"
       },
       "fields": {
         "dingtalk": {
@@ -1838,7 +1841,8 @@
       "activeOnly": "Active only",
       "allChannels": "All channels",
       "visibleCount": "{{visible}} of {{total}} channels",
-      "noMatches": "No channels match this filter."
+      "noMatches": "No channels match this filter.",
+      "configure": "Konfigurieren"
     },
     "generation": "Generierung",
     "dataSourceSettings": "Datenquellen-Einstellungen",
@@ -1934,7 +1938,22 @@
       "channels": "Channels",
       "system": "System & Storage"
     },
-    "chartsDataTag": "For Charts"
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "Datenanbieter",
+      "description": "Anbieter ein- oder ausschalten. Aktivierte Anbieter werden automatisch der Reihe nach versucht; ist einer nicht verfügbar oder schlägt fehl, übernimmt der nächste funktionierende Anbieter.",
+      "keysHint": "Gib unten einen API-Schlüssel oder Token ein und klicke auf Speichern. Gespeicherte Schlüssel bleiben auf diesem Gerät und werden nie wieder angezeigt.",
+      "keyedGroup": "Anbieter mit Schlüssel",
+      "builtInGroup": "Integrierte Anbieter",
+      "toggle": "{{name}} ein- oder ausschalten",
+      "statusReady": "Bereit",
+      "statusNeedsKey": "API-Schlüssel erforderlich",
+      "statusNotConfigured": "Nicht konfiguriert",
+      "automaticDescription": "Die Priorität wird automatisch aus aktivierten Anbietern und dem letzten Zustand berechnet. Deaktivierte Anbieter werden nie verwendet, explizite Quellanfragen bleiben fest.",
+      "showOrder": "Fallback-Reihenfolge nach Markt anzeigen",
+      "hideOrder": "Fallback-Reihenfolge ausblenden",
+      "noEnabledProviders": "Keine aktivierten Anbieter für diesen Markt."
+    }
   },
   "agent": {
     "reasoningStrength": "Reasoning-Aufwand",
@@ -3374,12 +3393,19 @@
     "test": "Verbindung testen",
     "saving": "Wird gespeichert…",
     "save": "Getesteten Anbieter speichern",
-    "saveHint": "Speichern ist erst nach erfolgreichem Test möglich. Die Aktivierung wird separat bestätigt.",
+    "saveHint": "Testet die Verbindung, speichert den Schlüssel im Anmeldedaten-Tresor des Betriebssystems und aktiviert diesen Anbieter.",
     "confirm": "{{label}} für neue Agentenanfragen aktivieren?",
     "activated": "{{label}} ist jetzt aktiv",
     "preview": "Test erfolgreich: {{preview}}",
     "error": "Anbietertest fehlgeschlagen: {{error}}",
-    "waiting": "Der Anbieter benötigt länger als üblich ({{seconds}} s). Die Anfrage wartet weiter bis zum Server-Timeout."
+    "waiting": "Der Anbieter benötigt länger als üblich ({{seconds}} s). Die Anfrage wartet weiter bis zum Server-Timeout.",
+    "optionAdd": "Benutzerdefiniert OpenAI-kompatibel…",
+    "optionGroup": "Benutzerdefinierte Anbieter",
+    "builtInGroup": "Anbieter",
+    "use": "Diesen Anbieter verwenden",
+    "using": "Wird gewechselt…",
+    "testAndUse": "Anbieter testen und verwenden",
+    "activating": "Wird aktiviert…"
   },
   "runnerBudget": {
     "unavailable": "Modellkostenstatus nicht verfügbar.",
@@ -3685,7 +3711,10 @@
     "autoSource": "Automatische Auswahl und Ersatzquelle",
     "credentialsRequired": "Zugangsdaten erforderlich",
     "downloaded": "Heruntergeladen · Abdeckung ungeprüft",
-    "coverageHint": "Verfügbare Zeilen werden ohne Stichproben gespeichert. Nur anhand von Handelskalender oder Zeitraster geprüfte Daten gelten als vollständig; fehlende Historie wird nicht durch aktuelle Daten ersetzt."
+    "coverageHint": "Verfügbare Zeilen werden ohne Stichproben gespeichert. Nur anhand von Handelskalender oder Zeitraster geprüfte Daten gelten als vollständig; fehlende Historie wird nicht durch aktuelle Daten ersetzt.",
+    "downloadTitle": "Historische Balken herunterladen",
+    "scanTitle": "Hintergrundabruf",
+    "jobsTitle": "Letzte Downloads"
   },
   "updates": {
     "title": "Softwareupdates",
@@ -3942,6 +3971,7 @@
     "modelSettings": "Model settings",
     "voiceInput": "Voice input",
     "voiceListening": "Listening…",
+    "voiceError": "Spracheingabe fehlgeschlagen. Prüfe den Mikrofonzugriff und versuche es erneut.",
     "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

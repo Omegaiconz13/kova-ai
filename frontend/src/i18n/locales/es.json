@@ -1350,7 +1350,10 @@
         "sdkMissing": "SDK de ejecución no instalado — {{hint}}",
         "sdkMissingNoHint": "El SDK de ejecución no está instalado; el canal se puede configurar, pero podría no iniciarse.",
         "noFields": "Este canal no tiene campos configurables.",
-        "loadFailed": "No se pudo cargar la configuración del canal."
+        "loadFailed": "No se pudo cargar la configuración del canal.",
+        "behavior": "Comportamiento",
+        "advanced": "Avanzado",
+        "close": "Cerrar"
       },
       "fields": {
         "dingtalk": {
@@ -1838,7 +1841,8 @@
       "activeOnly": "Active only",
       "allChannels": "All channels",
       "visibleCount": "{{visible}} of {{total}} channels",
-      "noMatches": "No channels match this filter."
+      "noMatches": "No channels match this filter.",
+      "configure": "Configurar"
     },
     "generation": "Generación",
     "dataSourceSettings": "Configuración de fuentes de datos",
@@ -1934,7 +1938,22 @@
       "channels": "Channels",
       "system": "System & Storage"
     },
-    "chartsDataTag": "For Charts"
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "Proveedores de datos",
+      "description": "Activa o desactiva proveedores. Los proveedores activos se prueban automáticamente en orden; si uno no está disponible o falla, se usa el siguiente que funcione.",
+      "keysHint": "Introduce una clave API o un token abajo y pulsa Guardar. Las claves guardadas se quedan en este equipo y no se vuelven a mostrar.",
+      "keyedGroup": "Proveedores con clave",
+      "builtInGroup": "Proveedores integrados",
+      "toggle": "Activar o desactivar {{name}}",
+      "statusReady": "Listo",
+      "statusNeedsKey": "Requiere clave API",
+      "statusNotConfigured": "Sin configurar",
+      "automaticDescription": "La prioridad se calcula automáticamente según los proveedores activos y su estado reciente. Los proveedores desactivados nunca se usan y las solicitudes explícitas de fuente se mantienen fijas.",
+      "showOrder": "Mostrar orden de respaldo por mercado",
+      "hideOrder": "Ocultar orden de respaldo",
+      "noEnabledProviders": "No hay proveedores activos para este mercado."
+    }
   },
   "agent": {
     "reasoningStrength": "Esfuerzo de razonamiento",
@@ -3374,12 +3393,19 @@
     "test": "Probar conexión",
     "saving": "Guardando…",
     "save": "Guardar proveedor probado",
-    "saveHint": "Solo se puede guardar tras una prueba correcta. La activación se confirma por separado.",
+    "saveHint": "Prueba la conexión, guarda la clave en el almacén de credenciales del sistema operativo y activa este proveedor.",
     "confirm": "¿Activar {{label}} para las nuevas solicitudes del agente?",
     "activated": "{{label}} está activo",
     "preview": "Prueba superada: {{preview}}",
     "error": "La prueba del proveedor falló: {{error}}",
-    "waiting": "El proveedor tarda más de lo habitual ({{seconds}} s). La solicitud continuará hasta que venza el tiempo de espera del servidor."
+    "waiting": "El proveedor tarda más de lo habitual ({{seconds}} s). La solicitud continuará hasta que venza el tiempo de espera del servidor.",
+    "optionAdd": "OpenAI compatible personalizado…",
+    "optionGroup": "Proveedores personalizados",
+    "builtInGroup": "Proveedores",
+    "use": "Usar este proveedor",
+    "using": "Cambiando…",
+    "testAndUse": "Probar y usar proveedor",
+    "activating": "Activando…"
   },
   "runnerBudget": {
     "unavailable": "No se puede leer el gasto del modelo.",
@@ -3685,7 +3711,10 @@
     "autoSource": "Automática · selección y respaldo",
     "credentialsRequired": "Requiere credenciales",
     "downloaded": "Descargado · cobertura sin verificar",
-    "coverageHint": "Las filas disponibles se guardan sin muestreo. Solo se marcan completos los datos verificados por calendario o rejilla temporal; los huecos no se sustituyen por datos recientes."
+    "coverageHint": "Las filas disponibles se guardan sin muestreo. Solo se marcan completos los datos verificados por calendario o rejilla temporal; los huecos no se sustituyen por datos recientes.",
+    "downloadTitle": "Descargar barras históricas",
+    "scanTitle": "Obtención en segundo plano",
+    "jobsTitle": "Descargas recientes"
   },
   "updates": {
     "title": "Actualizaciones",
@@ -3942,6 +3971,7 @@
     "modelSettings": "Model settings",
     "voiceInput": "Voice input",
     "voiceListening": "Listening…",
+    "voiceError": "Error en la entrada de voz. Comprueba el acceso al micrófono e inténtalo de nuevo.",
     "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

@@ -1296,7 +1296,10 @@
         "appliedInPlace": "Ayarlar kanala yeniden bağlanmadan kaydedildi.",
         "appliedReset": "Ayarlar kaydedildi. Kanal bağlantıları yeniden başlatıldı.",
         "appliedOnStart": "Ayarlar kaydedildi. Değişiklikler kanallar başladığında uygulanacak.",
-        "appliedReconnect": "Ayarlar kaydedildi. Bu kanala yeniden bağlanıldı."
+        "appliedReconnect": "Ayarlar kaydedildi. Bu kanala yeniden bağlanıldı.",
+        "behavior": "Davranış",
+        "advanced": "Gelişmiş",
+        "close": "Kapat"
       },
       "fields": {
         "dingtalk": {
@@ -1784,7 +1787,8 @@
       "activeOnly": "Active only",
       "allChannels": "All channels",
       "visibleCount": "{{visible}} of {{total}} channels",
-      "noMatches": "No channels match this filter."
+      "noMatches": "No channels match this filter.",
+      "configure": "Yapılandır"
     },
     "generation": "Üretim",
     "dataSourceSettings": "Veri kaynağı ayarları",
@@ -1882,7 +1886,22 @@
       "channels": "Channels",
       "system": "System & Storage"
     },
-    "chartsDataTag": "For Charts"
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "Veri sağlayıcıları",
+      "description": "Sağlayıcıları açın veya kapatın. Etkin sağlayıcılar otomatik olarak sırayla denenir; biri kullanılamazsa veya başarısız olursa sıradaki çalışan sağlayıcı devreye girer.",
+      "keysHint": "Aşağıya bir API anahtarı veya belirteci girin ve Kaydet’e tıklayın. Kaydedilen anahtarlar bu cihazda kalır ve bir daha gösterilmez.",
+      "keyedGroup": "Anahtar gerektiren sağlayıcılar",
+      "builtInGroup": "Yerleşik sağlayıcılar",
+      "toggle": "{{name}} sağlayıcısını aç veya kapat",
+      "statusReady": "Hazır",
+      "statusNeedsKey": "API anahtarı gerekli",
+      "statusNotConfigured": "Yapılandırılmadı",
+      "automaticDescription": "Öncelik, etkin sağlayıcılardan ve son durumdan otomatik olarak hesaplanır. Kapalı sağlayıcılar hiç kullanılmaz ve açık kaynak istekleri sabit kalır.",
+      "showOrder": "Pazara göre yedek sırayı göster",
+      "hideOrder": "Yedek sırayı gizle",
+      "noEnabledProviders": "Bu pazar için etkin sağlayıcı yok."
+    }
   },
   "agent": {
     "reasoningStrength": "Akıl yürütme düzeyi",
@@ -3374,12 +3393,19 @@
     "test": "Bağlantıyı test et",
     "saving": "Kaydediliyor…",
     "save": "Test edilen sağlayıcıyı kaydet",
-    "saveHint": "Yalnızca başarılı testten sonra kaydedilebilir. Etkinleştirme ayrıca onaylanır.",
+    "saveHint": "Bağlantıyı test eder, anahtarı işletim sistemi kimlik bilgisi kasasında saklar ve bu sağlayıcıyı etkinleştirir.",
     "confirm": "Yeni ajan istekleri için {{label}} etkinleştirilsin mi?",
     "activated": "{{label}} artık etkin",
     "preview": "Test başarılı: {{preview}}",
     "error": "Sağlayıcı testi başarısız: {{error}}",
-    "waiting": "Sağlayıcı normalden uzun sürüyor ({{seconds}} sn). İstek sunucu zaman aşımına kadar devam edecek."
+    "waiting": "Sağlayıcı normalden uzun sürüyor ({{seconds}} sn). İstek sunucu zaman aşımına kadar devam edecek.",
+    "optionAdd": "Özel OpenAI uyumlu…",
+    "optionGroup": "Özel sağlayıcılar",
+    "builtInGroup": "Sağlayıcılar",
+    "use": "Bu sağlayıcıyı kullan",
+    "using": "Geçiliyor…",
+    "testAndUse": "Sağlayıcıyı test et ve kullan",
+    "activating": "Etkinleştiriliyor…"
   },
   "runnerBudget": {
     "unavailable": "Model harcama durumu okunamıyor.",
@@ -3685,7 +3711,10 @@
     "autoSource": "Otomatik yönlendirme ve geçiş",
     "credentialsRequired": "Kimlik bilgileri gerekli",
     "downloaded": "İndirildi · kapsam doğrulanmadı",
-    "coverageHint": "Mevcut satırlar örnekleme yapılmadan kaydedilir. Yalnızca takvim veya zaman ızgarasıyla doğrulanan veriler tam olarak işaretlenir; eksik geçmiş yakın tarihli verilerle değiştirilmez."
+    "coverageHint": "Mevcut satırlar örnekleme yapılmadan kaydedilir. Yalnızca takvim veya zaman ızgarasıyla doğrulanan veriler tam olarak işaretlenir; eksik geçmiş yakın tarihli verilerle değiştirilmez.",
+    "downloadTitle": "Geçmiş çubukları indir",
+    "scanTitle": "Arka planda toplama",
+    "jobsTitle": "Son indirmeler"
   },
   "updates": {
     "title": "Yazılım güncellemeleri",
@@ -3942,6 +3971,7 @@
     "modelSettings": "Model settings",
     "voiceInput": "Voice input",
     "voiceListening": "Listening…",
+    "voiceError": "Sesli giriş başarısız oldu. Mikrofon erişimini kontrol edip tekrar deneyin.",
     "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

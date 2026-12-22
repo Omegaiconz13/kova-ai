@@ -1365,7 +1365,10 @@
         "sdkMissing": "Runtime SDK not installed — {{hint}}",
         "sdkMissingNoHint": "Runtime SDK not installed; the channel can be configured but may not start.",
         "noFields": "This channel has no configurable fields.",
-        "loadFailed": "Could not load channel configuration."
+        "loadFailed": "Could not load channel configuration.",
+        "behavior": "Behavior",
+        "advanced": "Advanced",
+        "close": "Close"
       },
       "fields": {
         "dingtalk": {
@@ -1853,7 +1856,8 @@
       "activeOnly": "Active only",
       "allChannels": "All channels",
       "visibleCount": "{{visible}} of {{total}} channels",
-      "noMatches": "No channels match this filter."
+      "noMatches": "No channels match this filter.",
+      "configure": "Configure"
     },
     "generation": "Generation",
     "dataSourceSettings": "Data Source Settings",
@@ -1949,7 +1953,22 @@
       "channels": "Channels",
       "system": "System & Storage"
     },
-    "chartsDataTag": "For Charts"
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "Data providers",
+      "description": "Turn providers on or off. Enabled providers are tried automatically; if one is unavailable or fails, the next working provider takes over.",
+      "keysHint": "Enter an API key or token below and click Save. Saved keys stay on this machine and are never shown again.",
+      "keyedGroup": "Keyed providers",
+      "builtInGroup": "Built-in providers",
+      "toggle": "Turn {{name}} on or off",
+      "statusReady": "Ready",
+      "statusNeedsKey": "Needs API key",
+      "statusNotConfigured": "Not configured",
+      "automaticDescription": "Priority is calculated automatically from enabled providers and recent health. Disabled providers are never used, and explicit source requests stay pinned.",
+      "showOrder": "Show fallback order by market",
+      "hideOrder": "Hide fallback order",
+      "noEnabledProviders": "No enabled providers for this market."
+    }
   },
   "agent": {
     "reasoningStrength": "Reasoning Effort",
@@ -3389,12 +3408,19 @@
     "test": "Test connection",
     "saving": "Saving…",
     "save": "Save tested provider",
-    "saveHint": "Save unlocks only after a successful test. Activation is a separate confirmed action.",
+    "saveHint": "Tests the connection, saves the key in the OS credential vault, and makes this provider active.",
     "confirm": "Activate {{label}} for new agent requests?",
     "activated": "{{label}} is now active",
     "preview": "Test passed: {{preview}}",
     "error": "Provider test failed: {{error}}",
-    "waiting": "The provider is taking longer than usual ({{seconds}}s). The request will continue until the server timeout."
+    "waiting": "The provider is taking longer than usual ({{seconds}}s). The request will continue until the server timeout.",
+    "optionAdd": "Custom OpenAI-compatible…",
+    "optionGroup": "Custom providers",
+    "builtInGroup": "Providers",
+    "use": "Use this provider",
+    "using": "Switching…",
+    "testAndUse": "Test and use provider",
+    "activating": "Activating…"
   },
   "runnerBudget": {
     "unavailable": "Model spending state is unavailable.",
@@ -3700,7 +3726,10 @@
     "autoSource": "Auto · route and fail over",
     "credentialsRequired": "Credentials required",
     "downloaded": "Downloaded · coverage unverified",
-    "coverageHint": "Available rows are saved without sampling. Only calendar/grid-verified datasets are marked complete; missing history is reported, never replaced with recent data."
+    "coverageHint": "Available rows are saved without sampling. Only calendar/grid-verified datasets are marked complete; missing history is reported, never replaced with recent data.",
+    "downloadTitle": "Download historical bars",
+    "scanTitle": "Background acquisition",
+    "jobsTitle": "Recent downloads"
   },
   "updates": {
     "title": "Software updates",
@@ -3942,6 +3971,7 @@
     "modelSettings": "Model settings",
     "voiceInput": "Voice input",
     "voiceListening": "Listening…",
+    "voiceError": "Voice input failed. Check microphone access and try again.",
     "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

@@ -1344,7 +1344,10 @@
         "sdkMissing": "حزمة التشغيل SDK غير مثبّتة — {{hint}}",
         "sdkMissingNoHint": "حزمة التشغيل SDK غير مثبّتة؛ يمكن تهيئة القناة لكنها قد لا تبدأ.",
         "noFields": "لا توجد حقول قابلة للتهيئة في هذه القناة.",
-        "loadFailed": "تعذّر تحميل إعدادات القناة."
+        "loadFailed": "تعذّر تحميل إعدادات القناة.",
+        "behavior": "السلوك",
+        "advanced": "متقدم",
+        "close": "إغلاق"
       },
       "fields": {
         "dingtalk": {
@@ -1832,7 +1835,8 @@
       "activeOnly": "Active only",
       "allChannels": "All channels",
       "visibleCount": "{{visible}} of {{total}} channels",
-      "noMatches": "No channels match this filter."
+      "noMatches": "No channels match this filter.",
+      "configure": "تهيئة"
     },
     "generation": "إعدادات التوليد",
     "dataSourceSettings": "إعدادات مصادر البيانات",
@@ -1928,7 +1932,22 @@
       "channels": "Channels",
       "system": "System & Storage"
     },
-    "chartsDataTag": "For Charts"
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "مزودو البيانات",
+      "description": "شغّل المزودين أو أوقفهم. تُجرَّب المزودات المفعّلة تلقائيًا بالترتيب؛ وإذا تعذّر أحدها أو فشل، ينتقل التطبيق إلى المزود التالي العامل.",
+      "keysHint": "أدخل مفتاح API أو الرمز أدناه ثم انقر على حفظ. تبقى المفاتيح المحفوظة على هذا الجهاز ولا تظهر مرة أخرى.",
+      "keyedGroup": "مزودون يحتاجون مفتاحًا",
+      "builtInGroup": "مزودون مدمجون",
+      "toggle": "تشغيل {{name}} أو إيقافه",
+      "statusReady": "جاهز",
+      "statusNeedsKey": "يحتاج مفتاح API",
+      "statusNotConfigured": "غير مهيأ",
+      "automaticDescription": "تُحسب الأولوية تلقائيًا من المزودات المفعّلة وحالتها الأخيرة. لا تُستخدم المزودات المعطّلة، وتبقى طلبات المصدر الصريحة ثابتة.",
+      "showOrder": "إظهار ترتيب الاحتياط حسب السوق",
+      "hideOrder": "إخفاء ترتيب الاحتياط",
+      "noEnabledProviders": "لا توجد مزودات مفعّلة لهذا السوق."
+    }
   },
   "agent": {
     "reasoningStrength": "جهد الاستدلال",
@@ -3374,12 +3393,19 @@
     "test": "اختبار الاتصال",
     "saving": "جارٍ الحفظ…",
     "save": "حفظ المزوّد المختبَر",
-    "saveHint": "يتاح الحفظ بعد نجاح الاختبار فقط. يحتاج التفعيل إلى تأكيد منفصل.",
+    "saveHint": "يختبر الاتصال ويحفظ المفتاح في خزنة بيانات الاعتماد بنظام التشغيل ويجعل هذا المزود نشطًا.",
     "confirm": "هل تريد استخدام {{label}} لطلبات الوكيل الجديدة؟",
     "activated": "تم تفعيل {{label}}",
     "preview": "نجح الاختبار: {{preview}}",
     "error": "فشل اختبار المزوّد: {{error}}",
-    "waiting": "يستغرق المزوّد وقتًا أطول من المعتاد ({{seconds}} ث). سيستمر الطلب حتى انتهاء مهلة الخادم."
+    "waiting": "يستغرق المزوّد وقتًا أطول من المعتاد ({{seconds}} ث). سيستمر الطلب حتى انتهاء مهلة الخادم.",
+    "optionAdd": "OpenAI متوافق مخصص…",
+    "optionGroup": "مزودون مخصصون",
+    "builtInGroup": "المزودون",
+    "use": "استخدم هذا المزود",
+    "using": "جارٍ التبديل…",
+    "testAndUse": "اختبر المزود واستخدمه",
+    "activating": "جارٍ التفعيل…"
   },
   "runnerBudget": {
     "unavailable": "حالة تكلفة النموذج غير متاحة.",
@@ -3685,7 +3711,10 @@
     "autoSource": "توجيه وتبديل تلقائي",
     "credentialsRequired": "يتطلب بيانات اعتماد",
     "downloaded": "تم التنزيل · التغطية غير متحققة",
-    "coverageHint": "تُحفظ الصفوف المتاحة دون أخذ عينات. تُعد البيانات مكتملة فقط بعد التحقق بالتقويم أو الشبكة الزمنية؛ لا تُستبدل الفجوات التاريخية ببيانات حديثة."
+    "coverageHint": "تُحفظ الصفوف المتاحة دون أخذ عينات. تُعد البيانات مكتملة فقط بعد التحقق بالتقويم أو الشبكة الزمنية؛ لا تُستبدل الفجوات التاريخية ببيانات حديثة.",
+    "downloadTitle": "تنزيل الأشرطة التاريخية",
+    "scanTitle": "الجمع في الخلفية",
+    "jobsTitle": "التنزيلات الأخيرة"
   },
   "updates": {
     "title": "تحديثات البرنامج",
@@ -3942,6 +3971,7 @@
     "modelSettings": "Model settings",
     "voiceInput": "Voice input",
     "voiceListening": "Listening…",
+    "voiceError": "فشل إدخال الصوت. تحقق من إذن الميكروفون وحاول مرة أخرى.",
     "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

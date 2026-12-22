@@ -199,9 +199,14 @@ async def _list_provider_models(
     base_url: str,
     api_key: str,
     disable_proxy: bool = False,
+    strict_public: bool = False,
 ) -> LLMModelsResponse:
     """Best-effort live model discovery with a safe editable fallback."""
-    fallback = LLMModelsResponse(provider=provider.name, models=[provider.default_model], source="default")
+    fallback = LLMModelsResponse(
+        provider=provider.name,
+        models=[provider.default_model] if provider.default_model else [],
+        source="default",
+    )
     # Keep the direct MiniMax picker curated; custom endpoints still discover.
     if provider.name == "minimax" and base_url.rstrip("/") in provider.base_url_options:
         fallback.models = provider.model_options or fallback.models
@@ -220,11 +225,21 @@ async def _list_provider_models(
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     # Match chat’s direct transport and retain custom certificate authorities.
-    client_options: dict[str, Any] = {}
+    client_options: dict[str, Any] = {"timeout": 12.0, "follow_redirects": False}
     if disable_proxy:
         client_options["transport"] = httpx.AsyncHTTPTransport(proxy=None, trust_env=True)
     try:
-        async with httpx.AsyncClient(timeout=12.0, follow_redirects=False, **client_options) as client:
+        if strict_public:
+            from src.providers.endpoint_guard import proxy_applies, public_only_async_client
+
+            client = (
+                httpx.AsyncClient(**client_options)
+                if proxy_applies(base_url)
+                else public_only_async_client(**client_options)
+            )
+        else:
+            client = httpx.AsyncClient(**client_options)
+        async with client:
             response = await client.get(_model_list_url(base_url), headers=headers)
             response.raise_for_status()
             models = _extract_model_ids(response.json())
@@ -239,7 +254,7 @@ async def _list_provider_models(
         models = preferred + [model for model in models if model not in preferred]
 
     discovered = bool(models)
-    if provider.default_model not in models:
+    if provider.default_model and provider.default_model not in models:
         models.insert(0, provider.default_model)
     return LLMModelsResponse(
         provider=provider.name,

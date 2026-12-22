@@ -1350,7 +1350,10 @@
         "sdkMissing": "SDK runtime belum terpasang — {{hint}}",
         "sdkMissingNoHint": "SDK runtime belum terpasang; channel dapat dikonfigurasi tetapi mungkin tidak dapat dijalankan.",
         "noFields": "Channel ini tidak memiliki field yang dapat dikonfigurasi.",
-        "loadFailed": "Tidak dapat memuat konfigurasi channel."
+        "loadFailed": "Tidak dapat memuat konfigurasi channel.",
+        "behavior": "Perilaku",
+        "advanced": "Lanjutan",
+        "close": "Tutup"
       },
       "fields": {
         "dingtalk": {
@@ -1838,7 +1841,8 @@
       "activeOnly": "Active only",
       "allChannels": "All channels",
       "visibleCount": "{{visible}} of {{total}} channels",
-      "noMatches": "No channels match this filter."
+      "noMatches": "No channels match this filter.",
+      "configure": "Konfigurasikan"
     },
     "generation": "Generasi",
     "dataSourceSettings": "Pengaturan Sumber Data",
@@ -1934,7 +1938,22 @@
       "channels": "Channels",
       "system": "System & Storage"
     },
-    "chartsDataTag": "For Charts"
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "Penyedia data",
+      "description": "Aktifkan atau nonaktifkan penyedia. Penyedia yang aktif dicoba otomatis secara berurutan; jika satu tidak tersedia atau gagal, penyedia berikutnya yang berfungsi akan dipakai.",
+      "keysHint": "Masukkan kunci API atau token di bawah lalu klik Simpan. Kunci yang disimpan tetap di perangkat ini dan tidak akan ditampilkan lagi.",
+      "keyedGroup": "Penyedia berkunci",
+      "builtInGroup": "Penyedia bawaan",
+      "toggle": "Aktifkan atau nonaktifkan {{name}}",
+      "statusReady": "Siap",
+      "statusNeedsKey": "Perlu kunci API",
+      "statusNotConfigured": "Belum dikonfigurasi",
+      "automaticDescription": "Prioritas dihitung otomatis dari penyedia aktif dan kesehatan terbaru. Penyedia nonaktif tidak pernah dipakai, dan permintaan sumber eksplisit tetap terkunci.",
+      "showOrder": "Tampilkan urutan cadangan per pasar",
+      "hideOrder": "Sembunyikan urutan cadangan",
+      "noEnabledProviders": "Tidak ada penyedia aktif untuk pasar ini."
+    }
   },
   "agent": {
     "reasoningStrength": "Tingkat Reasoning",
@@ -3374,12 +3393,19 @@
     "test": "Uji koneksi",
     "saving": "Menyimpan…",
     "save": "Simpan penyedia yang diuji",
-    "saveHint": "Penyimpanan hanya tersedia setelah pengujian berhasil. Aktivasi dikonfirmasi secara terpisah.",
+    "saveHint": "Menguji koneksi, menyimpan kunci di brankas kredensial OS, dan mengaktifkan penyedia ini.",
     "confirm": "Aktifkan {{label}} untuk permintaan agen berikutnya?",
     "activated": "{{label}} kini aktif",
     "preview": "Pengujian berhasil: {{preview}}",
     "error": "Pengujian penyedia gagal: {{error}}",
-    "waiting": "Penyedia membutuhkan waktu lebih lama dari biasanya ({{seconds}} dtk). Permintaan berlanjut hingga batas waktu server."
+    "waiting": "Penyedia membutuhkan waktu lebih lama dari biasanya ({{seconds}} dtk). Permintaan berlanjut hingga batas waktu server.",
+    "optionAdd": "OpenAI kompatibel kustom…",
+    "optionGroup": "Penyedia kustom",
+    "builtInGroup": "Penyedia",
+    "use": "Gunakan penyedia ini",
+    "using": "Beralih…",
+    "testAndUse": "Uji dan gunakan penyedia",
+    "activating": "Mengaktifkan…"
   },
   "runnerBudget": {
     "unavailable": "Status biaya model tidak tersedia.",
@@ -3685,7 +3711,10 @@
     "autoSource": "Otomatis · rute dan cadangan",
     "credentialsRequired": "Memerlukan kredensial",
     "downloaded": "Diunduh · cakupan belum diverifikasi",
-    "coverageHint": "Baris yang tersedia disimpan tanpa sampling. Hanya data yang diverifikasi dengan kalender atau kisi waktu ditandai lengkap; riwayat yang hilang tidak diganti data terbaru."
+    "coverageHint": "Baris yang tersedia disimpan tanpa sampling. Hanya data yang diverifikasi dengan kalender atau kisi waktu ditandai lengkap; riwayat yang hilang tidak diganti data terbaru.",
+    "downloadTitle": "Unduh bar historis",
+    "scanTitle": "Pengambilan latar belakang",
+    "jobsTitle": "Unduhan terbaru"
   },
   "updates": {
     "title": "Pembaruan perangkat lunak",
@@ -3942,6 +3971,7 @@
     "modelSettings": "Model settings",
     "voiceInput": "Voice input",
     "voiceListening": "Listening…",
+    "voiceError": "Input suara gagal. Periksa akses mikrofon dan coba lagi.",
     "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

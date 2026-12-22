@@ -94,21 +94,25 @@ def data_market(code: str) -> str:
 
 
 def detect_source(code: str) -> str:
-    """Infer the best loader source only for a recognized data identity."""
-    from backtest.loaders.registry import FALLBACK_CHAINS
+    """Infer the best enabled loader source only for a recognized data identity."""
+    from backtest.loaders.registry import FALLBACK_CHAINS, is_source_enabled
 
     clean = code.strip().upper()
     market = data_market(clean)
+    matched = False
     for pattern, source in _SOURCE_PATTERNS:
         if pattern.match(clean):
             if source == "mt5" and market == "crypto":
                 continue
-            return source
-    if market == "a_share":
+            matched = True
+            if is_source_enabled(source):
+                return source
+            break
+    if not matched and market == "a_share" and is_source_enabled("tushare"):
         return "tushare"
-    chain = FALLBACK_CHAINS.get(market, [])
+    chain = [source for source in FALLBACK_CHAINS.get(market, []) if is_source_enabled(source)]
     if not chain:
-        raise ValueError(f"No data route for market: {market}")
+        raise ValueError(f"No enabled data route for market: {market}")
     return chain[0]
 
 
@@ -313,6 +317,7 @@ def _fetch_market_data_direct(
     from backtest.loaders.registry import (
         FALLBACK_CHAINS,
         _NO_NETWORK_FALLBACK_SOURCES,
+        disabled_data_sources,
         get_source_order_override,
         frame_caliber,
         price_caliber,
@@ -377,6 +382,15 @@ def _fetch_market_data_direct(
         partially successful attempt no longer stops the walk: symbols the
         loader omitted are retried down the chain and merged in.
         """
+        disabled = disabled_data_sources()
+        if source != "auto" and src in disabled:
+            for symbol in src_codes:
+                diagnostics.setdefault(symbol, []).append({
+                    "source": src,
+                    "reason": "source_disabled",
+                    "detail": f"Data source {src!r} is turned off in Settings.",
+                })
+            return {}, None, None, {}
         chain = _chain_for(src, market)
         # An env-configured order override (MARKET_DATA_ORDER_<MARKET>, set
         # via the Settings page) rewrites the attempt order for auto-detected
@@ -400,10 +414,10 @@ def _fetch_market_data_direct(
                 if override is not None and src in override
                 else [src, *chain]
             )
-        # Deduplicate (preserving order), then cap the attempt budget.
+        # Deduplicate disabled sources out, then cap the attempt budget.
         attempts: list[str] = []
         for candidate in candidates:
-            if candidate not in attempts:
+            if candidate not in attempts and candidate not in disabled:
                 attempts.append(candidate)
         attempts = attempts[: max(1, max_fallback_attempts)]
 

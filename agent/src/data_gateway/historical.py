@@ -160,12 +160,29 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
             diagnostics[code] = []
             continue
         scope = f"bars:{market}:{source_interval(params.get('interval', '1D'))}"
+        if requested != "auto" and not registry.is_source_enabled(requested):
+            diagnostics[code] = [{
+                "source": requested,
+                "reason": "source_disabled",
+                "detail": f"Data source {requested!r} is turned off in Settings.",
+            }]
+            unresolved.append(code)
+            continue
         first = detect_source(code) if requested == "auto" else requested
         strict = exact_source or registry.is_no_network_fallback_source(first)
         baseline = [first] if strict else list(dict.fromkeys([first, *registry.FALLBACK_CHAINS.get(market, [])]))
         override = registry.get_source_order_override(market)
         if requested == "auto" and not strict and override is not None and first in override:
             baseline = list(override)
+        baseline = registry.filter_enabled_sources(baseline)
+        if not baseline:
+            diagnostics[code] = [{
+                "source": "registry",
+                "reason": "no_enabled_source",
+                "detail": f"No enabled data source is available for {market}.",
+            }]
+            unresolved.append(code)
+            continue
         candidates = gateway.router.order(scope, baseline) if requested == "auto" and not strict else baseline
         found = False
         diagnostics[code] = []
@@ -215,6 +232,10 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
 
             def acquire(source=source, code=code, params=dict(params), batch_codes=batch_codes, admission=admission):
                 def exact_loader(name):
+                    if not registry.is_source_enabled(name):
+                        from backtest.loaders.base import NoAvailableSourceError
+
+                        raise NoAvailableSourceError(f"Data source {name!r} is turned off in Settings.")
                     cls = registry.LOADER_REGISTRY.get(name)
                     if cls is None or not cls().is_available():
                         from backtest.loaders.base import NoAvailableSourceError
