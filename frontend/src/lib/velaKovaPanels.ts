@@ -12,6 +12,9 @@ import { mountCalendar } from "@/lib/kovaRailCalendar";
 import { mountJournalDrawer } from "@/lib/kovaRailJournal";
 import { mountOrderBook } from "@/lib/kovaRailOrderBook";
 import { mountOrderPanel } from "@/lib/kovaRailOrder";
+import { mountOrderFlow } from "@/lib/kovaRailOrderFlow";
+import { mountScreener } from "@/lib/kovaRailScreener";
+import { mountNews } from "@/lib/kovaRailNews";
 import { mountPineEditor } from "@/components/markets/PineEditorPanel";
 import { mountChartAiPanel } from "@/components/markets/ChartAiPanel";
 import { mountTables } from "@/lib/kovaRailTables";
@@ -156,5 +159,44 @@ export function registerKovaPanels(): void {
     maxWidth: 460,
     maximizable: true,
     mount: (ctx, body) => mountTradingPanel(ctx, body),
+  });
+
+  registerSidePanel({
+    id: "kova.screener",
+    title: "Screener",
+    icon: "kova-screener",
+    order: 19,
+    width: 380,
+    resizable: true,
+    minWidth: 320,
+    maxWidth: 520,
+    maximizable: true,
+    mount: (ctx, body) => mountScreener(ctx, body),
+  });
+
+  registerSidePanel({
+    id: "kova.news",
+    title: "News",
+    icon: "kova-news",
+    order: 20,
+    width: 360,
+    resizable: true,
+    minWidth: 300,
+    maxWidth: 500,
+    maximizable: true,
+    mount: (ctx, body) => mountNews(ctx, body),
+  });
+
+  registerSidePanel({
+    id: "kova.orderflow",
+    title: "Order Flow",
+    icon: "kova-flow",
+    order: 21,
+    width: 340,
+    resizable: true,
+    minWidth: 300,
+    maxWidth: 480,
+    maximizable: true,
+    mount: (ctx, body) => mountOrderFlow(ctx, body),
   });
 }

@@ -80,6 +80,18 @@ export function registerKovaSidebar(): void {
     "kova-trading",
     svg16('<rect x="2" y="4.5" width="12" height="8.5" rx="1.4"/><path d="M5.5 4.5V3.2h5v1.3M2 8.2h12M8 8.2v1.4"/>'),
   );
+  registerIcon(
+    "kova-screener",
+    svg16('<path d="M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5l-4.2-5Z"/>'),
+  );
+  registerIcon(
+    "kova-news",
+    svg16('<rect x="2.2" y="3" width="11.6" height="10" rx="1.3"/><path d="M4.5 5.5h7M4.5 8h7M4.5 10.5h4"/>'),
+  );
+  registerIcon(
+    "kova-flow",
+    svg16('<path d="M2.5 5h5M8.5 5h5M2.5 11h3M6.5 11h7"/><path d="M7.5 3.2 9.5 5 7.5 6.8M5.5 9.2 3.5 11l2 1.8"/>'),
+  );
 
   // ── Topbar actions ────────────────────────────────────────────────────────
   registerWidgetAction({

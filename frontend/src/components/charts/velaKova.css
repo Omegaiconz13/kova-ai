@@ -1519,3 +1519,96 @@
 @media (pointer: coarse) {
   .kova-ai-host button { min-height: 44px; min-width: 44px; }
 }
+
+/* Screener, News and Order Flow rail panels. */
+.kova-vela.kova-vela .kova-screener-toolbar,
+.kova-vela.kova-vela .kova-news-toolbar,
+.kova-vela.kova-vela .kova-orderflow-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--k-border);
+}
+.kova-vela.kova-vela .kova-screener-title,
+.kova-vela.kova-vela .kova-news-title,
+.kova-vela.kova-vela .kova-orderflow-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.kova-vela.kova-vela .kova-screener-filter { margin-left: auto; height: 25px; font-size: 10px; }
+.kova-vela.kova-vela .kova-news-symbol,
+.kova-vela.kova-vela .kova-orderflow-source {
+  margin-left: auto;
+  color: var(--k-muted);
+  font-family: var(--k-mono);
+  font-size: 10px;
+}
+.kova-vela.kova-vela .kova-screener-list,
+.kova-vela.kova-vela .kova-news-list,
+.kova-vela.kova-vela .kova-orderflow-trades { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; }
+.kova-vela.kova-vela .kova-screener-table { display: flex; flex-direction: column; gap: 2px; }
+.kova-vela.kova-vela .kova-screener-row {
+  display: grid;
+  grid-template-columns: 1.2fr 0.9fr 0.7fr 0.55fr 1.5fr;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--k-text);
+  font: 500 10.5px/1.3 Inter, system-ui, sans-serif;
+  text-align: left;
+}
+.kova-vela.kova-vela .kova-screener-head {
+  color: var(--k-muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.kova-vela.kova-vela .kova-screener-line { cursor: pointer; }
+.kova-vela.kova-vela .kova-screener-line:hover { background: rgba(255, 255, 255, 0.05); }
+.kova-vela.kova-vela .kova-screener-symbol { font-family: var(--k-mono); font-weight: 600; }
+.kova-vela.kova-vela .kova-screener-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kova-vela.kova-vela .kova-screener-flags { color: var(--k-muted); font-size: 9.5px; }
+.kova-vela.kova-vela .kova-news-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px;
+  border: 1px solid var(--k-border);
+  border-radius: 6px;
+  background: var(--k-input);
+}
+.kova-vela.kova-vela .kova-news-headline { color: var(--k-text); font-size: 11.5px; font-weight: 600; line-height: 1.35; text-decoration: none; }
+.kova-vela.kova-vela .kova-news-headline:hover { color: var(--k-ice); }
+.kova-vela.kova-vela .kova-news-meta { color: var(--k-muted); font-size: 9.5px; }
+.kova-vela.kova-vela .kova-news-summary { margin: 0; color: var(--k-muted); font-size: 10px; line-height: 1.4; }
+.kova-vela.kova-vela .kova-orderflow-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.kova-vela.kova-vela .kova-orderflow-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 6px;
+  border: 1px solid var(--k-border);
+  border-radius: 5px;
+  background: var(--k-input);
+}
+.kova-vela.kova-vela .kova-orderflow-label { color: var(--k-muted); font-size: 9px; }
+.kova-vela.kova-vela .kova-orderflow-value { font-family: var(--k-mono); font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kova-vela.kova-vela .kova-orderflow-section-title { margin: 2px 0 0; color: var(--k-muted); font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.kova-vela.kova-vela .kova-orderflow-book { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.kova-vela.kova-vela .kova-orderflow-book-col { display: flex; flex-direction: column; gap: 2px; }
+.kova-vela.kova-vela .kova-orderflow-book-head { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+.kova-vela.kova-vela .kova-orderflow-book-row { font-family: var(--k-mono); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.kova-vela.kova-vela .kova-orderflow-trade { display: grid; grid-template-columns: 38px 1fr 1fr; gap: 4px; font-family: var(--k-mono); font-size: 9.5px; }
+.kova-vela.kova-vela .kova-orderflow-trade-side { font-weight: 700; }
+.kova-vela.kova-vela .kova-orderflow-derivatives-line { margin: 0; color: var(--k-text); font-family: var(--k-mono); font-size: 10px; }
