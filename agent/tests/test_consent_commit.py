@@ -130,8 +130,10 @@ def test_propose_select_commit_activates_mandate(live_runtime: Path) -> None:
     assert mandate.hard_caps.max_trades_per_day == picked["daily_trade_cap"]
     assert mandate.consent.account_ref == "rh_acct_opaque"
     assert mandate.selected_ordinal == 2
+    assert mandate.proposal_id == proposal["proposal_id"]
     doc = json.loads((paths.broker_dir("robinhood") / "mandate.json").read_text(encoding="utf-8"))
     assert doc["selected_ordinal"] == 2
+    assert doc["proposal_id"] == proposal["proposal_id"]
     # 30-day default lifetime.
     created = datetime.fromisoformat(mandate.consent.created_at.replace("Z", "+00:00"))
     expires = datetime.fromisoformat(mandate.consent.expires_at.replace("Z", "+00:00"))
@@ -164,6 +166,7 @@ def test_active_mandate_state_exposes_selected_ordinal(live_runtime: Path) -> No
 
     assert state is not None
     assert state.selected_ordinal == 2
+    assert state.proposal_id == proposal["proposal_id"]
 
 
 def test_commit_consumes_proposal_no_replay(live_runtime: Path) -> None:

@@ -277,6 +277,8 @@ function activeMandateCommit(
     if (!Number.isFinite(expires) || expires <= Date.now()) continue;
     const mandateBroker = (mandate.broker || entry.auth?.broker || "").trim().toLowerCase();
     if (mandateBroker !== broker) continue;
+    const mandateProposalId = typeof mandate.proposal_id === "string" ? mandate.proposal_id : "";
+    if (mandateProposalId && mandateProposalId !== proposal.proposal_id) continue;
     const limits = mandate.limits;
     const maxOrder = Number(limits?.max_order_notional_usd);
     const dailyCap = Number(limits?.max_trades_per_day);

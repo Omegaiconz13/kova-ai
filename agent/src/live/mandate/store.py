@@ -113,6 +113,9 @@ def _parse_mandate(raw: object) -> Mandate:
         selected_ordinal = int(selected_ordinal)
         if selected_ordinal < 1:
             raise ValueError("selected_ordinal must be >= 1")
+    proposal_id = raw.get("proposal_id")
+    if proposal_id is not None:
+        proposal_id = str(proposal_id)
     return Mandate(
         schema_version=int(raw["schema_version"]),
         hard_caps=hard_caps,
@@ -123,6 +126,7 @@ def _parse_mandate(raw: object) -> Mandate:
         # read backward-compatible. Read on a halt trip by src.live.runtime.flatten.
         flatten_on_halt=bool(raw.get("flatten_on_halt", False)),
         selected_ordinal=selected_ordinal,
+        proposal_id=proposal_id,
     )
 
 

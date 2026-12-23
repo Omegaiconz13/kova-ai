@@ -12,7 +12,7 @@ _SHELL_KEYWORDS = frozenset({
     "fi", "done", "esac", "for", "in", "case",
 })
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "fish"})
-_POWERSHELLS = frozenset({"powershell", "pwsh"})
+_POWERSHELLS = frozenset({"powershell", "powershell.exe", "pwsh", "pwsh.exe"})
 _OPTION_VALUES = {
     "env": frozenset({"-u", "-C"}),
     "sudo": frozenset({"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-T", "-U"}),

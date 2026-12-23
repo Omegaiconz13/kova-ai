@@ -73,6 +73,8 @@ def _install_fake_popen(monkeypatch: pytest.MonkeyPatch, popen: _FakePopen) -> N
         'start "" taskkill /F /IM python.exe',
         "powershell -NoProfile -Command \"Stop-Process -Name python -Force\"",
         "powershell -Command \"Get-Process python | Stop-Process -Force\"",
+        "powershell.exe -NoProfile -Command \"Stop-Process -Name python -Force\"",
+        "pwsh.exe -Command \"Get-Process python | Stop-Process -Force\"",
         "pkill -9 -f python",
         "killall python3",
         "echo hi | pkill python",

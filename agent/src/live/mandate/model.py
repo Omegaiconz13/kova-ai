@@ -143,6 +143,9 @@ class Mandate:
         selected_ordinal: 1-based ordinal of the proposal profile the user
             committed, when recorded. ``None`` on an old ``mandate.json``
             lacking the field; the UI then falls back to matching limits.
+        proposal_id: Id of the proposal the user committed, when recorded.
+            ``None`` on an old ``mandate.json`` lacking the field; the UI then
+            falls back to matching broker, limits and ordinal.
     """
 
     schema_version: int
@@ -151,3 +154,4 @@ class Mandate:
     consent: ConsentMeta
     flatten_on_halt: bool = False
     selected_ordinal: int | None = None
+    proposal_id: str | None = None

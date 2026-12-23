@@ -130,6 +130,7 @@ function liveStatusWithMandate(overrides: {
   expired?: boolean;
   expiresAt?: string;
   selectedOrdinal?: number;
+  proposalId?: string;
 } = {}) {
   const broker = overrides.broker ?? "robinhood";
   return {
@@ -146,6 +147,7 @@ function liveStatusWithMandate(overrides: {
           expires_at: overrides.expiresAt ?? "2999-01-01T00:00:00Z",
           expired: overrides.expired ?? false,
           ...(overrides.selectedOrdinal !== undefined ? { selected_ordinal: overrides.selectedOrdinal } : {}),
+          ...(overrides.proposalId !== undefined ? { proposal_id: overrides.proposalId } : {}),
           limits: {
             max_order_notional_usd: 750,
             max_total_exposure_usd: 1000,
@@ -418,6 +420,20 @@ describe("Agent S2 fixes", () => {
 
     expect(await screen.findByText(i18n.t("mandate.mandateActive", { id: "#2" }))).toBeInTheDocument();
     expect(screen.queryByText(i18n.t("mandate.mandateActive", { id: "#1" }))).toBeNull();
+  });
+
+  it("keeps a rebuilt proposal actionable when the active mandate belongs to another proposal", async () => {
+    apiMock.getSessionThread.mockResolvedValue(mandateProposalPage([steadyProfile, balancedProfile]));
+    apiMock.getLiveStatus.mockResolvedValue(liveStatusWithMandate({
+      selectedOrdinal: 2,
+      proposalId: `mp_${"b".repeat(32)}`,
+    }));
+
+    await renderSession();
+
+    expect(await screen.findByText("tech, ~$5000")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: i18n.t("mandate.commit", { label: "Balanced" }) })).toBeEnabled();
+    expect(screen.queryByText(i18n.t("mandate.mandateActive", { id: "#2" }))).toBeNull();
   });
 
   it("keeps the rebuilt proposal actionable when the matching mandate is expired", async () => {

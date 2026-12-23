@@ -66,6 +66,7 @@ def _write_mandate(broker_path: Path, mandate: Mandate) -> None:
         "schema_version": mandate.schema_version,
         "flatten_on_halt": mandate.flatten_on_halt,
         "selected_ordinal": mandate.selected_ordinal,
+        "proposal_id": mandate.proposal_id,
         "hard_caps": {
             "account_funding_usd": caps.account_funding_usd,
             "max_order_notional_usd": caps.max_order_notional_usd,
@@ -124,6 +125,23 @@ def test_selected_ordinal_round_trips_and_absent_defaults_none(live_runtime: Pat
     doc.pop("selected_ordinal", None)
     (broker_dir("robinhood") / "mandate.json").write_text(json.dumps(doc), encoding="utf-8")
     assert load_mandate("robinhood").selected_ordinal is None
+
+
+def test_proposal_id_round_trips_and_absent_defaults_none(live_runtime: Path) -> None:
+    """The committed proposal id survives a round-trip; old files load None."""
+    from src.live.paths import broker_dir
+
+    expires = "2026-06-28T14:00:00Z"
+    proposal_id = f"mp_{'a' * 32}"
+    original = replace(_sample_mandate(expires), proposal_id=proposal_id)
+    _write_mandate(broker_dir("robinhood"), original)
+    loaded = load_mandate("robinhood")
+    assert loaded.proposal_id == proposal_id
+
+    doc = json.loads((broker_dir("robinhood") / "mandate.json").read_text(encoding="utf-8"))
+    doc.pop("proposal_id", None)
+    (broker_dir("robinhood") / "mandate.json").write_text(json.dumps(doc), encoding="utf-8")
+    assert load_mandate("robinhood").proposal_id is None
 
 
 def test_flatten_on_halt_round_trips(live_runtime: Path) -> None:
