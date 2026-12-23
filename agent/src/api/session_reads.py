@@ -290,7 +290,7 @@ def register_session_reads(app: FastAPI, host) -> None:
     async def get_messages(session_id: str, limit: int = Query(100, ge=1, le=1000)):
         """List messages for a session."""
         host._validate_path_param(session_id, "session_id")
-        svc = session_service(host)
+        svc, _ = existing_session(host, session_id)
         messages = svc.get_messages(session_id, limit=limit)
         return [
             MessageResponse(

@@ -232,7 +232,7 @@ def register_session_actions(app: FastAPI, host) -> None:
     async def fork_session(session_id: str, request: ForkSessionRequest):
         """Create an independent conversation copied through one turn."""
         host._validate_path_param(session_id, "session_id")
-        svc = session_service(host)
+        svc, _ = existing_session(host, session_id)
         try:
             session = svc.fork_session(
                 session_id, request.turn_id, title=request.title.strip()
@@ -240,6 +240,8 @@ def register_session_actions(app: FastAPI, host) -> None:
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
+            if "not completed" in str(exc):
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return SessionResponse.model_validate(session)
 
@@ -341,7 +343,7 @@ def register_session_actions(app: FastAPI, host) -> None:
         host._validate_path_param(session_id, "session_id")
         svc, session = existing_session(host, session_id)
 
-        messages = svc.get_messages(session_id, limit=6)
+        messages = svc.get_messages(session_id, limit=None)[:6]
         first_user = next(
             (m for m in messages if m.role == "user" and (m.content or "").strip()), None
         )
@@ -451,7 +453,7 @@ def register_session_actions(app: FastAPI, host) -> None:
     async def cancel_session(session_id: str):
         """Cancel the in-flight agent loop for this session."""
         host._validate_path_param(session_id, "session_id")
-        svc = session_service(host)
+        svc, _ = existing_session(host, session_id)
         cancelled = svc.cancel_current(session_id)
         # A stop keeps the messages queued behind it; say which are waiting.
         pending = svc.list_pending_inputs(session_id)
