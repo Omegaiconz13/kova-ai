@@ -17,4 +17,9 @@ class SPAStaticFiles(StaticFiles):
         except StarletteHTTPException as exc:
             if exc.status_code != 404:
                 raise
+            normalized = path.lstrip("/")
+            if normalized == "api" or normalized.startswith("api/"):
+                raise
+            if "." in normalized.rsplit("/", 1)[-1]:
+                raise
             return await super().get_response("index.html", scope)
