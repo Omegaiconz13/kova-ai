@@ -26,6 +26,11 @@ const OVERLAY_OPTIONS: { id: Overlay; label: string; group: string }[] = [
 ];
 
 const RANGE_BARS: Record<Range, number> = { "1M": 22, "3M": 63, "6M": 126, "1Y": 252, ALL: Infinity };
+
+function continuesSeries(previous: PriceBar[], next: PriceBar[]): boolean {
+  if (previous.length === 0 || next.length === 0) return false;
+  return next.length >= previous.length && next[0]?.time === previous[0]?.time;
+}
 const OVERLAY_COLORS = ["#f59e0b", "#8b5cf6", "#3b82f6", "#ec4899", "#10b981", "#f97316", "#6366f1"];
 
 interface Props {
@@ -220,7 +225,7 @@ export function CandlestickChart({ data, markers, indicators, height = 500 }: Pr
     const zoom = existing?.dataZoom?.find(
       (entry) => typeof entry.start === "number" && typeof entry.end === "number",
     );
-    const resetZoom = prevRangeRef.current !== range || prevDataRef.current !== data;
+    const resetZoom = prevRangeRef.current !== range || !continuesSeries(prevDataRef.current, data);
     const zoomStart = !resetZoom && zoom?.start != null ? zoom.start : defaultStart;
     const zoomEnd = !resetZoom && zoom?.end != null ? zoom.end : 100;
     prevRangeRef.current = range;

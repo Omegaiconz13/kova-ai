@@ -87,4 +87,17 @@ describe("CandlestickChart", () => {
     expect(lastOption().dataZoom[0].start).toBeCloseTo(100 - (22 / 30) * 100, 4);
     expect(lastOption().dataZoom[0].end).toBe(100);
   });
+
+  it("preserves the user's dataZoom across a live bar refresh and resets it for a new series", () => {
+    const { rerender } = render(<CandlestickChart data={bars} />);
+    zoom = { start: 42, end: 77 };
+    const refreshed = [...bars, { ...bars[bars.length - 1], time: "2024-01-31", close: 140 }];
+    rerender(<CandlestickChart data={refreshed} />);
+    expect(lastOption().dataZoom[0].start).toBe(42);
+    expect(lastOption().dataZoom[0].end).toBe(77);
+
+    rerender(<CandlestickChart data={bars.slice(5)} />);
+    expect(lastOption().dataZoom[0].start).toBe(0);
+    expect(lastOption().dataZoom[0].end).toBe(100);
+  });
 });
