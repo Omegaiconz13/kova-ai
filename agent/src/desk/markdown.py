@@ -438,7 +438,7 @@ def _arithmetic(claim: _Figure, left: _Figure, right: _Figure, operation: str) -
         claim.unit in _RATE_SCALES and target_unit in _RATE_SCALES
     ):
         return None
-    if result.is_signed() == value.is_signed() and abs(result - value) <= tolerance:
+    if (value == 0 or result.is_signed() == value.is_signed()) and abs(result - value) <= tolerance:
         unit = claim.unit or target_unit
         return replace(claim, number=result.scaleb(-_RATE_SCALES.get(unit, 0)), unit=unit)
     return None
@@ -781,7 +781,7 @@ def _close_pairs(evidence, presented, market_intervals, *, window=None):
         if key in evidence and evidence[key].source == "get_market_data"
         and evidence[key].kind is EvidenceKind.OBSERVATION and _eligible(evidence[key])
         and isinstance(evidence[key].value, Mapping)
-    }, presented or {}, window=window, cutoffs={
+    }, presented if presented is not None else {key: {()} for key in evidence}, window=window, cutoffs={
         key: min(record.retrieved_at, record.available_at or record.retrieved_at)
         for key, record in evidence.items() if key in (market_intervals or {})
     })
