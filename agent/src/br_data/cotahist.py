@@ -35,6 +35,10 @@ logger = logging.getLogger(__name__)
 HOST_KEY = "b3_cotahist"
 BASE_URL = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist"
 FIRST_YEAR = 1986
+#: A 404 on a weekday this recent may mean the daily file is not published yet
+#: (B3 publishes after the close and a sync can run before that), so only an
+#: older 404 is recorded as a confirmed non-trading day.
+_MISSING_FILE_GRACE = timedelta(days=2)
 
 _COLUMNS = (
     "trade_date", "ticker", "bdi", "market_type", "short_name", "spec",
@@ -160,9 +164,11 @@ def sync(conn: sqlite3.Connection, start_year: int, today: date) -> int:
     Past years are fetched once (tracked in ``sync_log``). The current year is
     fetched as one yearly file on first run, then topped up with the small
     daily files for every weekday of the year that has no stored rows and no
-    completed ``sync_log`` entry (holidays answer 404 and are recorded as done
-    with zero rows). A day whose download fails is left unmarked, so the next
-    sync retries it instead of advancing past the hole.
+    completed ``sync_log`` entry. A day whose download fails is left unmarked,
+    so the next sync retries it instead of advancing past the hole. A 404 is
+    recorded as done with zero rows only once it is at least
+    :data:`_MISSING_FILE_GRACE` old: a recent 404 can be a file B3 has not
+    published yet and is retried on the next sync.
     """
     start_year = max(start_year, FIRST_YEAR)
     total = 0
@@ -213,8 +219,9 @@ def sync(conn: sqlite3.Connection, start_year: int, today: date) -> int:
             try:
                 payload = fetch_bytes(f"{BASE_URL}/COTAHIST_D{day:%d%m%Y}.ZIP", HOST_KEY)
                 if payload is None:
-                    mark_done(conn, "cotahist", item, 0)
-                    conn.commit()
+                    if day <= today - _MISSING_FILE_GRACE:
+                        mark_done(conn, "cotahist", item, 0)
+                        conn.commit()
                     continue
                 rows = ingest_zip(conn, payload)
                 mark_done(conn, "cotahist", item, rows)

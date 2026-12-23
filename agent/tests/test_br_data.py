@@ -669,6 +669,40 @@ def test_cotahist_sync_retries_a_failed_daily_file_on_the_next_sync(store, monke
     assert {"2025-01-06", "2025-01-07", "2025-01-08"} <= dates
 
 
+def test_cotahist_sync_retries_a_today_404_until_the_file_is_published(store, monkeypatch) -> None:
+    yearly = _zip("COTAHIST_A2025.TXT", _cotahist_body())
+    day7 = _zip("COTAHIST_D07012025.TXT", _cotahist_line("20250107", "PETR4", 10, 3900))
+    calls: list[str] = []
+    published = {"on": False}
+
+    def fake_fetch(url: str, host_key: str):
+        name = url.rsplit("/", 1)[-1]
+        calls.append(name)
+        if name == "COTAHIST_A2025.ZIP":
+            return yearly
+        if name == "COTAHIST_D07012025.ZIP":
+            return day7 if published["on"] else None
+        return None
+
+    monkeypatch.setattr(cotahist, "fetch_bytes", fake_fetch)
+    with connect(store, write=True) as conn:
+        first = cotahist.sync(conn, 2025, date(2025, 1, 7))
+    assert first == 4
+    with connect(store) as conn:
+        done = {row[0] for row in conn.execute("SELECT item FROM sync_log WHERE source='cotahist'")}
+    assert "D07012025" not in done
+
+    published["on"] = True
+    calls.clear()
+    with connect(store, write=True) as conn:
+        second = cotahist.sync(conn, 2025, date(2025, 1, 7))
+    assert second == 1
+    assert "COTAHIST_D07012025.ZIP" in calls
+    with connect(store) as conn:
+        dates = {row[0] for row in conn.execute("SELECT DISTINCT trade_date FROM b3_quotes")}
+    assert "2025-01-07" in dates
+
+
 def test_cvm_fund_monthly_sync_continues_after_a_transient_month_error(store, monkeypatch) -> None:
     body = "CNPJ_FUNDO_CLASSE;DT_COMPTC;VL_QUOTA\n00.000.000/0001-91;2025-02-02;1\n"
 
