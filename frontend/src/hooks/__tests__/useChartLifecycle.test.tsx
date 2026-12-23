@@ -8,7 +8,7 @@ vi.mock("@/lib/echarts", () => ({ echarts: { init: chart.init }, CHART_GROUP: "a
 vi.mock("@/lib/theme-store", () => ({ useThemeDark: () => chart.dark }));
 function Plot({ visible, value }: { visible: boolean; value: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  useChartLifecycle(ref, () => ({ series: [{ data: [value] }] }), [visible, value]);
+  useChartLifecycle(ref, () => ({ series: [{ data: [value] }] }), [value]);
   return visible ? <div ref={ref} /> : null;
 }
 function SwappedPlot({ value, swap }: { value: number; swap: boolean }) {
