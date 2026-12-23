@@ -981,12 +981,25 @@ class SignalChannel(BaseChannel):
                 filename = attachment.get("filename") or f"attachment_{attachment_id}"
                 if not attachment_id:
                     continue
+                attachment_id_str = str(attachment_id)
+                attachment_name = Path(attachment_id_str).name
+                if not attachment_name or attachment_name in {".", ".."}:
+                    self.logger.warning("Invalid attachment id: %s", attachment_id)
+                    content_parts.append(f"[attachment: {filename} - error]")
+                    continue
                 try:
-                    source_path = self._signal_attachments_dir() / attachment_id
+                    attachments_dir = self._signal_attachments_dir()
+                    source_path = attachments_dir / attachment_name
+                    if not source_path.resolve().is_relative_to(attachments_dir.resolve()):
+                        self.logger.warning(
+                            "Attachment path escapes attachments dir: %s", attachment_id
+                        )
+                        content_parts.append(f"[attachment: {filename} - error]")
+                        continue
                     if source_path.exists():
                         # Separate attachment IDs without lengthening the
                         # filename component or relying on sanitized IDs.
-                        attachment_key = hashlib.sha256(attachment_id.encode("utf-8")).hexdigest()
+                        attachment_key = hashlib.sha256(attachment_id_str.encode("utf-8")).hexdigest()
                         directory = media_dir / attachment_key
                         directory.mkdir(exist_ok=True)
                         dest_path = directory / (safe_filename(filename) or "attachment")
@@ -1303,7 +1316,11 @@ class SignalChannel(BaseChannel):
         # Fallback: check for configured phone number in plain text.
         if message_text and self.config.phone_number:
             for account_id in self._normalize_signal_id(self.config.phone_number):
-                if account_id and account_id in message_text:
+                if account_id and re.search(
+                    rf"(?<![0-9A-Za-z]){re.escape(account_id)}(?![0-9A-Za-z])",
+                    message_text,
+                    re.IGNORECASE,
+                ):
                     return True
 
         return False

@@ -754,3 +754,178 @@ def test_weixin_retry_does_not_resend_delivered_chunks(
     asyncio.run(channel.send(msg))
 
     assert sent == ["aaaa", "bbbb", "cccc"]
+
+
+# --------------------------------------------------------------------------- #
+# Findings 14-17: WhatsApp media failure, Signal mention/path, Napcat file
+# --------------------------------------------------------------------------- #
+
+
+def _whatsapp_event(*, text: str = "look at this") -> Any:
+    image = SimpleNamespace(mimetype="image/jpeg", fileName="pic.jpg", caption="")
+    message = SimpleNamespace(
+        imageMessage=image,
+        videoMessage=None,
+        audioMessage=None,
+        documentMessage=None,
+        stickerMessage=None,
+        conversation=text,
+        extendedTextMessage=None,
+    )
+    source = SimpleNamespace(
+        IsFromMe=False,
+        Chat="123@s.whatsapp.net",
+        IsGroup=False,
+        Sender="123@s.whatsapp.net",
+        SenderAlt=None,
+    )
+    info = SimpleNamespace(MessageSource=source, Timestamp=0, ID="msg1")
+    return SimpleNamespace(Info=info, Message=message)
+
+
+@pytest.mark.parametrize("text", ["look at this", ""])
+def test_whatsapp_media_download_failure_keeps_text(text: str) -> None:
+    from src.channels.whatsapp import WhatsAppChannel
+
+    channel = WhatsAppChannel({}, bus=None)
+    channel.is_allowed = lambda sender_id: True  # type: ignore[method-assign]
+
+    async def failing_download(client: Any, event: Any, media: Any) -> str:
+        raise RuntimeError("download failed")
+
+    channel._download_media = failing_download  # type: ignore[method-assign]
+    handled: list[dict[str, Any]] = []
+
+    async def fake_handle_message(**kwargs: Any) -> None:
+        handled.append(kwargs)
+
+    channel._handle_message = fake_handle_message  # type: ignore[method-assign]
+
+    asyncio.run(channel._handle_neonize_message(None, _whatsapp_event(text=text)))
+
+    assert len(handled) == 1
+    assert handled[0]["media"] == []
+    assert "[image: download failed]" in handled[0]["content"]
+    if text:
+        assert text in handled[0]["content"]
+
+
+def test_signal_group_mention_fallback_uses_token_boundaries() -> None:
+    from src.channels.signal import SignalChannel, SignalConfig
+
+    channel = SignalChannel(
+        SignalConfig(enabled=True, phone_number="+15551234567"), bus=None
+    )
+
+    assert channel._should_respond_in_group("call +15551234567 now", []) is True
+    assert channel._should_respond_in_group("call 15551234567 now", []) is True
+    assert channel._should_respond_in_group("my number is 155512345678", []) is False
+    assert channel._should_respond_in_group("ref 915551234567", []) is False
+    assert channel._should_respond_in_group("id x15551234567", []) is False
+
+
+def test_signal_attachment_id_cannot_escape_attachments_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import src.channels.signal as signal_mod
+    from src.channels.signal import SignalChannel, SignalConfig
+
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path), raising=False)
+    attachments_dir = tmp_path / "signal-cli-attachments"
+    attachments_dir.mkdir()
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    monkeypatch.setattr(signal_mod, "get_media_dir", lambda name: media_dir)
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"TOP SECRET")
+    (attachments_dir / "link.txt").symlink_to(secret)
+
+    channel = SignalChannel(
+        SignalConfig(
+            enabled=True,
+            phone_number="+15551234567",
+            attachments_dir=str(attachments_dir),
+        ),
+        bus=None,
+    )
+
+    for attachment_id in ("../../secret.txt", "link.txt"):
+        content, media_paths = channel._assemble_inbound_content(
+            sender_name="Alice",
+            sender_number="+15559876543",
+            message_text="hi",
+            attachments=[
+                {
+                    "id": attachment_id,
+                    "filename": "secret.txt",
+                    "contentType": "text/plain",
+                }
+            ],
+            mentions=[],
+            is_group_message=False,
+            chat_id="+15559876543",
+        )
+        assert media_paths == []
+        assert "TOP SECRET" not in content
+        assert list(media_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize("filename_hint", [12345, {"name": "x.png"}, ["x.png"]])
+def test_napcat_non_string_file_field_does_not_drop_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename_hint: Any
+) -> None:
+    pytest.importorskip("aiohttp")
+    pytest.importorskip("websockets")
+    import src.channels.napcat as napcat_mod
+    from src.channels.napcat import NapcatChannel, NapcatConfig
+
+    monkeypatch.setattr(napcat_mod, "validate_url_target", lambda url, **kwargs: (True, ""))
+    channel = NapcatChannel(NapcatConfig(enabled=True), bus=None)
+    channel._media_root = tmp_path
+    received: list[dict[str, Any]] = []
+
+    async def fake_handle_message(**kwargs: Any) -> None:
+        received.append(kwargs)
+
+    channel._handle_message = fake_handle_message  # type: ignore[method-assign]
+
+    async def stream(size: int):
+        yield b"image"
+
+    class Response:
+        status = 200
+        content = SimpleNamespace(iter_chunked=stream)
+
+        async def __aenter__(self) -> "Response":
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+    channel._http = SimpleNamespace(get=lambda *a, **k: Response())  # type: ignore[assignment]
+    event = {
+        "message_id": 1,
+        "message_type": "private",
+        "user_id": 12345,
+        "message": [
+            {"type": "text", "data": {"text": "hello with a pic"}},
+            {
+                "type": "image",
+                "data": {
+                    "url": "http://example.com/x.png",
+                    "file_size": 5,
+                    "file": filename_hint,
+                },
+            },
+        ],
+        "sender": {"nickname": "tester"},
+    }
+
+    asyncio.run(channel._on_message(event))
+
+    assert len(received) == 1
+    assert received[0]["content"] == "hello with a pic"
+    path = Path(received[0]["media"][0])
+    assert path.parent == tmp_path
+    assert path.suffix == ".jpg"
+    assert path.read_bytes() == b"image"
