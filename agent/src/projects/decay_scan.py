@@ -16,13 +16,16 @@ import json
 from typing import Any
 
 from .decay import DecayEvaluator
-from .decay_metrics import DECAY_BENCH_TYPES, compute_decay_metrics, decay_inputs, has_decay_inputs
+from .decay_metrics import DECAY_BENCH_TYPES, DECAY_WINDOW, compute_decay_metrics, decay_inputs, has_decay_inputs
 from .models import Idea
 from .sdm_models import ArtifactStatus, DecaySignal, DecaySnapshot
 from .store import ProjectStore
 
 #: Benches a scan needs before it can judge an idea.
 MIN_BENCHES = 3
+
+#: Benches read for decay metrics; the full history keeps the baseline absolute.
+DECAY_HISTORY_LIMIT: int | None = None
 
 
 def _prior_signals(store: ProjectStore, idea_id: str) -> list[DecaySignal]:
@@ -50,7 +53,7 @@ def check(store: ProjectStore, idea_id: str) -> dict[str, Any]:
         raise KeyError(f"idea not found: {idea_id}")
     if idea.kind == "hypothesis":
         raise ValueError("decay is measured on strategies and factors, not hypotheses")
-    benches = store.benches(idea_id, limit=10, bench_types=DECAY_BENCH_TYPES)
+    benches = store.benches(idea_id, limit=DECAY_HISTORY_LIMIT, bench_types=DECAY_BENCH_TYPES)
     if len(benches) < MIN_BENCHES:
         return {"idea_id": idea_id, "signal": "insufficient_data",
                 "message": f"Need at least {MIN_BENCHES} initial or periodic bench results, have {len(benches)}"}
@@ -110,7 +113,7 @@ def scan(
     evaluator = DecayEvaluator()
     for idea in targets:
         counts["total_scanned"] += 1
-        benches = store.benches(idea.idea_id, limit=20, bench_types=DECAY_BENCH_TYPES)
+        benches = store.benches(idea.idea_id, limit=DECAY_HISTORY_LIMIT, bench_types=DECAY_BENCH_TYPES)
         metrics = compute_decay_metrics(benches) if len(benches) >= MIN_BENCHES else {}
         if len(benches) < MIN_BENCHES or not has_decay_inputs(metrics):
             counts["insufficient_data"] += 1
@@ -147,7 +150,7 @@ def scan(
                 ic_ratio=metrics["ic_ratio"],
                 decay_signal=signal,
                 consecutive_warnings=consecutive,
-                detail=json.dumps(metrics, ensure_ascii=False),
+                detail=json.dumps({**metrics, "baseline_window": DECAY_WINDOW}, ensure_ascii=False),
             ))
         entries.append(entry)
     return {"summary": counts, "transitions_applied": applied, "dry_run": dry_run, "ideas": entries}
