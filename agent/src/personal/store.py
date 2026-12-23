@@ -4,8 +4,11 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
+import shutil
 import sqlite3
+import tempfile
 import zlib
 from dataclasses import asdict
 
@@ -33,7 +36,7 @@ def store(*, readonly=False):
     """
     directory = get_runtime_root() / "shadow"
     if readonly:
-        with closing(sqlite3.connect((directory / "sources.db").as_uri() + "?mode=ro", uri=True)) as db:
+        with closing(sqlite3.connect((directory / "sources.db").resolve().as_uri() + "?mode=ro", uri=True)) as db:
             db.row_factory = sqlite3.Row
             yield db
         return
@@ -132,7 +135,7 @@ def fetch_frames(prices: Prices, codes, first: date, through: date, now: datetim
         raise ValueError("benchmark_history_incomplete")
     frames = {}
     for code, series in bars.items():
-        if not series or through not in series:
+        if not series:
             raise ValueError(f"missing_target_inputs: {code}")
         rows = [
             {
@@ -158,17 +161,39 @@ def _publish(study, report, version):
     path = get_runs_dir() / run_id
     if path.is_symlink() or (path / "code").is_symlink():
         raise ValueError("invalid_publish_directory")
-    (path / "code").mkdir(parents=True, exist_ok=True)
-    for file, value in (
-        (path / "config.json", cfg.config_json),
-        (path / "code/signal_engine.py", cfg.source),
-    ):
-        if file.is_file():
-            if file.is_symlink() or file.read_text(encoding="utf-8") != value:
+    files = {
+        "config.json": cfg.config_json,
+        "code/signal_engine.py": cfg.source,
+    }
+    if path.exists():
+        for relative, value in files.items():
+            file = path / relative
+            if file.is_symlink() or not file.is_file() or file.read_text(encoding="utf-8") != value:
                 raise ValueError("personal_version_modified")
-        else:
-            with file.open("x", encoding="utf-8") as out:
+        return run_id
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = Path(tempfile.mkdtemp(prefix=f".{run_id}.", dir=path.parent))
+    try:
+        (temp / "code").mkdir()
+        for relative, value in files.items():
+            with (temp / relative).open("x", encoding="utf-8") as out:
                 out.write(value)
+                out.flush()
+                os.fsync(out.fileno())
+        try:
+            os.rename(temp, path)
+        except OSError:
+            if path.is_symlink() or not path.is_dir():
+                raise
+            for relative, value in files.items():
+                file = path / relative
+                if file.is_symlink() or not file.is_file() or file.read_text(encoding="utf-8") != value:
+                    raise ValueError("personal_version_modified")
+        else:
+            temp = None
+    finally:
+        if temp is not None:
+            shutil.rmtree(temp, ignore_errors=True)
     return run_id
 
 
