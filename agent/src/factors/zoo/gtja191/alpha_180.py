@@ -61,8 +61,9 @@ def compute(panel):
     """
     c = panel["close"]
     v = panel["volume"]
-    big = (ts_mean(v, 20) < v).astype("float64")
+    m20 = ts_mean(v, 20)
+    big = (m20 < v).astype("float64")
     left = -1.0 * ts_rank(delta(c, 7).abs(), 60) * np.sign(delta(c, 7))
     right = -1.0 * v
     out = left * big + right * (1.0 - big)
-    return out
+    return out.where(m20.notna() & v.notna())

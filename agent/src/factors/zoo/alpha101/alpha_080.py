@@ -96,5 +96,9 @@ def compute(panel: dict) -> pd.DataFrame:
     lhs_inner = delta(ind_neutralize(mix, panel), 4)
     lhs = rank(pd.DataFrame(np.sign(lhs_inner.to_numpy(dtype=np.float64, na_value=np.nan)), index=close.index, columns=close.columns))
     rhs = ts_rank(ts_corr(high, adv10, 5), 6)
-    out = (lhs * rhs) * -1.0
+    arr_l = lhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr_r = rhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr = np.power(arr_l, arr_r)
+    arr[np.isnan(arr_l) | np.isnan(arr_r)] = np.nan
+    out = pd.DataFrame(arr, index=lhs.index, columns=lhs.columns) * -1.0
     return out

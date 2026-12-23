@@ -53,4 +53,5 @@ def compute(panel: dict) -> pd.DataFrame:
     pick = ret.copy()
     pick = pick.where(ret < 0, c)
     pick = pick.where(~(ret < 0), s20)
+    pick = pick.where(ret.notna())
     return rank(ts_max(pick * pick, 5))
