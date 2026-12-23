@@ -34,7 +34,7 @@ from src.channels.bus.queue import MessageBus
 from src.channels.base import BaseChannel
 from src.channels.utils import get_media_dir, get_runtime_subdir
 from pydantic import BaseModel
-from src.channels.utils import split_message
+from src.channels.utils import split_message, validate_url_target
 
 # ---------------------------------------------------------------------------
 # Protocol constants (from openclaw-weixin types.ts)
@@ -54,6 +54,7 @@ MESSAGE_TYPE_BOT = 2
 MESSAGE_STATE_FINISH = 2
 
 WEIXIN_MAX_MESSAGE_LEN = 4000
+WEIXIN_MAX_MEDIA_BYTES = 20 * 1024 * 1024
 WEIXIN_CHANNEL_VERSION = "2.1.1"
 ILINK_APP_ID = "bot"
 
@@ -222,15 +223,28 @@ class WeixinChannel(BaseChannel):
 
     def _save_state(self) -> None:
         state_file = self._get_state_dir() / "account.json"
-        with suppress(Exception):
-            data = {
-                "token": self._token,
-                "get_updates_buf": self._get_updates_buf,
-                "context_tokens": self._context_tokens,
-                "typing_tickets": self._typing_tickets,
-                "base_url": self.config.base_url,
-            }
-            state_file.write_text(json.dumps(data, ensure_ascii=False))
+        data = {
+            "token": self._token,
+            "get_updates_buf": self._get_updates_buf,
+            "context_tokens": self._context_tokens,
+            "typing_tickets": self._typing_tickets,
+            "base_url": self.config.base_url,
+        }
+        payload = json.dumps(data, ensure_ascii=False)
+        fd, tmp_name = tempfile.mkstemp(
+            prefix="account.", suffix=".tmp", dir=state_file.parent
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(tmp_name, 0o600)
+            os.replace(tmp_name, state_file)
+        except Exception:
+            with suppress(OSError):
+                os.unlink(tmp_name)
+            raise
 
     # ------------------------------------------------------------------
     # HTTP helpers  (matches api.ts buildHeaders / apiFetch)
@@ -475,9 +489,10 @@ class WeixinChannel(BaseChannel):
             follow_redirects=True,
         )
 
+        loaded_state = self._load_state()
         if self.config.token:
             self._token = self.config.token
-        elif not self._load_state():
+        elif not loaded_state:
             if not await self._qr_login():
                 self.logger.error("login failed. Run 'vibe-trading channels login weixin' to authenticate.")
                 self._running = False
@@ -672,7 +687,6 @@ class WeixinChannel(BaseChannel):
         item_list: list[dict] = msg.get("item_list") or []
         content_parts: list[str] = []
         media_paths: list[str] = []
-        has_top_level_downloadable_media = False
 
         for item in item_list:
             item_type = item.get("type", 0)
@@ -709,8 +723,6 @@ class WeixinChannel(BaseChannel):
 
             elif item_type == ITEM_IMAGE:
                 image_item = item.get("image_item") or {}
-                if _has_downloadable_media_locator(image_item.get("media")):
-                    has_top_level_downloadable_media = True
                 file_path = await self._download_media_item(image_item, "image")
                 if file_path:
                     content_parts.append(f"[image]\n[Image: source: {file_path}]")
@@ -736,8 +748,6 @@ class WeixinChannel(BaseChannel):
 
             elif item_type == ITEM_FILE:
                 file_item = item.get("file_item") or {}
-                if _has_downloadable_media_locator(file_item.get("media")):
-                    has_top_level_downloadable_media = True
                 file_name = file_item.get("file_name", "unknown")
                 file_path = await self._download_media_item(
                     file_item,
@@ -752,8 +762,6 @@ class WeixinChannel(BaseChannel):
 
             elif item_type == ITEM_VIDEO:
                 video_item = item.get("video_item") or {}
-                if _has_downloadable_media_locator(video_item.get("media")):
-                    has_top_level_downloadable_media = True
                 file_path = await self._download_media_item(video_item, "video")
                 if file_path:
                     content_parts.append(f"[video]\n[Video: source: {file_path}]")
@@ -764,7 +772,7 @@ class WeixinChannel(BaseChannel):
         # Fallback: when no top-level media was downloaded, try quoted/referenced media.
         # This aligns with the reference plugin behavior that checks ref_msg.message_item
         # when main item_list has no downloadable media.
-        if not media_paths and not has_top_level_downloadable_media:
+        if not media_paths:
             ref_media_item: dict[str, Any] | None = None
             for item in item_list:
                 if item.get("type", 0) != ITEM_TEXT:
@@ -872,16 +880,43 @@ class WeixinChannel(BaseChannel):
 
             download_candidates: list[tuple[str, str]] = []
             if full_url:
-                download_candidates.append(("full_url", full_url))
+                ok, err = validate_url_target(full_url)
+                if not ok:
+                    self.logger.warning(
+                        "media full_url rejected: type=%s err=%s", media_type, err
+                    )
+                else:
+                    download_candidates.append(("full_url", full_url))
             if fallback_url and (not full_url or fallback_url != full_url):
                 download_candidates.append(("encrypt_query_param", fallback_url))
 
             data = b""
             for idx, (download_source, cdn_url) in enumerate(download_candidates):
                 try:
-                    resp = await self._client.get(cdn_url)
+                    resp = await self._client.get(cdn_url, follow_redirects=False)
+                    status_code = getattr(resp, "status_code", 200)
+                    if 300 <= status_code < 400:
+                        raise ValueError(
+                            f"media download redirect rejected (status={status_code})"
+                        )
                     resp.raise_for_status()
-                    data = resp.content
+                    headers = getattr(resp, "headers", None) or {}
+                    declared = headers.get("content-length")
+                    if declared is not None:
+                        try:
+                            declared_size = int(declared)
+                        except (TypeError, ValueError):
+                            declared_size = 0
+                        if declared_size > WEIXIN_MAX_MEDIA_BYTES:
+                            raise ValueError(
+                                f"media download exceeds {WEIXIN_MAX_MEDIA_BYTES} bytes"
+                            )
+                    content = resp.content
+                    if len(content) > WEIXIN_MAX_MEDIA_BYTES:
+                        raise ValueError(
+                            f"media download exceeds {WEIXIN_MAX_MEDIA_BYTES} bytes"
+                        )
+                    data = content
                     break
                 except Exception as e:
                     has_more_candidates = idx + 1 < len(download_candidates)
@@ -1156,7 +1191,10 @@ class WeixinChannel(BaseChannel):
 
         try:
             # --- Send media files first (following Telegram channel pattern) ---
+            delivered_media = msg.metadata.setdefault("_weixin_delivered_media", set())
             for media_path in (msg.media or []):
+                if media_path in delivered_media:
+                    continue
                 try:
                     await self._send_media_file(msg.chat_id, media_path, ctx_token)
                 except (httpx.TimeoutException, httpx.TransportError):
@@ -1201,14 +1239,19 @@ class WeixinChannel(BaseChannel):
                     await self._send_text(
                         msg.chat_id, f"[Failed to send: {filename}]", ctx_token,
                     )
+                delivered_media.add(media_path)
 
             # --- Send text content ---
             if not content:
                 return
 
+            delivered_chunks = msg.metadata.setdefault("_weixin_delivered_chunks", set())
             chunks = split_message(content, WEIXIN_MAX_MESSAGE_LEN)
-            for chunk in chunks:
+            for index, chunk in enumerate(chunks):
+                if index in delivered_chunks:
+                    continue
                 await self._send_text(msg.chat_id, chunk, ctx_token)
+                delivered_chunks.add(index)
         except Exception:
             self.logger.exception("Error sending message")
             raise
@@ -1506,31 +1549,27 @@ def _parse_aes_key(aes_key_b64: str) -> bytes:
 
 def _encrypt_aes_ecb(data: bytes, aes_key_b64: str) -> bytes:
     """Encrypt data with AES-128-ECB and PKCS7 padding for CDN upload."""
-    try:
-        key = _parse_aes_key(aes_key_b64)
-    except Exception as e:
-        logger.warning("Failed to parse AES key for encryption, sending raw: %s", e)
-        return data
+    key = _parse_aes_key(aes_key_b64)
 
     # PKCS7 padding
     pad_len = 16 - len(data) % 16
     padded = data + bytes([pad_len] * pad_len)
 
-    with suppress(ImportError):
-        from Crypto.Cipher import AES
-
-        cipher = AES.new(key, AES.MODE_ECB)
-        return cipher.encrypt(padded)
-
     try:
-        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
+        from Crypto.Cipher import AES
+    except ImportError:
+        try:
+            from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        except ImportError as exc:
+            raise RuntimeError(
+                "Cannot encrypt media: install 'pycryptodome' or 'cryptography'"
+            ) from exc
         cipher_obj = Cipher(algorithms.AES(key), modes.ECB())
         encryptor = cipher_obj.encryptor()
         return encryptor.update(padded) + encryptor.finalize()
-    except ImportError:
-        logger.warning("Cannot encrypt media: install 'pycryptodome' or 'cryptography'")
-        return data
+
+    cipher = AES.new(key, AES.MODE_ECB)
+    return cipher.encrypt(padded)
 
 
 def _decrypt_aes_ecb(data: bytes, aes_key_b64: str) -> bytes:
@@ -1538,30 +1577,23 @@ def _decrypt_aes_ecb(data: bytes, aes_key_b64: str) -> bytes:
 
     ``aes_key_b64`` is always base64-encoded (caller converts hex keys first).
     """
+    key = _parse_aes_key(aes_key_b64)
+
     try:
-        key = _parse_aes_key(aes_key_b64)
-    except Exception as e:
-        logger.warning("Failed to parse AES key, returning raw data: %s", e)
-        return data
-
-    decrypted: bytes | None = None
-
-    with suppress(ImportError):
         from Crypto.Cipher import AES
-
-        cipher = AES.new(key, AES.MODE_ECB)
-        decrypted = cipher.decrypt(data)
-
-    if decrypted is None:
+    except ImportError:
         try:
             from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
-            cipher_obj = Cipher(algorithms.AES(key), modes.ECB())
-            decryptor = cipher_obj.decryptor()
-            decrypted = decryptor.update(data) + decryptor.finalize()
-        except ImportError:
-            logger.warning("Cannot decrypt media: install 'pycryptodome' or 'cryptography'")
-            return data
+        except ImportError as exc:
+            raise RuntimeError(
+                "Cannot decrypt media: install 'pycryptodome' or 'cryptography'"
+            ) from exc
+        cipher_obj = Cipher(algorithms.AES(key), modes.ECB())
+        decryptor = cipher_obj.decryptor()
+        decrypted = decryptor.update(data) + decryptor.finalize()
+    else:
+        cipher = AES.new(key, AES.MODE_ECB)
+        decrypted = cipher.decrypt(data)
 
     return _pkcs7_unpad_safe(decrypted)
 

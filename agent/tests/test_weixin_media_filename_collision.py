@@ -27,7 +27,7 @@ class _FakeClient:
     def __init__(self, payload: bytes) -> None:
         self._payload = payload
 
-    async def get(self, url: str) -> _FakeResponse:
+    async def get(self, url: str, **kwargs) -> _FakeResponse:
         return _FakeResponse(self._payload)
 
 
@@ -62,7 +62,7 @@ class TestFileDownloadFilenameCollision:
             for index, payload in enumerate((b"first", b"second")):
                 channel._client = _FakeClient(payload)
                 paths.append(await channel._download_media_item(
-                    _file_item("same" if same_url else str(index), "https://cdn/file"),
+                    _file_item("same" if same_url else str(index), "https://8.8.8.8/file"),
                     "file", "report.pdf",
                 ))
             return paths
@@ -78,11 +78,11 @@ class TestFileDownloadFilenameCollision:
         async def run() -> tuple[str | None, str | None]:
             channel._client = _FakeClient(b"FIRST FILE CONTENT")
             path1 = await channel._download_media_item(
-                _file_item("q1", "https://cdn/1"), "file", "report.pdf"
+                _file_item("q1", "https://8.8.8.8/1"), "file", "report.pdf"
             )
             channel._client = _FakeClient(b"SECOND FILE CONTENT")
             path2 = await channel._download_media_item(
-                _file_item("q2", "https://cdn/2"), "file", "report.pdf"
+                _file_item("q2", "https://8.8.8.8/2"), "file", "report.pdf"
             )
             return path1, path2
 
@@ -99,7 +99,7 @@ class TestFileDownloadFilenameCollision:
         async def run() -> str | None:
             channel._client = _FakeClient(b"content")
             return await channel._download_media_item(
-                _file_item("q1", "https://cdn/1"), "file", "report.pdf"
+                _file_item("q1", "https://8.8.8.8/1"), "file", "report.pdf"
             )
 
         path = asyncio.run(run())

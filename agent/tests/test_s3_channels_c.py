@@ -389,3 +389,368 @@ def test_chat_id_is_owned_by_creating_connection(tmp_path: Path) -> None:
         assert intruder.frames[-1]["event"] == "attached"
 
     asyncio.run(scenario())
+
+
+# --------------------------------------------------------------------------- #
+# Findings 8-13: Weixin state, media, AES, and send retry safety
+# --------------------------------------------------------------------------- #
+
+
+def test_weixin_save_state_is_atomic_and_private(tmp_path: Path) -> None:
+    from src.channels.weixin import WeixinChannel
+
+    channel = WeixinChannel({"state_dir": str(tmp_path)}, bus=None)
+    channel._token = "tok"
+    channel._get_updates_buf = "buf"
+    channel._context_tokens = {"u": "ctx"}
+
+    channel._save_state()
+
+    state_file = tmp_path / "account.json"
+    assert state_file.exists()
+    assert stat.S_IMODE(state_file.stat().st_mode) == 0o600
+    data = json.loads(state_file.read_text(encoding="utf-8"))
+    assert data["token"] == "tok"
+    assert data["context_tokens"] == {"u": "ctx"}
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_weixin_save_state_propagates_errors_without_corrupting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import src.channels.weixin as weixin_mod
+    from src.channels.weixin import WeixinChannel
+
+    channel = WeixinChannel({"state_dir": str(tmp_path)}, bus=None)
+    channel._token = "old"
+    channel._save_state()
+    state_file = tmp_path / "account.json"
+
+    def fail_replace(src: Any, dst: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(weixin_mod.os, "replace", fail_replace)
+    channel._token = "new"
+    with pytest.raises(OSError, match="disk full"):
+        channel._save_state()
+
+    assert json.loads(state_file.read_text(encoding="utf-8"))["token"] == "old"
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_weixin_start_loads_state_even_with_config_token(tmp_path: Path) -> None:
+    from src.channels.weixin import WeixinChannel
+
+    (tmp_path / "account.json").write_text(
+        json.dumps(
+            {
+                "token": "saved-token",
+                "get_updates_buf": "buf-1",
+                "context_tokens": {"u1": "ctx-1"},
+                "base_url": "https://custom.example",
+            }
+        ),
+        encoding="utf-8",
+    )
+    channel = WeixinChannel(
+        {"token": "config-token", "state_dir": str(tmp_path)}, bus=None
+    )
+
+    async def fake_poll_once() -> None:
+        channel._running = False
+
+    async def fail_qr_login() -> bool:
+        raise AssertionError("QR login must not run when config.token is set")
+
+    channel._poll_once = fake_poll_once  # type: ignore[method-assign]
+    channel._qr_login = fail_qr_login  # type: ignore[method-assign]
+
+    async def scenario() -> None:
+        await channel.start()
+        assert channel._token == "config-token"
+        assert channel._get_updates_buf == "buf-1"
+        assert channel._context_tokens == {"u1": "ctx-1"}
+        assert channel.config.base_url == "https://custom.example"
+        if channel._client is not None:
+            await channel._client.aclose()
+            channel._client = None
+
+    asyncio.run(scenario())
+
+
+class _MediaResponse:
+    def __init__(
+        self,
+        content: bytes,
+        *,
+        status_code: int = 200,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self.content = content
+        self.status_code = status_code
+        self.headers = headers or {}
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+class _MediaClient:
+    def __init__(self, response: _MediaResponse) -> None:
+        self.response = response
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def get(self, url: str, **kwargs: Any) -> _MediaResponse:
+        self.calls.append((url, kwargs))
+        return self.response
+
+
+def test_weixin_media_rejects_private_full_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import src.channels.weixin as weixin_mod
+    from src.channels.weixin import WeixinChannel
+
+    monkeypatch.setattr(weixin_mod, "get_media_dir", lambda name: tmp_path)
+    channel = WeixinChannel({}, bus=None)
+    client = _MediaClient(_MediaResponse(b"secret"))
+    channel._client = client  # type: ignore[assignment]
+
+    result = asyncio.run(
+        channel._download_media_item(
+            {"media": {"full_url": "http://127.0.0.1/secret"}}, "image"
+        )
+    )
+
+    assert result is None
+    assert client.calls == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_weixin_media_rejects_redirects_and_caps_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import src.channels.weixin as weixin_mod
+    from src.channels.weixin import WeixinChannel
+
+    monkeypatch.setattr(weixin_mod, "get_media_dir", lambda name: tmp_path)
+    monkeypatch.setattr(weixin_mod, "WEIXIN_MAX_MEDIA_BYTES", 4, raising=False)
+    channel = WeixinChannel({}, bus=None)
+
+    redirect_client = _MediaClient(_MediaResponse(b"x", status_code=302))
+    channel._client = redirect_client  # type: ignore[assignment]
+    assert asyncio.run(
+        channel._download_media_item(
+            {"media": {"full_url": "https://8.8.8.8/redirect"}}, "image"
+        )
+    ) is None
+    assert redirect_client.calls[0][1].get("follow_redirects") is False
+
+    big_client = _MediaClient(_MediaResponse(b"12345"))
+    channel._client = big_client  # type: ignore[assignment]
+    assert asyncio.run(
+        channel._download_media_item(
+            {"media": {"full_url": "https://8.8.8.8/big"}}, "image"
+        )
+    ) is None
+
+    declared_client = _MediaClient(
+        _MediaResponse(b"x", headers={"content-length": "100"})
+    )
+    channel._client = declared_client  # type: ignore[assignment]
+    assert asyncio.run(
+        channel._download_media_item(
+            {"media": {"full_url": "https://8.8.8.8/declared"}}, "image"
+        )
+    ) is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_weixin_quoted_media_fallback_runs_after_top_level_failure() -> None:
+    from src.channels.weixin import ITEM_IMAGE, ITEM_TEXT, WeixinChannel
+
+    channel = WeixinChannel({}, bus=None)
+    channel.is_allowed = lambda sender_id: True  # type: ignore[method-assign]
+
+    async def noop(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    channel._start_typing = noop  # type: ignore[method-assign]
+    handled: list[dict[str, Any]] = []
+
+    async def fake_handle_message(**kwargs: Any) -> None:
+        handled.append(kwargs)
+
+    channel._handle_message = fake_handle_message  # type: ignore[method-assign]
+
+    async def fake_download(typed_item: dict, media_type: str, filename: str | None = None):
+        media = typed_item.get("media") or {}
+        if media.get("encrypt_query_param") == "top":
+            return None
+        if media.get("encrypt_query_param") == "quoted":
+            return "/tmp/quoted.jpg"
+        return None
+
+    channel._download_media_item = fake_download  # type: ignore[method-assign]
+
+    asyncio.run(
+        channel._process_message(
+            {
+                "message_type": 1,
+                "message_id": "m-quoted",
+                "from_user_id": "u1",
+                "item_list": [
+                    {
+                        "type": ITEM_IMAGE,
+                        "image_item": {"media": {"encrypt_query_param": "top"}},
+                    },
+                    {
+                        "type": ITEM_TEXT,
+                        "text_item": {"text": "what is this?"},
+                        "ref_msg": {
+                            "message_item": {
+                                "type": ITEM_IMAGE,
+                                "image_item": {
+                                    "media": {"encrypt_query_param": "quoted"}
+                                },
+                            }
+                        },
+                    },
+                ],
+            }
+        )
+    )
+
+    assert len(handled) == 1
+    assert handled[0]["media"] == ["/tmp/quoted.jpg"]
+    assert "[Image: source: /tmp/quoted.jpg]" in handled[0]["content"]
+
+
+def test_weixin_aes_helpers_fail_closed() -> None:
+    import base64
+
+    import src.channels.weixin as weixin_mod
+
+    valid_key = base64.b64encode(b"0123456789abcdef").decode()
+    with pytest.raises(Exception):
+        weixin_mod._encrypt_aes_ecb(b"data", "not-a-valid-key")
+    with pytest.raises(Exception):
+        weixin_mod._decrypt_aes_ecb(b"data", "not-a-valid-key")
+
+    real_import = builtins.__import__
+
+    def no_crypto(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name.startswith("Crypto") or name.startswith("cryptography"):
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    original_import = builtins.__import__
+    builtins.__import__ = no_crypto
+    try:
+        with pytest.raises(RuntimeError):
+            weixin_mod._encrypt_aes_ecb(b"data", valid_key)
+        with pytest.raises(RuntimeError):
+            weixin_mod._decrypt_aes_ecb(b"data", valid_key)
+    finally:
+        builtins.__import__ = original_import
+
+
+def test_weixin_receive_and_send_paths_do_not_fail_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import src.channels.weixin as weixin_mod
+    from src.channels.weixin import WeixinChannel
+
+    monkeypatch.setattr(weixin_mod, "get_media_dir", lambda name: tmp_path)
+    channel = WeixinChannel({}, bus=None)
+    channel._client = _MediaClient(_MediaResponse(b"ciphertext"))  # type: ignore[assignment]
+
+    result = asyncio.run(
+        channel._download_media_item(
+            {
+                "media": {
+                    "full_url": "https://8.8.8.8/file",
+                    "aes_key": "not-a-valid-key",
+                }
+            },
+            "image",
+        )
+    )
+    assert result is None
+    assert list(tmp_path.iterdir()) == []
+
+    media_file = tmp_path / "pic.png"
+    media_file.write_bytes(b"plaintext")
+    posted: list[str] = []
+
+    class _PostClient:
+        async def post(self, url: str, **kwargs: Any) -> Any:
+            posted.append(url)
+            raise AssertionError("plaintext must not be uploaded")
+
+    async def fake_api_post(endpoint: str, body: dict[str, Any]) -> dict[str, Any]:
+        return {"upload_full_url": "https://8.8.8.8/upload"}
+
+    channel._client = _PostClient()  # type: ignore[assignment]
+    channel._api_post = fake_api_post  # type: ignore[method-assign]
+
+    real_import = builtins.__import__
+
+    def no_crypto(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name.startswith("Crypto") or name.startswith("cryptography"):
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    builtins.__import__ = no_crypto
+    try:
+        with pytest.raises(RuntimeError):
+            asyncio.run(channel._send_media_file("chat", str(media_file), "ctx"))
+    finally:
+        builtins.__import__ = real_import
+    assert posted == []
+
+
+def test_weixin_retry_does_not_resend_delivered_chunks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import src.channels.weixin as weixin_mod
+    from src.channels.weixin import WeixinChannel
+
+    monkeypatch.setattr(weixin_mod, "WEIXIN_MAX_MESSAGE_LEN", 5)
+    channel = WeixinChannel({}, bus=None)
+    channel._client = object()  # type: ignore[assignment]
+    channel._token = "tok"
+    channel._context_tokens = {"chat": "ctx"}
+
+    async def noop(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def refresh(chat_id: str, token: str) -> str:
+        return token
+
+    async def no_ticket(chat_id: str, token: str = "") -> str:
+        return ""
+
+    channel._flush_tool_hints = noop  # type: ignore[method-assign]
+    channel._stop_typing = noop  # type: ignore[method-assign]
+    channel._refresh_context_token_if_stale = refresh  # type: ignore[method-assign]
+    channel._get_typing_ticket = no_ticket  # type: ignore[method-assign]
+
+    sent: list[str] = []
+    failed_once = False
+
+    async def fake_send_text(chat_id: str, text: str, ctx: str) -> None:
+        nonlocal failed_once
+        if text == "bbbb" and not failed_once:
+            failed_once = True
+            raise RuntimeError("network blip")
+        sent.append(text)
+
+    channel._send_text = fake_send_text  # type: ignore[method-assign]
+    msg = OutboundMessage(channel="weixin", chat_id="chat", content="aaaa\nbbbb\ncccc")
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(channel.send(msg))
+    asyncio.run(channel.send(msg))
+
+    assert sent == ["aaaa", "bbbb", "cccc"]
