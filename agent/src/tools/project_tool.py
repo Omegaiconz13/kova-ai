@@ -449,8 +449,8 @@ class ProjectWriteTool(FileBoundTool, BaseTool):
             "evidence_scope": {"type": "string", "enum": ["strategies", "all"],
                                "description": "strategies replaces named rows; all rebuilds"},
             "allow_empty": {"type": "boolean", "description": (
-                "refresh_evidence: destructive opt-in; allow an empty rebuild with evidence_scope=all "
-                "to clear the evidence cache (default false keeps existing rows)")},
+                "refresh_evidence: allow an empty rebuild with evidence_scope=all to clear the cache "
+                "(default false keeps rows)")},
             "reason": {"type": "string", "description": "Why an idea is disabled"},
             "dry_run": {"type": "boolean", "description": "Scan without applying"},
         },
