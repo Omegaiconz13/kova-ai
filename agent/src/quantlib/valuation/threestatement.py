@@ -695,9 +695,13 @@ def project_three_statement(
         MissingInputError: If ``opening`` or ``drivers`` is missing a required
             field.
         ValuationError: If the driver sequences disagree in length, are empty,
-            if any opening or driver value is not a finite number, or if
-            ``circularity_tolerance`` / ``balance_tolerance`` /
-            ``max_circularity_iterations`` are not usable.
+            if any opening or driver value is not a finite number, if an
+            opening balance-sheet item that cannot be negative
+            (``revolver_balance``, ``ppe``, ``paid_in_capital``) is negative,
+            if ``tax_rate`` or ``dividend_payout_ratio`` is outside [0, 1],
+            if ``interest_rate`` is negative, or if ``circularity_tolerance``
+            / ``balance_tolerance`` / ``max_circularity_iterations`` are not
+            usable.
         BalanceSheetError: If the opening balance sheet, or any projected
             period's balance sheet, does not balance.
         ConvergenceError: If any period's interest/revolver circularity fails
@@ -715,9 +719,23 @@ def project_three_statement(
 
     for field in OPENING_REQUIRED_FIELDS:
         _require_finite(opening[field], f"opening {field}", MODEL_NAME)
+    for field in ("revolver_balance", "ppe", "paid_in_capital"):
+        value = float(opening[field])
+        if value < 0.0:
+            raise ValuationError(
+                f"{MODEL_NAME}: opening {field} must be >= 0, got {value!r}"
+            )
     for field in DRIVER_REQUIRED_FIELDS:
         for index, raw in enumerate(drivers[field]):
-            _require_finite(raw, f"drivers {field}[{index}]", MODEL_NAME)
+            value = _require_finite(raw, f"drivers {field}[{index}]", MODEL_NAME)
+            if field in ("tax_rate", "dividend_payout_ratio") and not 0.0 <= value <= 1.0:
+                raise ValuationError(
+                    f"{MODEL_NAME}: drivers {field}[{index}] must be in [0, 1], got {value!r}"
+                )
+            if field == "interest_rate" and value < 0.0:
+                raise ValuationError(
+                    f"{MODEL_NAME}: drivers {field}[{index}] must be >= 0, got {value!r}"
+                )
 
     periods = _resolve_period_count(drivers)
 

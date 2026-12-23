@@ -705,11 +705,18 @@ class TerminalValueResult:
         """Re-check that the stored growth rate is still below WACC.
 
         Raises:
-            ValueError: If ``terminal_growth.value >= wacc_rate``. This should
-                already have been refused by :func:`terminal_value` before
+            ValueError: If ``terminal_growth.value <= -1`` or
+                ``terminal_growth.value >= wacc_rate``. This should already
+                have been refused by :func:`terminal_value` before
                 construction; this is a second, independent check.
         """
-        if float(self.terminal_growth.value) >= self.wacc_rate:
+        growth = float(self.terminal_growth.value)
+        if growth <= -1.0:
+            raise ValueError(
+                f"TerminalValueResult.terminal_growth.value="
+                f"{self.terminal_growth.value!r} must exceed -1"
+            )
+        if growth >= self.wacc_rate:
             raise ValueError(
                 f"TerminalValueResult.terminal_growth.value="
                 f"{self.terminal_growth.value!r} is not below wacc_rate="
@@ -749,12 +756,13 @@ def terminal_value(
             :class:`Assumption`; if ``wacc_rate``, ``final_year_fcff``,
             ``terminal_year_ebitda``, ``terminal_growth.value`` or
             ``exit_multiple.value`` is not a finite number; if ``wacc_rate <= -1``;
-            if ``terminal_growth.value >= wacc_rate`` (the perpetuity terminal
-            value is negative or infinite there, not merely large); if
-            ``terminal_year_ebitda <= 0`` (an EV/EBITDA multiple is undefined);
-            if ``exit_multiple.value <= 0``; or if the exit terminal value
-            happens to equal ``-final_year_fcff`` exactly, which makes the
-            implied-growth reverse-solve's denominator zero.
+            if ``terminal_growth.value <= -1`` (the perpetuity terminal value
+            is zero or negative there); if ``terminal_growth.value >= wacc_rate``
+            (the perpetuity terminal value is negative or infinite there, not
+            merely large); if ``terminal_year_ebitda <= 0`` (an EV/EBITDA
+            multiple is undefined); if ``exit_multiple.value <= 0``; or if the
+            exit terminal value happens to equal ``-final_year_fcff`` exactly,
+            which makes the implied-growth reverse-solve's denominator zero.
     """
     _require_assumption(terminal_growth, "terminal_growth", "terminal_value")
     _require_assumption(exit_multiple, "exit_multiple", "terminal_value")
@@ -770,6 +778,12 @@ def terminal_value(
             f"terminal_value: wacc_rate must exceed -1, got {wacc_rate!r}"
         )
     growth = _require_finite(terminal_growth.value, "terminal_growth.value", "terminal_value")
+    if growth <= -1.0:
+        raise ValuationError(
+            f"terminal_value: terminal_growth ({growth!r}) must exceed -1; at or "
+            "below -1 the perpetuity terminal value is zero or negative, not a "
+            "valuation."
+        )
     if growth >= wacc_rate:
         raise ValuationError(
             f"terminal_value: terminal_growth ({growth!r}) must be strictly "
@@ -1107,8 +1121,9 @@ def sensitivity_grid(
             ``growth_values`` is empty, if ``discounting_convention`` is
             unrecognised, if any ``wacc_values`` or ``growth_values`` entry is
             not a finite number, if any ``wacc_values`` entry is at or below
-            -1, or if any balance-sheet item is negative or ``diluted_shares``
-            is not positive.
+            -1, if any ``growth_values`` entry is at or below -1, or if any
+            balance-sheet item is negative or ``diluted_shares`` is not
+            positive.
     """
     if discounting_convention not in DISCOUNTING_CONVENTIONS:
         raise ValuationError(
@@ -1131,6 +1146,11 @@ def sensitivity_grid(
         _require_finite(v, f"growth_values[{i}]", "sensitivity_grid")
         for i, v in enumerate(growth_list)
     ]
+    for growth_value in growth_list:
+        if growth_value <= -1.0:
+            raise ValuationError(
+                f"sensitivity_grid: growth_values must exceed -1, got {growth_value!r}"
+            )
 
     debt = _require_nonnegative(total_debt, "total_debt", "sensitivity_grid")
     cash = _require_nonnegative(cash_and_equivalents, "cash_and_equivalents", "sensitivity_grid")

@@ -359,6 +359,47 @@ def test_project_three_statement_refuses_non_finite_opening():
         project_three_statement(bad_opening, DRIVERS)
 
 
+@pytest.mark.parametrize("tax_rate", [25.0, -0.01])
+def test_project_three_statement_rejects_tax_rate_outside_unit_interval(tax_rate):
+    bad_drivers = dict(DRIVERS)
+    bad_drivers["tax_rate"] = [tax_rate, 0.25, 0.25]
+    with pytest.raises(ValuationError, match="tax_rate"):
+        project_three_statement(OPENING, bad_drivers)
+
+
+@pytest.mark.parametrize("payout", [30.0, -0.01])
+def test_project_three_statement_rejects_dividend_payout_ratio_outside_unit_interval(payout):
+    bad_drivers = dict(DRIVERS)
+    bad_drivers["dividend_payout_ratio"] = [payout, 0.30, 0.30]
+    with pytest.raises(ValuationError, match="dividend_payout_ratio"):
+        project_three_statement(OPENING, bad_drivers)
+
+
+def test_project_three_statement_rejects_negative_interest_rate():
+    bad_drivers = dict(DRIVERS)
+    bad_drivers["interest_rate"] = [-0.01, 0.06, 0.06]
+    with pytest.raises(ValuationError, match="interest_rate"):
+        project_three_statement(OPENING, bad_drivers)
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value", "retained_earnings"),
+    [
+        ("revolver_balance", -100_000.0, 750_000.0),
+        ("ppe", -100_000.0, -550_000.0),
+        ("paid_in_capital", -100_000.0, 950_000.0),
+    ],
+)
+def test_project_three_statement_rejects_negative_opening_balances(
+    field, bad_value, retained_earnings
+):
+    bad_opening = dict(OPENING)
+    bad_opening[field] = bad_value
+    bad_opening["retained_earnings"] = retained_earnings
+    with pytest.raises(ValuationError, match=field):
+        project_three_statement(bad_opening, DRIVERS)
+
+
 def test_project_three_statement_raises_on_broken_opening_balance_sheet():
     """An opening balance sheet that does not balance must refuse to project at all.
 

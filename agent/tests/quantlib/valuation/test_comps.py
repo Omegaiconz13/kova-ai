@@ -315,6 +315,17 @@ def test_fiscal_year_end_month_out_of_range_raises():
         FlowMetricPeriods(fiscal_year_end_month=13, last_full_fiscal_year=100.0)
 
 
+@pytest.mark.parametrize("month", [12.9, 1.5, "12", True])
+def test_fiscal_year_end_month_must_be_an_integer(month):
+    with pytest.raises(ValuationError):
+        FlowMetricPeriods(fiscal_year_end_month=month, last_full_fiscal_year=100.0)
+
+
+def test_fiscal_year_end_month_accepts_integral_float():
+    periods = FlowMetricPeriods(fiscal_year_end_month=12.0, last_full_fiscal_year=100.0)
+    assert periods.fiscal_year_end_month == 12
+
+
 # ---------------------------------------------------------------------------
 # Multiple exclusion: negative/zero denominators are dropped, not computed.
 # ---------------------------------------------------------------------------
@@ -377,6 +388,32 @@ def test_all_peers_excluded_from_a_multiple_yields_no_statistics_and_a_warning()
     assert implied.implied_equity_value_by_quantile is None
     assert implied.warning == dist.warning
     assert dist.warning in result.warnings
+
+
+def test_all_peers_excluded_for_non_positive_numerator_names_numerator():
+    zero_cap_1 = _baseline_peer(name="ZERO1", market_cap=0.0)
+    zero_cap_2 = _baseline_peer(name="ZERO2", market_cap=0.0)
+    result = run_comps(
+        _baseline_target(), [zero_cap_1, zero_cap_2], calendarisation_policy="ltm"
+    )
+    dist = result.distributions["pb"]
+    assert dist.included == {}
+    assert dist.warning is not None
+    assert "non-positive numerator" in dist.warning
+    assert "denominator" not in dist.warning
+
+
+def test_all_peers_excluded_for_mixed_reasons_names_both_sides():
+    loss_peer = _baseline_peer(name="LOSS", ebitda=_flow(-10.0, ytd=-5.0, prior_ytd=2.0))
+    net_cash_peer = _baseline_peer(name="NETCASH", market_cap=100.0, cash_and_equivalents=10_000.0)
+    result = run_comps(
+        _baseline_target(), [loss_peer, net_cash_peer], calendarisation_policy="ltm"
+    )
+    dist = result.distributions["ev_ebitda"]
+    assert dist.included == {}
+    assert dist.warning is not None
+    assert "non-positive denominator" in dist.warning
+    assert "non-positive numerator" in dist.warning
 
 
 # ---------------------------------------------------------------------------
