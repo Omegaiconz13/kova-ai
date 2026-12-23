@@ -32,6 +32,15 @@ from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 _READINESS_CACHE_TTL_S = 5.0
+_readiness_cache_lock = threading.Lock()
+_readiness_cache: Dict[str, Any] = {"expires_at": 0.0, "result": None}
+
+
+def _reset_readiness_cache() -> None:
+    """Clear the cached readiness result."""
+    with _readiness_cache_lock:
+        _readiness_cache["result"] = None
+        _readiness_cache["expires_at"] = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -297,18 +306,15 @@ def register_system_routes(
         """Backward-compatible alias for ``/live`` (legacy monitors)."""
         return _health_payload()
 
-    original_readiness = _provider_readiness
-    readiness_cache: Dict[str, Any] = {"expires_at": 0.0, "result": None}
-
     async def _readiness_result() -> Tuple[bool, str]:
-        if _provider_readiness is not original_readiness:
-            return await asyncio.to_thread(_provider_readiness)
-        cached = readiness_cache["result"]
-        if cached is not None and time.monotonic() < readiness_cache["expires_at"]:
-            return cached
+        with _readiness_cache_lock:
+            cached = _readiness_cache["result"]
+            if cached is not None and time.monotonic() < _readiness_cache["expires_at"]:
+                return cached
         result = await asyncio.to_thread(_provider_readiness)
-        readiness_cache["result"] = result
-        readiness_cache["expires_at"] = time.monotonic() + _READINESS_CACHE_TTL_S
+        with _readiness_cache_lock:
+            _readiness_cache["result"] = result
+            _readiness_cache["expires_at"] = time.monotonic() + _READINESS_CACHE_TTL_S
         return result
 
     @app.get("/ready")
