@@ -376,3 +376,25 @@ def test_compare_discloses_universe_excluded_alphas(monkeypatch, capsys) -> None
     assert env["n_skipped"] == 1
     assert env["skipped"][0]["id"] == "fund_us"
     assert "SEC US filings" in env["skipped"][0]["reason"]
+
+
+def test_core_one_resolvable_plus_unknown_returns_error(monkeypatch) -> None:
+    """Unknown ids must be filtered before the >=2 guard, not after."""
+    called: list[dict[str, Any]] = []
+
+    def _fake(**kwargs: Any) -> dict[str, Any]:
+        called.append(kwargs)
+        return {"status": "ok", "rows": [], "skipped": []}
+
+    monkeypatch.setattr("src.factors.bench_runner.run_bench", _fake)
+    env = compare_runner.compare_alphas(
+        ["known", "ghost"],
+        "csi300",
+        "2020-2025",
+        registry=_FakeRegistry({"known": "alpha101"}),
+    )
+
+    assert env["status"] == "error"
+    assert "at least 2" in env["error"]
+    assert env["ranking"] == []
+    assert called == []

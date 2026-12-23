@@ -146,6 +146,14 @@ def compare_alphas(
             skipped.append({"id": aid, "reason": "unknown alpha id (not in registry)"})
 
     total = sum(len(v) for v in by_zoo.values())
+    if total < 2:
+        return _error_envelope(
+            error=f"need at least 2 resolvable alphas to compare (got {total})",
+            universe=universe,
+            period=period,
+            sort=sort,
+            skipped=skipped,
+        )
     rows: list[dict[str, Any]] = []
     universe_meta: dict[str, Any] = {}
     base = 0

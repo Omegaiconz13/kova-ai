@@ -160,12 +160,21 @@ def load_alpha_meta_from_py(path: Path) -> AlphaMeta:
     No import is performed — purely static parsing. Raises ``RegistryError`` on
     malformed metadata.
     """
-    size = path.stat().st_size
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise RegistryError(f"{path.name}: cannot stat source: {exc}") from exc
     if size > _MAX_PY_BYTES:
         raise RegistryError(f"{path.name}: {size}B exceeds {_MAX_PY_BYTES}B cap")
 
-    source = path.read_text(encoding="utf-8")
-    tree = ast.parse(source, filename=str(path))
+    try:
+        source = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise RegistryError(f"{path.name}: cannot read source: {exc}") from exc
+    try:
+        tree = ast.parse(source, filename=str(path))
+    except SyntaxError as exc:
+        raise RegistryError(f"{path.name}: syntax error: {exc}") from exc
 
     meta_node: ast.expr | None = None
     for stmt in tree.body:
@@ -382,12 +391,16 @@ class Registry:
                 mask = mask & panel["sector"].notna()
             if isinstance(result, pd.DataFrame):
                 result = result.where(mask)
-                # Metadata is the minimum complete history, not an EMA burn-in
-                # suggestion. The bundled source contracts reconcile nested
-                # windows and recursive initialization before applying this
-                # prefix rule. Missing observations later keep the operator's
-                # own full-window/recursive policy; they never reset this clock.
-                result.iloc[: max(0, meta.get("min_warmup_bars", 1) - 1)] = np.nan
+        if isinstance(result, pd.DataFrame):
+            # Metadata is the minimum complete history, not an EMA burn-in
+            # suggestion. The bundled source contracts reconcile nested
+            # windows and recursive initialization before applying this
+            # prefix rule. Missing observations later keep the operator's
+            # own full-window/recursive policy; they never reset this clock.
+            warmup = max(0, meta.get("min_warmup_bars", 1) - 1)
+            if warmup:
+                result = result.copy()
+                result.iloc[:warmup] = np.nan
         return self._validate_output(alpha_id, result, panel)
 
     def _load_module(self, alpha: Alpha) -> ModuleType:

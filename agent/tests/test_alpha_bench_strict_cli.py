@@ -275,3 +275,140 @@ def test_legacy_report_has_no_strict_section(capsys, monkeypatch, tmp_path, _reg
     cli_handlers.cmd_alpha_bench(_ns(strict=False))
     capsys.readouterr()
     assert "Strict gate" not in _report_html(tmp_path)
+
+
+def _zoo_meta(zoo: str, factor_id: str, extra_field: str | None = None) -> dict:
+    fields = [{"field": "close"}]
+    if extra_field:
+        fields.append({"field": extra_field})
+    return {
+        "universe": "csi300",
+        "survivorship_bias": False,
+        "pit_membership": True,
+        "constituent_source": "tushare index_weight",
+        "data_availability": {
+            "schema": "alpha-bench.data-availability/v1",
+            "fields": fields,
+            "warnings": [],
+        },
+        "research": {
+            "schema": "factor-research.run/v1",
+            "mode": "strict",
+            "stage": "single_factor_evaluation",
+            "universe": "csi300",
+            "period": "2020-2025",
+            "factor_ids": [factor_id],
+            "factor_count": 1,
+            "lineage": [{"kind": "alpha_registry", "zoo": zoo}],
+            "transformations": [],
+            "evaluation": {
+                "horizon": 1,
+                "method": "paired_random_control",
+                "oos_boundary": "2023-01-01",
+            },
+        },
+    }
+
+
+def test_multi_zoo_strict_aggregates_meta_and_counters() -> None:
+    import time
+    from types import SimpleNamespace
+
+    reg = SimpleNamespace(
+        get=lambda aid: SimpleNamespace(zoo=aid.split("_")[0]),
+        list=lambda zoo=None: (
+            ["alpha101_1"] if zoo == "alpha101" else ["gtja191_1"]
+        ),
+    )
+
+    def fake_run_bench(*, zoo, **_kw):
+        return {
+            "status": "ok",
+            "rows": [{"id": f"{zoo}_1", "ir": 0.5}],
+            "skipped": [],
+            "confirmed_alive": 1 if zoo == "alpha101" else 0,
+            "train_only": 0 if zoo == "alpha101" else 1,
+            "reversed_strict": 0,
+            "noise": 0 if zoo == "alpha101" else 2,
+            "oos_split": "2023-01-01",
+            "training_cutoff": None,
+            "meta": _zoo_meta(
+                zoo,
+                f"{zoo}_1",
+                extra_field="mkt_ret" if zoo == "gtja191" else None,
+            ),
+        }
+
+    out = cli_handlers._run_all_zoos_with_progress(
+        target_ids=["alpha101_1", "gtja191_1"],
+        universe="csi300",
+        period="2020-2025",
+        top=5,
+        start_ts=time.monotonic(),
+        reg=reg,
+        run_bench=fake_run_bench,
+    )
+
+    assert out["status"] == "ok"
+    assert out["confirmed_alive"] == 1
+    assert out["train_only"] == 1
+    assert out["reversed_strict"] == 0
+    assert out["noise"] == 2
+    assert out["oos_split"] == "2023-01-01"
+    meta = out["meta"]
+    assert meta["survivorship_bias"] is False
+    assert meta["constituent_source"] == "tushare index_weight"
+    assert {f["field"] for f in meta["data_availability"]["fields"]} == {
+        "close",
+        "mkt_ret",
+    }
+    assert meta["research"]["factor_ids"] == ["alpha101_1", "gtja191_1"]
+    assert meta["research"]["factor_count"] == 2
+    assert meta["research"]["evaluation"]["oos_boundary"] == "2023-01-01"
+
+
+def test_multi_zoo_strict_cli_envelope_keeps_meta_and_counters(
+    capsys, monkeypatch, _no_report
+) -> None:
+    import src.factors.bench_runner_strict as strict_mod
+
+    class _TwoZooReg:
+        def list(self, zoo=None):
+            if zoo == "alpha101":
+                return ["alpha101_1"]
+            if zoo == "gtja191":
+                return ["gtja191_1"]
+            return ["alpha101_1", "gtja191_1"]
+
+        def get(self, aid):
+            class _Entry:
+                zoo = aid.split("_")[0]
+                meta = {"theme": ["momentum"], "formula_latex": "x"}
+
+            return _Entry()
+
+    def fake_strict(zoo, universe, period, **kwargs):
+        del universe, period, kwargs
+        result = _strict_result()
+        result["rows"] = [
+            {**result["rows"][0], "id": f"{zoo}_1"}
+        ]
+        result["confirmed_alive"] = 1 if zoo == "alpha101" else 0
+        result["train_only"] = 0 if zoo == "alpha101" else 1
+        result["noise"] = 0 if zoo == "alpha101" else 2
+        result["meta"] = _zoo_meta(zoo, f"{zoo}_1")
+        return result
+
+    monkeypatch.setattr(cli_handlers, "Registry", _TwoZooReg)
+    monkeypatch.setattr(strict_mod, "run_bench_strict", fake_strict)
+    rc = cli_handlers.cmd_alpha_bench(_ns(zoo=None, strict=True, yes=True))
+
+    assert rc == 0
+    envelope = _envelope(capsys.readouterr().out)
+    assert envelope["strict"] is True
+    assert envelope["confirmed_alive"] == 1
+    assert envelope["train_only"] == 1
+    assert envelope["noise"] == 2
+    assert envelope["oos_split"] == "2023-01-01"
+    assert envelope["meta"]["survivorship_bias"] is False
+    assert envelope["meta"]["research"]["factor_count"] == 2

@@ -198,6 +198,20 @@ def test_load_alpha_meta_py_size_cap(tmp_path: Path) -> None:
         load_alpha_meta_from_py(f)
 
 
+def test_load_alpha_meta_syntax_error_is_registry_error(tmp_path: Path) -> None:
+    f = tmp_path / "alpha_001.py"
+    f.write_text("def compute(panel:\n", encoding="utf-8")
+    with pytest.raises(RegistryError, match="syntax"):
+        load_alpha_meta_from_py(f)
+
+
+def test_load_alpha_meta_invalid_utf8_is_registry_error(tmp_path: Path) -> None:
+    f = tmp_path / "alpha_001.py"
+    f.write_bytes(b"\xff\xfe\x00\x00")
+    with pytest.raises(RegistryError, match="cannot read source"):
+        load_alpha_meta_from_py(f)
+
+
 # ---------------- Registry scan + isolation ----------------
 
 
@@ -229,6 +243,23 @@ def test_registry_duplicate_id_rejected(tmp_path: Path) -> None:
     (z / "alpha_dup.py").write_text(text, encoding="utf-8")
     reg = Registry(zoo_root=zoo_root)
     assert any("duplicate" in e["reason"] for e in reg.health()["errors"])
+
+
+def test_registry_isolates_malformed_alpha_sources(tmp_path: Path) -> None:
+    """A syntax error or undecodable file must not abort the whole scan."""
+    zoo_root = tmp_path / "factors" / "zoo"
+    z = zoo_root / "fakezoo"
+    z.mkdir(parents=True)
+    _write_alpha(z, "alpha_001", "fakezoo")
+    (z / "alpha_broken.py").write_text("def compute(panel:\n", encoding="utf-8")
+    (z / "alpha_binary.py").write_bytes(b"\xff\xfe\x00\x00")
+
+    reg = Registry(zoo_root=zoo_root)
+
+    assert reg.health()["loaded"] == 1
+    errors = {e["alpha_id"]: e["reason"] for e in reg.health()["errors"]}
+    assert "fakezoo.alpha_broken" in errors
+    assert "fakezoo.alpha_binary" in errors
 
 
 def test_registry_list_filters(mini_zoo: Path) -> None:
@@ -335,6 +366,24 @@ def test_registry_masks_nan_without_close_declared(mini_zoo: Path) -> None:
     out = reg.compute("fakezoo_005", panel)
     assert np.isnan(out.iloc[2, 0])  # masked, not the fabricated 0.0
     assert out.notna().sum().sum() > 0  # mask did not wipe the whole panel
+
+
+def test_registry_applies_warmup_without_declared_dependencies(mini_zoo: Path) -> None:
+    """min_warmup_bars must mask the prefix even when no dependency mask runs."""
+    meta = GOOD_META.replace(
+        '"columns_required": ["close", "open"]', '"columns_required": []'
+    ).replace('"min_warmup_bars": 1', '"min_warmup_bars": 3')
+    body = textwrap.dedent(
+        """\
+        def compute(panel):
+            return panel["close"].copy()
+        """
+    )
+    _write_alpha(mini_zoo / "fakezoo", "alpha_006", "fakezoo", meta=meta, body=body)
+    reg = Registry(zoo_root=mini_zoo)
+    out = reg.compute("fakezoo_006", _panel(5))
+    assert out.iloc[:2].isna().all().all()
+    assert out.iloc[2:].notna().all().all()
 
 
 # ---------------- filesystem loader vs the bundled module cache ----------------

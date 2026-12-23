@@ -101,7 +101,7 @@ def test_declared_warmup_covers_first_valid_row() -> None:
 
     out = compute(_bloc_panel())
     first_valid = int(np.argmax(out.notna().any(axis=1).to_numpy()))
-    assert __alpha_meta__["min_warmup_bars"] >= first_valid
+    assert __alpha_meta__["min_warmup_bars"] >= first_valid + 1
 
 
 if __name__ == "__main__":  # pragma: no cover

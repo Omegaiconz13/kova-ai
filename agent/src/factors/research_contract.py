@@ -44,6 +44,8 @@ def _text(value: Any, *, name: str, allow_none: bool = True) -> str | None:
 
 
 def _ids(values: Iterable[str] | None) -> list[str]:
+    if isinstance(values, str):
+        values = [values]
     result: list[str] = []
     seen: set[str] = set()
     for value in values or ():
@@ -60,6 +62,8 @@ def _records(
     *,
     name: str,
 ) -> list[dict[str, Any]]:
+    if isinstance(values, str):
+        values = [values]
     records: list[dict[str, Any]] = []
     for value in values or ():
         if isinstance(value, str):

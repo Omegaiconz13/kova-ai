@@ -151,6 +151,57 @@ def test_csi300_reports_hand_picked_fallback(
     }
 
 
+def test_csi300_unparseable_weights_degrade_to_fallback_without_masking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-empty weights whose rows all fail parsing must not mask the panel."""
+    monkeypatch.setattr(csi300, "_FALLBACK_CODES", ["600519.SH", "000001.SZ"])
+    weights = pd.DataFrame(
+        {"trade_date": ["not-a-date"], "con_code": ["600000.SH"]}
+    )
+    _install_fake_tushare(monkeypatch, _FakeTusharePro(weights))
+
+    panel = csi300.load_panel("2024-01-01", "2024-01-31")
+
+    assert panel["_meta"]["constituent_source"] == "hand-picked fallback"
+    assert panel["_meta"]["survivorship_bias"] is True
+    assert panel["_meta"]["pit_membership"] is False
+    assert panel["close"].notna().any().any()
+
+
+class _TwoBarPro(_FakeTusharePro):
+    """Fake pro whose daily bars span two dates."""
+
+    def daily(self, **_kwargs) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "trade_date": ["20240102", "20240131"],
+                "open": [10.0, 10.0],
+                "high": [11.0, 11.0],
+                "low": [9.0, 9.0],
+                "close": [10.5, 10.5],
+                "vol": [100.0, 100.0],
+                "amount": [105.0, 105.0],
+            }
+        )
+
+
+def test_csi300_does_not_backfill_membership_before_first_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A roster snapshot must not leak backward to dates before it was published."""
+    weights = pd.DataFrame(
+        {"trade_date": ["20240131"], "con_code": ["600000.SH"]}
+    )
+    _install_fake_tushare(monkeypatch, _TwoBarPro(weights))
+
+    panel = csi300.load_panel("2024-01-01", "2024-01-31")
+
+    close = panel["close"]
+    assert pd.isna(close.loc["2024-01-02", "600000.SH"])
+    assert close.loc["2024-01-31", "600000.SH"] == 10.5
+
+
 @pytest.mark.parametrize(
     ("codes", "source", "source_date", "degraded"),
     [
