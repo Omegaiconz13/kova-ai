@@ -125,6 +125,28 @@ def test_readiness_helper_real_ready(monkeypatch: pytest.MonkeyPatch):
     assert reason == "ready"
 
 
+def test_readiness_helper_accepts_openai_fallback_credential(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Readiness uses the same credential fallback as the runtime resolver."""
+    from src.config.accessor import reset_env_config
+    from src.providers import settings
+
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "deepseek")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "deepseek-chat")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-fallback-not-a-real-key")
+    reset_env_config()
+    try:
+        ready, reason = system_routes._provider_readiness()
+    finally:
+        reset_env_config()
+
+    assert ready is True
+    assert reason == "ready"
+
+
 def test_readiness_helper_missing_provider(monkeypatch: pytest.MonkeyPatch):
     from src.config.accessor import reset_env_config
 

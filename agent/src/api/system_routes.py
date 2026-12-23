@@ -228,7 +228,14 @@ def _provider_readiness() -> Tuple[bool, str]:
         return True, "ready"
     # key_env is None for keyless local providers (e.g. Ollama).
     if caps.api_key_env is not None:
-        if not os.getenv(caps.api_key_env, ""):
+        from src.providers.settings import get_llm_credentials
+
+        try:
+            credentials = get_llm_credentials(provider, model)
+        except Exception as exc:  # noqa: BLE001 — treat unresolvable credentials as not-ready
+            logger.warning("readiness: credential resolution failed: %r", exc)
+            return False, "LLM provider credential not configured"
+        if not str(credentials.get("api_key") or "").strip():
             return False, "LLM provider credential not configured"
     return True, "ready"
 
