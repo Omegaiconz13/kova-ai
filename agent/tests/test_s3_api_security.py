@@ -628,11 +628,25 @@ def test_readiness_copilot_logged_out_with_env_token_not_ready(
     assert "login" in reason.lower()
 
 
-def test_readiness_deepseek_does_not_accept_openai_key(
+def test_readiness_deepseek_accepts_openai_fallback_key(
     provider_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("LANGCHAIN_PROVIDER", "deepseek")
     monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "deepseek-v4-pro")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-only")
+    reset_env_config()
+
+    ready, reason = system_routes._provider_readiness()
+
+    assert ready is True
+    assert reason == "ready"
+
+
+def test_readiness_anthropic_does_not_accept_openai_key(
+    provider_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "anthropic")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "claude-sonnet-4-6")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-only")
     reset_env_config()
 

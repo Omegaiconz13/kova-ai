@@ -147,6 +147,49 @@ def test_readiness_helper_accepts_openai_fallback_credential(
     assert reason == "ready"
 
 
+def test_readiness_helper_rejects_anthropic_with_only_openai_key(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Anthropic readiness must not accept the OpenAI fallback key."""
+    from src.config.accessor import reset_env_config
+    from src.providers import settings
+
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "anthropic")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "claude-sonnet-4-6")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-fallback-not-a-real-key")
+    reset_env_config()
+    try:
+        ready, reason = system_routes._provider_readiness()
+    finally:
+        reset_env_config()
+
+    assert ready is False
+    assert "credential" in reason.lower()
+
+
+def test_readiness_helper_accepts_anthropic_auth_token(monkeypatch: pytest.MonkeyPatch):
+    """Anthropic readiness accepts the auth token the runtime adapter uses."""
+    from src.config.accessor import reset_env_config
+    from src.providers import settings
+
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "anthropic")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "claude-sonnet-4-6")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "token-not-a-real-key")
+    reset_env_config()
+    try:
+        ready, reason = system_routes._provider_readiness()
+    finally:
+        reset_env_config()
+
+    assert ready is True
+    assert reason == "ready"
+
+
 def test_readiness_helper_missing_provider(monkeypatch: pytest.MonkeyPatch):
     from src.config.accessor import reset_env_config
 

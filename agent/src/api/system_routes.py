@@ -228,6 +228,15 @@ def _provider_readiness() -> Tuple[bool, str]:
         return True, "ready"
     # key_env is None for keyless local providers (e.g. Ollama).
     if caps.api_key_env is not None:
+        if caps.backend == "anthropic":
+            from src.config.accessor import get_env_value
+
+            if not (
+                get_env_value("ANTHROPIC_API_KEY").strip()
+                or get_env_value("ANTHROPIC_AUTH_TOKEN").strip()
+            ):
+                return False, "LLM provider credential not configured"
+            return True, "ready"
         from src.providers.settings import get_llm_credentials
 
         try:
