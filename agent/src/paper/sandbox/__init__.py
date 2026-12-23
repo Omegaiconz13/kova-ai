@@ -113,8 +113,6 @@ def _prepare_launch(
     command: str,
     timeout: float,
 ) -> tuple[list[str], dict[str, str]]:
-    from src.core.runner import _rlimit_bootstrap_argv
-
     private = root / "private"
     private.mkdir(mode=0o700)
     witness = root / "witness"
@@ -146,7 +144,13 @@ def _prepare_launch(
         probe = _run([*prefix, command, *_PYTHON, "-c", "pass"], cwd=snapshot, env=env, timeout=timeout)
         probe.check_returncode()
         sandbox_prefix, backend = prefix, "seatbelt"
-    bootstrap = _rlimit_bootstrap_argv() or []
+    bootstrap: list[str] = []
+    if os.name != "nt":
+        # Windows has no resource limits; avoid importing the runner (and its
+        # rich dependency) in the minimal Windows background-lifecycle env.
+        from src.core.runner import _rlimit_bootstrap_argv
+
+        bootstrap = _rlimit_bootstrap_argv() or []
     argv = [*sandbox_prefix, command, *_PYTHON, *bootstrap, str(_CHILD), backend, json.dumps(spec), str(entry)]
     return argv, env
 

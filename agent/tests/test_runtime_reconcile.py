@@ -19,6 +19,7 @@ from typing import Any, Mapping, Sequence
 import pytest
 
 import src.live.paths as paths
+from tests.module_os_helpers import patch_module_os
 from src.live.runtime.reconcile import (
     CorruptRuntimeState,
     DeltaKind,
@@ -453,7 +454,7 @@ def test_persist_state_uses_unique_temp_fsync_and_lock(
         calls["fsync"] += 1
         return real_fsync(fd)
 
-    monkeypatch.setattr(reconcile_mod.os, "fsync", counting_fsync)
+    patch_module_os(monkeypatch, reconcile_mod, fsync=counting_fsync)
 
     if reconcile_mod.fcntl is not None:
         real_flock = reconcile_mod.fcntl.flock
