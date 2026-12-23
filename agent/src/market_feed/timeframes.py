@@ -47,6 +47,8 @@ def parse_timeframe(raw: str) -> tuple[int, str]:
     count = int(count_text) if count_text else 1
     if count <= 0:
         raise ValueError(f"timeframe count must be positive: {raw!r}")
+    if count > 100_000:
+        raise ValueError(f"timeframe is too large: {raw!r}")
     if not unit_text:
         return count, "m"
     if unit_text in {"m", "min", "mins", "minute", "minutes"}:
@@ -119,6 +121,24 @@ def _day_start_ms(ts_ms: int, tz: ZoneInfo) -> int:
     return int(start.timestamp() * 1000)
 
 
+_SESSION_OPEN_RE = re.compile(r"^(\d{2})(\d{2})-")
+
+
+def _session_open_offset_ms(ts_ms: int, day_start: int, tz: ZoneInfo, session: str) -> int:
+    match = _SESSION_OPEN_RE.match(session or "")
+    if match is None:
+        return 0
+    hour, minute = int(match.group(1)), int(match.group(2))
+    if hour > 23 or minute > 59:
+        return 0
+    local = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).astimezone(tz)
+    try:
+        open_dt = datetime(local.year, local.month, local.day, hour, minute, tzinfo=tz)
+        return int(open_dt.timestamp() * 1000) - day_start
+    except Exception:  # noqa: BLE001 - invalid local time falls back to midnight
+        return 0
+
+
 def _utc_midnight_ms(day: date) -> int:
     return int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp() * 1000)
 
@@ -146,8 +166,11 @@ def _bucket_key(
     assert target_seconds is not None
     if target_seconds < 86400:
         day_start = _day_start_ms(ts_ms, tz)
-        offset = math.floor((ts_ms - day_start) / (target_seconds * 1000))
-        return ("I", day_start, offset), day_start + offset * target_seconds * 1000
+        open_offset = _session_open_offset_ms(ts_ms, day_start, tz, session)
+        target_ms = target_seconds * 1000
+        offset = math.floor((ts_ms - day_start - open_offset) / target_ms)
+        bucket_start = day_start + open_offset + offset * target_ms
+        return ("I", bucket_start), bucket_start
     days = max(1, target_seconds // 86400)
     if days == 1:
         return ("D", day), _utc_midnight_ms(day)

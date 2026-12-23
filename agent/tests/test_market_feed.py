@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -33,6 +35,17 @@ def test_timeframe_grammar_and_standard_list():
         timeframes.normalize_timeframe("0")
     with pytest.raises(ValueError):
         timeframes.normalize_timeframe("abc")
+
+
+def test_huge_timeframe_is_rejected_as_invalid():
+    with pytest.raises(ValueError):
+        timeframes.normalize_timeframe("999999999999999999999")
+    with pytest.raises(ValueError):
+        timeframes.normalize_timeframe("999999999999999999999M")
+    svc = service.MarketFeedService()
+    with pytest.raises(FeedError) as excinfo:
+        svc.get_bars("AAPL", "999999999999999999999")
+    assert excinfo.value.code == "invalid_timeframe"
 
 
 def test_aggregate_bars_intraday_and_calendar():
@@ -65,6 +78,78 @@ def test_aggregate_bars_intraday_and_calendar():
     assert len(monthly) == 1 and monthly[0]["time"] == _ms(2026, 1, 1)
 
 
+def _session_bars(day: tuple[int, int, int], times: list[tuple[int, int]], tz_name: str) -> list[dict[str, object]]:
+    tz = ZoneInfo(tz_name)
+    return [
+        {
+            "time": int(datetime(day[0], day[1], day[2], hour, minute, tzinfo=tz).timestamp() * 1000),
+            "open": 100.0,
+            "high": 101.0,
+            "low": 99.0,
+            "close": 100.5,
+            "volume": 10,
+        }
+        for hour, minute in times
+    ]
+
+
+def test_aggregate_bars_anchors_intraday_buckets_to_session_open():
+    day = (2026, 1, 5)
+    ny = ZoneInfo("America/New_York")
+    aapl = _session_bars(day, [(9, 30), (10, 30), (11, 30), (12, 30), (13, 30), (14, 30), (15, 30)], "America/New_York")
+    two_h = timeframes.aggregate_bars(aapl, "120", timezone_name="America/New_York", session="0930-1600")
+    assert [bar["time"] for bar in two_h] == [
+        int(datetime(2026, 1, 5, hour, minute, tzinfo=ny).timestamp() * 1000)
+        for hour, minute in [(9, 30), (11, 30), (13, 30), (15, 30)]
+    ]
+    four_h = timeframes.aggregate_bars(aapl, "240", timezone_name="America/New_York", session="0930-1600")
+    assert [bar["time"] for bar in four_h] == [
+        int(datetime(2026, 1, 5, hour, minute, tzinfo=ny).timestamp() * 1000)
+        for hour, minute in [(9, 30), (13, 30)]
+    ]
+    twelve_h = timeframes.aggregate_bars(aapl, "720", timezone_name="America/New_York", session="0930-1600")
+    assert [bar["time"] for bar in twelve_h] == [
+        int(datetime(2026, 1, 5, 9, 30, tzinfo=ny).timestamp() * 1000)
+    ]
+
+    sh = ZoneInfo("Asia/Shanghai")
+    a_share = _session_bars(day, [(9, 30), (10, 30), (11, 30), (13, 0), (14, 0), (15, 0)], "Asia/Shanghai")
+    a_two_h = timeframes.aggregate_bars(a_share, "120", timezone_name="Asia/Shanghai", session="0930-1500")
+    assert [bar["time"] for bar in a_two_h] == [
+        int(datetime(2026, 1, 5, hour, minute, tzinfo=sh).timestamp() * 1000)
+        for hour, minute in [(9, 30), (11, 30), (13, 30)]
+    ]
+
+    ist = ZoneInfo("Asia/Kolkata")
+    nse = _session_bars(day, [(9, 15), (10, 15), (11, 15), (12, 15), (13, 15), (14, 15), (15, 15)], "Asia/Kolkata")
+    nse_two_h = timeframes.aggregate_bars(nse, "120", timezone_name="Asia/Kolkata", session="0915-1530")
+    assert [bar["time"] for bar in nse_two_h] == [
+        int(datetime(2026, 1, 5, hour, minute, tzinfo=ist).timestamp() * 1000)
+        for hour, minute in [(9, 15), (11, 15), (13, 15), (15, 15)]
+    ]
+
+    cst = ZoneInfo("America/Chicago")
+    futures = [
+        {"time": int(datetime(2026, 1, 5, 23, 0, tzinfo=cst).timestamp() * 1000), "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 1},
+        {"time": int(datetime(2026, 1, 6, 0, 0, tzinfo=cst).timestamp() * 1000), "open": 1.5, "high": 2, "low": 1, "close": 1.8, "volume": 2},
+        {"time": int(datetime(2026, 1, 6, 1, 0, tzinfo=cst).timestamp() * 1000), "open": 1.8, "high": 2.2, "low": 1.5, "close": 2.0, "volume": 3},
+    ]
+    fut_two_h = timeframes.aggregate_bars(futures, "120", timezone_name="America/Chicago", session="1700-1600")
+    assert [bar["time"] for bar in fut_two_h] == [
+        int(datetime(2026, 1, 5, 23, 0, tzinfo=cst).timestamp() * 1000),
+        int(datetime(2026, 1, 6, 1, 0, tzinfo=cst).timestamp() * 1000),
+    ]
+    assert [bar["volume"] for bar in fut_two_h] == [3, 3]
+
+    utc = ZoneInfo("UTC")
+    continuous = _session_bars(day, [(0, 0), (1, 0), (2, 0)], "UTC")
+    continuous_two_h = timeframes.aggregate_bars(continuous, "120", timezone_name="UTC", session="24x7")
+    assert [bar["time"] for bar in continuous_two_h] == [
+        int(datetime(2026, 1, 5, 0, 0, tzinfo=utc).timestamp() * 1000),
+        int(datetime(2026, 1, 5, 2, 0, tzinfo=utc).timestamp() * 1000),
+    ]
+
+
 def test_normalize_bars_sorts_dedupes_and_drops_invalid():
     rows = [
         {"time": 1700000002000, "open": "2", "high": "3", "low": "1", "close": "2.5", "volume": "10"},
@@ -75,6 +160,18 @@ def test_normalize_bars_sorts_dedupes_and_drops_invalid():
     bars = schema.normalize_bars(rows)
     assert [bar["time"] for bar in bars] == [1700000001000, 1700000002000]
     assert bars[1]["close"] == 3 and bars[1]["volume"] == 20
+
+
+def test_normalize_bars_clamps_high_low_to_enclose_open_close():
+    rows = [
+        {"time": 1700000001000, "open": 10.0, "high": 9.5, "low": 9.0, "close": 11.0, "volume": 1},
+        {"time": 1700000002000, "open": 10.0, "high": 12.0, "low": 10.5, "close": 9.5, "volume": 1},
+        {"time": 1700000003000, "open": 10.0, "high": 12.0, "low": 9.0, "close": 11.0, "volume": 1},
+    ]
+    bars = schema.normalize_bars(rows)
+    assert bars[0]["high"] == 11.0 and bars[0]["low"] == 9.0
+    assert bars[1]["high"] == 12.0 and bars[1]["low"] == 9.5
+    assert bars[2]["high"] == 12.0 and bars[2]["low"] == 9.0
 
 
 def test_binance_spot_bars_quote_depth_trades(monkeypatch):
@@ -128,6 +225,50 @@ def test_binance_futures_derivatives(monkeypatch):
     assert funding["fundingRate"] == 0.0001 and funding["markPrice"] == 101.0
     oi = venue.fetch_open_interest("BTCUSDT.P")
     assert oi["openInterest"] == 12345.0
+
+
+def test_crypto_forming_bar_is_open_and_completed_bar_closed(monkeypatch):
+    now_ms = int(time.time() * 1000)
+    hour_ms = 3_600_000
+    current_hour = now_ms - (now_ms % hour_ms)
+    prev_hour = current_hour - hour_ms
+
+    def fake_binance(url, params=None, **kwargs):
+        if url.endswith("/klines"):
+            return [
+                [prev_hour, "100", "110", "90", "105", "10", 0, "0", 0, "0", "0", "0"],
+                [current_hour, "105", "115", "100", "112", "20", 0, "0", 0, "0", "0", "0"],
+            ]
+        raise AssertionError(url)
+
+    monkeypatch.setattr(crypto.http, "get_json", fake_binance)
+    bars = crypto.BinanceSpotVenue().fetch_bars("BTCUSDT", "60", limit=10)
+    assert [bar["closed"] for bar in bars] == [True, False]
+    assert bars[1]["time"] == current_hour
+
+    def fake_bybit(url, params=None, **kwargs):
+        if "bybit.com" in url:
+            return {"retCode": 0, "result": {"list": [
+                [str(prev_hour), "1", "2", "0.5", "1.5", "10"],
+                [str(current_hour), "1.5", "2.5", "1", "2", "5"],
+            ]}}
+        raise AssertionError(url)
+
+    monkeypatch.setattr(crypto.http, "get_json", fake_bybit)
+    bars = crypto.BybitVenue(category="spot").fetch_bars("BTCUSDT.BYBIT", "60", limit=10)
+    assert [bar["closed"] for bar in bars] == [True, False]
+
+    def fake_okx(url, params=None, **kwargs):
+        if "candles" in url:
+            return {"code": "0", "data": [
+                [str(prev_hour), "1", "2", "0.5", "1.5", "10", "0", "0", "1"],
+                [str(current_hour), "1.5", "2.5", "1", "2", "5", "0", "0", "0"],
+            ]}
+        raise AssertionError(url)
+
+    monkeypatch.setattr(crypto.http, "get_json", fake_okx)
+    bars = crypto.OkxVenue(inst_type="SPOT").fetch_bars("BTC-USDT.OKX", "60", limit=10)
+    assert [bar["closed"] for bar in bars] == [True, False]
 
 
 def test_other_crypto_venues_parse_symbols_and_bars(monkeypatch):
@@ -248,6 +389,27 @@ def test_service_failover_cache_and_symbols(monkeypatch):
     assert "BTCUSDT" in tickers and "AAPL" in tickers and "600519.SH" in tickers
     info = svc.get_symbol_info("AAPL")
     assert info["ticker"] == "AAPL" and info["timeframes"]["default"] == "D"
+
+
+def test_get_quotes_returns_partial_results_within_deadline(monkeypatch):
+    svc = service.MarketFeedService()
+    release = threading.Event()
+
+    def fake_quote(symbol):
+        if symbol == "SLOW":
+            release.wait(timeout=5.0)
+            return {"ok": True, "symbol": symbol, "price": 1.0}
+        return {"ok": True, "symbol": symbol, "price": 2.0}
+
+    monkeypatch.setattr(svc, "get_quote", fake_quote)
+    started = time.monotonic()
+    quotes = svc.get_quotes(["SLOW", "FAST"], deadline_seconds=0.2)
+    elapsed = time.monotonic() - started
+    release.set()
+    assert elapsed < 1.0
+    assert [quote["symbol"] for quote in quotes] == ["SLOW", "FAST"]
+    assert quotes[0]["ok"] is False and quotes[0]["timeout"] is True
+    assert quotes[1]["ok"] is True and quotes[1]["price"] == 2.0
 
 
 def test_public_catalog_has_42_wired_endpoints(monkeypatch):
@@ -460,6 +622,213 @@ def test_fetch_yahoo_merges_zero_volume_placeholder_into_real_bar(monkeypatch):
     assert bar["volume"] == 2674451
 
 
+def test_fetch_yahoo_drops_zero_volume_placeholder_at_session_close(monkeypatch):
+    def fake_aapl(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        assert symbol == "AAPL" and interval == "5m"
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "America/New_York"
+        return [
+            {"trade_date": _ms(2026, 1, 5, 15, 0) // 1000, "open": 190.0, "high": 190.2, "low": 189.8, "close": 190.1, "volume": 0},
+            {"trade_date": _ms(2026, 1, 5, 20, 55) // 1000, "open": 190.0, "high": 191.0, "low": 189.5, "close": 190.5, "volume": 100},
+            {"trade_date": _ms(2026, 1, 5, 21, 0) // 1000, "open": 190.5, "high": 190.5, "low": 190.5, "close": 190.5, "volume": 0},
+        ], "USD"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_aapl)
+    rows = equities._fetch_yahoo("AAPL", "5", "5m", 10, None, _ms(2026, 1, 5, 21, 30), "America/New_York", session="0930-1600")
+    assert [row["time"] for row in rows] == [_ms(2026, 1, 5, 15, 0), _ms(2026, 1, 5, 20, 55)]
+
+    def fake_cn(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        assert symbol == "600519.SS" and interval == "5m"
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "Asia/Shanghai"
+        return [
+            {"trade_date": _ms(2026, 1, 5, 6, 55) // 1000, "open": 1500.0, "high": 1501.0, "low": 1499.0, "close": 1500.5, "volume": 100},
+            {"trade_date": _ms(2026, 1, 5, 7, 0) // 1000, "open": 1500.5, "high": 1500.5, "low": 1500.5, "close": 1500.5, "volume": 0},
+        ], "CNY"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_cn)
+    rows = equities._fetch_yahoo("600519.SH", "5", "5m", 10, None, _ms(2026, 1, 5, 7, 30), "Asia/Shanghai", session="0930-1500")
+    assert [row["time"] for row in rows] == [_ms(2026, 1, 5, 6, 55)]
+
+
+def test_fetch_yahoo_merges_mid_session_zero_volume_placeholder(monkeypatch):
+    def fake_chart(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        assert symbol == "AAPL" and interval == "5m"
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "America/New_York"
+        return [
+            {"trade_date": _ms(2026, 1, 5, 15, 0) // 1000, "open": 190.0, "high": 191.0, "low": 189.5, "close": 190.5, "volume": 100},
+            {"trade_date": (_ms(2026, 1, 5, 15, 2) + 5_000) // 1000, "open": 190.6, "high": 190.8, "low": 190.4, "close": 190.7, "volume": 0},
+        ], "USD"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_chart)
+    rows = equities._fetch_yahoo("AAPL", "5", "5m", 10, None, _ms(2026, 1, 5, 16, 0), "America/New_York", session="0930-1600")
+    assert len(rows) == 1
+    bar = rows[0]
+    assert bar["time"] == _ms(2026, 1, 5, 15, 0)
+    assert bar["open"] == 190.0
+    assert bar["high"] == 191.0
+    assert bar["low"] == 189.5
+    assert bar["close"] == 190.7
+    assert bar["volume"] == 100
+
+
+def test_fetch_yahoo_merges_zero_volume_placeholder_into_zero_volume_real_bar(monkeypatch):
+    def fake_chart(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        assert symbol == "AAPL" and interval == "60m"
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "America/New_York"
+        return [
+            {"trade_date": _ms(2026, 1, 5, 20, 30) // 1000, "open": 190.0, "high": 191.0, "low": 189.5, "close": 190.5, "volume": 0},
+            {"trade_date": (_ms(2026, 1, 5, 21, 0) + 5_000) // 1000, "open": 190.6, "high": 190.6, "low": 190.6, "close": 190.6, "volume": 0},
+        ], "USD"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_chart)
+    rows = equities._fetch_yahoo("AAPL", "60", "60m", 10, None, _ms(2026, 1, 5, 21, 30), "America/New_York", session="0930-1600")
+    assert len(rows) == 1
+    bar = rows[0]
+    assert bar["time"] == _ms(2026, 1, 5, 20, 30)
+    assert bar["open"] == 190.0
+    assert bar["high"] == 191.0
+    assert bar["low"] == 189.5
+    assert bar["close"] == 190.6
+    assert bar["volume"] == 0
+
+
+def test_fetch_yahoo_real_bar_replaces_zero_volume_placeholder(monkeypatch):
+    def fake_chart(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        assert symbol == "AAPL" and interval == "60m"
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "America/New_York"
+        return [
+            {"trade_date": _ms(2026, 1, 5, 20, 30) // 1000, "open": 190.0, "high": 190.1, "low": 189.9, "close": 190.0, "volume": 0},
+            {"trade_date": _ms(2026, 1, 5, 20, 45) // 1000, "open": 190.2, "high": 191.0, "low": 189.8, "close": 190.8, "volume": 500},
+        ], "USD"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_chart)
+    rows = equities._fetch_yahoo("AAPL", "60", "60m", 10, None, _ms(2026, 1, 5, 21, 30), "America/New_York", session="0930-1600")
+    assert len(rows) == 1
+    bar = rows[0]
+    assert bar["time"] == _ms(2026, 1, 5, 20, 30)
+    assert bar["open"] == 190.2
+    assert bar["high"] == 191.0
+    assert bar["low"] == 189.8
+    assert bar["close"] == 190.8
+    assert bar["volume"] == 500
+
+
+def test_fetch_yahoo_marks_forming_intraday_bar_open(monkeypatch):
+    now_ms = equities._now_ms()
+    hour_ms = 3_600_000
+    current_hour = now_ms - (now_ms % hour_ms)
+    prev_hour = current_hour - hour_ms
+
+    def fake_chart(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "UTC"
+        if interval == "60m":
+            return [
+                {"trade_date": prev_hour // 1000, "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.05, "volume": 10},
+                {"trade_date": (current_hour + 60_000) // 1000, "open": 1.05, "high": 1.2, "low": 1.0, "close": 1.1, "volume": 5},
+            ], "USD"
+        return [
+            {"trade_date": (now_ms - 3 * 86400_000) // 1000, "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.05, "volume": 10},
+        ], "USD"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_chart)
+    rows = equities._fetch_yahoo("EURUSD", "60", "60m", 10, None, None, "UTC", session="24x7")
+    assert [row["closed"] for row in rows] == [True, False]
+    assert rows[1]["time"] == current_hour
+    daily = equities._fetch_yahoo("EURUSD", "D", "1d", 10, None, None, "UTC", session="24x7")
+    assert daily[0]["closed"] is True
+
+
+def test_frame_rows_marks_forming_intraday_bar_open():
+    import pandas as pd
+
+    now_ms = _ms(2026, 1, 5, 21, 0)
+    frame = pd.DataFrame(
+        [
+            {"open": 10, "high": 12, "low": 9, "close": 11, "volume": 100},
+            {"open": 11, "high": 13, "low": 10, "close": 12, "volume": 50},
+        ],
+        index=pd.DatetimeIndex(
+            [pd.Timestamp("2026-01-05 19:30", tz="UTC"), pd.Timestamp("2026-01-05 20:30", tz="UTC")],
+            name="trade_date",
+        ),
+    )
+    rows = equities._frame_rows(frame, daily=False, tz_name="America/New_York", interval_ms=3_600_000, now_ms=now_ms)
+    assert [row["closed"] for row in rows] == [True, False]
+    daily_rows = equities._frame_rows(frame, daily=True, tz_name="America/New_York", now_ms=now_ms)
+    assert all(row["closed"] is True for row in daily_rows)
+
+
+def test_fetch_yahoo_anchors_weekly_monthly_and_merges_live_row(monkeypatch):
+    def fake_cn(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "Asia/Shanghai"
+        if interval == "1wk":
+            return [
+                {"trade_date": _ms(2026, 12, 13, 16, 0) // 1000, "open": 12.06, "high": 12.08, "low": 11.70, "close": 11.70, "volume": 688_693_032},
+                {"trade_date": _ms(2026, 12, 20, 16, 0) // 1000, "open": 11.73, "high": 11.95, "low": 11.68, "close": 11.92, "volume": 251_378_900},
+                {"trade_date": _ms(2026, 12, 23, 7, 4) // 1000, "open": 11.75, "high": 12.13, "low": 11.87, "close": 12.10, "volume": 154_329_881},
+            ], "CNY"
+        return [
+            {"trade_date": _ms(2026, 10, 31, 16, 0) // 1000, "open": 12.16, "high": 12.35, "low": 11.68, "close": 11.92, "volume": 2_110_525_329},
+            {"trade_date": _ms(2026, 11, 30, 16, 0) // 1000, "open": 12.16, "high": 12.35, "low": 11.68, "close": 11.92, "volume": 2_110_525_329},
+            {"trade_date": _ms(2026, 12, 23, 7, 4) // 1000, "open": 11.75, "high": 12.13, "low": 11.87, "close": 12.10, "volume": 154_329_881},
+        ], "CNY"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_cn)
+    weekly = equities._fetch_yahoo("000001.SZ", "W", "1wk", 10, None, _ms(2026, 12, 24), "Asia/Shanghai", session="0930-1500")
+    assert len(weekly) == 2
+    assert weekly[0]["time"] == _ms(2026, 12, 14)
+    assert weekly[0]["closed"] is True
+    bar = weekly[1]
+    assert bar["time"] == _ms(2026, 12, 21)
+    assert bar["open"] == 11.73
+    assert bar["high"] == 12.13
+    assert bar["low"] == 11.68
+    assert bar["close"] == 12.10
+    assert bar["volume"] == 251_378_900 + 154_329_881
+    assert bar["closed"] is False
+    monthly = equities._fetch_yahoo("000001.SZ", "M", "1mo", 10, None, _ms(2026, 12, 24), "Asia/Shanghai", session="0930-1500")
+    assert len(monthly) == 2
+    assert monthly[0]["time"] == _ms(2026, 11, 1)
+    assert monthly[0]["closed"] is True
+    bar = monthly[1]
+    assert bar["time"] == _ms(2026, 12, 1)
+    assert bar["open"] == 12.16
+    assert bar["high"] == 12.35
+    assert bar["low"] == 11.68
+    assert bar["close"] == 12.10
+    assert bar["volume"] == 2_110_525_329 + 154_329_881
+    assert bar["closed"] is False
+
+    def fake_us(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "America/New_York"
+        return [
+            {"trade_date": _ms(2026, 12, 14, 5, 0) // 1000, "open": 339.73, "high": 340.46, "low": 323.20, "close": 337.76, "volume": 350_836_400},
+            {"trade_date": _ms(2026, 12, 21, 5, 0) // 1000, "open": 336.20, "high": 342.59, "low": 336.00, "close": 342.01, "volume": 39_083_800},
+            {"trade_date": _ms(2026, 12, 22, 21, 0) // 1000, "open": 345.02, "high": 345.60, "low": 340.72, "close": 341.54, "volume": 32_482_204},
+        ], "USD"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_us)
+    weekly = equities._fetch_yahoo("AAPL", "W", "1wk", 10, None, _ms(2026, 12, 24), "America/New_York", session="0930-1600")
+    assert len(weekly) == 2
+    assert weekly[0]["time"] == _ms(2026, 12, 14)
+    assert weekly[0]["closed"] is True
+    bar = weekly[1]
+    assert bar["time"] == _ms(2026, 12, 21)
+    assert bar["open"] == 336.20
+    assert bar["high"] == 345.60
+    assert bar["low"] == 336.00
+    assert bar["close"] == 341.54
+    assert bar["volume"] == 39_083_800 + 32_482_204
+    assert bar["closed"] is False
+
+
 def test_fetch_yahoo_aligns_a_share_and_nse_sessions(monkeypatch):
     def fake_chart(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
         if symbol == "600519.SS":
@@ -500,6 +869,41 @@ def test_date_range_intraday_window_and_lookback_cap():
     assert p2 - p1 == 59 * 86400
     _, _, p1, p2 = equities._date_range(5000, 3_600_000, None, end_ms)
     assert p2 - p1 == 729 * 86400
+    # 24x7 FX trades continuously, so the intraday buffer is 1.25x instead of 5x.
+    _, _, p1, p2 = equities._date_range(500, 3_600_000, None, end_ms, session="24x7")
+    assert p2 - p1 == int(500 * 3600 * 1.25)
+    _, _, p1, p2 = equities._date_range(500, 300_000, None, end_ms, session="24x7")
+    assert p2 - p1 == int(500 * 300 * 1.25)
+    _, _, p1, p2 = equities._date_range(500, 3_600_000, None, end_ms, session="0930-1600")
+    assert p2 - p1 == 500 * 3600 * 5
+
+
+def test_date_range_clamps_extreme_bounds():
+    _, _, p1, p2 = equities._date_range(5000, 31 * 86400_000, None, _ms(2026, 1, 5))
+    assert p1 == 0
+    _, _, p1, p2 = equities._date_range(10, 86_400_000, _ms(1970, 1, 1) - 10**15, _ms(9999, 12, 31) + 10**15)
+    assert p1 == 0
+    assert p2 == int(datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc).timestamp())
+
+
+def test_fetch_yahoo_uses_smaller_span_for_24x7_fx(monkeypatch):
+    windows: list[tuple[str, int, int]] = []
+
+    def fake_chart(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        windows.append((symbol, period1, period2))
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "UTC" if symbol == "EURUSD=X" else "America/New_York"
+        return [], "USD"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_chart)
+    end_ms = _ms(2026, 1, 5, 0, 0)
+    equities._fetch_yahoo("EURUSD", "60", "60m", 500, None, end_ms, "UTC", session="24x7")
+    equities._fetch_yahoo("AAPL", "60", "60m", 500, None, end_ms, "America/New_York", session="0930-1600")
+    fx_symbol, fx_p1, fx_p2 = windows[0]
+    aapl_symbol, aapl_p1, aapl_p2 = windows[1]
+    assert fx_symbol == "EURUSD=X" and aapl_symbol == "AAPL"
+    assert fx_p2 - fx_p1 == int(500 * 3600 * 1.25) + 1
+    assert aapl_p2 - aapl_p1 == 500 * 3600 * 5 + 1
 
 
 def test_yahoo_intraday_window_returns_enough_equity_bars(monkeypatch):

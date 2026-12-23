@@ -152,6 +152,8 @@ def normalize_bars(
         assert open_ is not None and high is not None and low is not None and close is not None
         if not all(math.isfinite(v) for v in (open_, high, low, close)):
             continue
+        high = max(high, open_, close)
+        low = min(low, open_, close)
         volume = to_float(row.get("volume")) or 0.0
         if not math.isfinite(volume):
             volume = 0.0

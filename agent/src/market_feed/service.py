@@ -7,7 +7,7 @@ import os
 import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any
 
 from . import analytics, crypto, equities, public_endpoints
@@ -429,18 +429,25 @@ class MarketFeedService:
         self.quote_cache.set(cache_key, quote, 15.0)
         return quote
 
-    def get_quotes(self, symbols: list[str]) -> list[dict[str, Any]]:
+    def get_quotes(self, symbols: list[str], *, deadline_seconds: float = 8.0) -> list[dict[str, Any]]:
         cleaned = [str(symbol).strip() for symbol in symbols if str(symbol).strip()][:50]
         if not cleaned:
             return []
         results: list[dict[str, Any] | None] = [None] * len(cleaned)
-        with ThreadPoolExecutor(max_workers=min(8, len(cleaned))) as pool:
-            futures = {pool.submit(self.get_quote, symbol): index for index, symbol in enumerate(cleaned)}
-            for future, index in futures.items():
-                try:
-                    results[index] = future.result()
-                except Exception as exc:  # noqa: BLE001
-                    results[index] = {"ok": False, "symbol": cleaned[index], "error": str(exc)}
+        pool = ThreadPoolExecutor(max_workers=min(8, len(cleaned)))
+        futures = {pool.submit(self.get_quote, symbol): index for index, symbol in enumerate(cleaned)}
+        done, pending = wait(futures, timeout=max(0.0, deadline_seconds))
+        for future in done:
+            index = futures[future]
+            try:
+                results[index] = future.result()
+            except Exception as exc:  # noqa: BLE001
+                results[index] = {"ok": False, "symbol": cleaned[index], "error": str(exc)}
+        for future in pending:
+            index = futures[future]
+            future.cancel()
+            results[index] = {"ok": False, "symbol": cleaned[index], "error": "quote timed out", "timeout": True}
+        pool.shutdown(wait=False, cancel_futures=True)
         return [item for item in results if item is not None]
 
     # -- symbol metadata / search --------------------------------------

@@ -449,32 +449,37 @@ _YAHOO_INTRADAY_LOOKBACK_MS: dict[int, int] = {
 }
 
 
-def _date_range(limit: int, base_ms: int, start_ms: int | None, end_ms: int | None) -> tuple[str, str, int, int]:
-    end = end_ms if end_ms is not None else _now_ms()
+def _date_range(limit: int, base_ms: int, start_ms: int | None, end_ms: int | None, *, session: str = "") -> tuple[str, str, int, int]:
+    min_ms = 0
+    max_ms = int(datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc).timestamp() * 1000)
+    end = min(max(end_ms if end_ms is not None else _now_ms(), min_ms), max_ms)
     if start_ms is not None:
-        start = start_ms
+        start = min(max(start_ms, min_ms), max_ms)
     else:
         if base_ms >= 86400_000:
             span = base_ms * max(limit, 2) * 1.7
         else:
-            # Equities trade ~6.5h/day, 5 days/week; a 5x calendar buffer keeps
-            # intraday requests near the requested bar count.
-            span = base_ms * max(limit, 2) * 5.0
+            # 24x7 markets (FX) trade continuously, so a 1.25x buffer is enough;
+            # session-based markets trade ~6.5h/day, 5 days/week, so a 5x
+            # calendar buffer keeps intraday requests near the requested count.
+            buffer = 1.25 if session == "24x7" else 5.0
+            span = base_ms * max(limit, 2) * buffer
             lookback = _YAHOO_INTRADAY_LOOKBACK_MS.get(base_ms)
             if lookback is not None:
                 span = min(span, lookback)
         span = max(span, 86400_000)
-        start = end - int(span)
+        start = max(end - int(span), min_ms)
     start_dt = datetime.fromtimestamp(start / 1000.0, tz=timezone.utc).date()
     end_dt = datetime.fromtimestamp(end / 1000.0, tz=timezone.utc).date()
     return start_dt.isoformat(), end_dt.isoformat(), int(start / 1000), int(end / 1000)
 
 
-def _frame_rows(frame: Any, *, daily: bool, tz_name: str) -> list[dict[str, Any]]:
+def _frame_rows(frame: Any, *, daily: bool, tz_name: str, interval_ms: int | None = None, now_ms: int | None = None) -> list[dict[str, Any]]:
     if frame is None or getattr(frame, "empty", True):
         return []
     rows: list[dict[str, Any]] = []
     tz = ZoneInfo(tz_name) if tz_name else timezone.utc
+    now = now_ms if now_ms is not None else _now_ms()
     for index, row in frame.iterrows():
         try:
             ts = index.to_pydatetime() if hasattr(index, "to_pydatetime") else index
@@ -505,12 +510,29 @@ def _frame_rows(frame: Any, *, daily: bool, tz_name: str) -> list[dict[str, Any]
             "low": row.get("low"),
             "close": row.get("close"),
             "volume": row.get("volume"),
-            "closed": True,
+            "closed": True if daily or interval_ms is None else ms + interval_ms <= now,
         })
     return rows
 
 
 _SESSION_OPEN_RE = re.compile(r"^(\d{2})(\d{2})-")
+_SESSION_RANGE_RE = re.compile(r"^(\d{2})(\d{2})-(\d{2})(\d{2})$")
+
+
+def _session_close_ms(ms: int, tz_name: str, session: str) -> int | None:
+    match = _SESSION_RANGE_RE.match(session or "")
+    if match is None:
+        return None
+    hour, minute = int(match.group(3)), int(match.group(4))
+    if hour > 23 or minute > 59:
+        return None
+    try:
+        tz = ZoneInfo(tz_name or "UTC")
+        local = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).astimezone(tz)
+        close_dt = datetime(local.year, local.month, local.day, hour, minute, tzinfo=tz)
+        return int(close_dt.timestamp() * 1000)
+    except Exception:  # noqa: BLE001 - unknown zone or bad timestamp falls back to no close
+        return None
 
 
 def _session_offset_ms(session: str, tz_name: str, base_ms: int, ref_ms: int) -> int:
@@ -536,23 +558,25 @@ def _bar_volume(row: dict[str, Any]) -> float:
     return volume if volume is not None else 0.0
 
 
+def _merge_bar(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    incoming_high = to_float(incoming.get("high"))
+    incoming_low = to_float(incoming.get("low"))
+    incoming_close = to_float(incoming.get("close"))
+    if incoming_high is None or incoming_low is None or incoming_close is None:
+        return existing
+    existing_high = to_float(existing.get("high"))
+    existing_low = to_float(existing.get("low"))
+    merged = dict(existing)
+    merged["high"] = max(existing_high if existing_high is not None else incoming_high, incoming_high)
+    merged["low"] = min(existing_low if existing_low is not None else incoming_low, incoming_low)
+    merged["close"] = incoming_close
+    merged["volume"] = _bar_volume(existing) + _bar_volume(incoming)
+    return merged
+
+
 def _merge_intraday_bar(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
-    existing_volume = _bar_volume(existing)
-    incoming_volume = _bar_volume(incoming)
-    if existing_volume > 0 and incoming_volume == 0:
-        incoming_high = to_float(incoming.get("high"))
-        incoming_low = to_float(incoming.get("low"))
-        incoming_close = to_float(incoming.get("close"))
-        if incoming_high is None or incoming_low is None or incoming_close is None:
-            return existing
-        existing_high = to_float(existing.get("high"))
-        existing_low = to_float(existing.get("low"))
-        merged = dict(existing)
-        merged["high"] = max(existing_high if existing_high is not None else incoming_high, incoming_high)
-        merged["low"] = min(existing_low if existing_low is not None else incoming_low, incoming_low)
-        merged["close"] = incoming_close
-        merged["volume"] = existing_volume + incoming_volume
-        return merged
+    if _bar_volume(incoming) == 0:
+        return _merge_bar(existing, incoming)
     return incoming
 
 
@@ -560,8 +584,9 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
     from backtest.loaders import yahoo_client
 
     base_ms = _base_ms(base_tf)
-    _, _, period1, period2 = _date_range(limit, base_ms, start_ms, end_ms)
+    _, _, period1, period2 = _date_range(limit, base_ms, start_ms, end_ms, session=session)
     now_sec = int(time.time())
+    now_ms = now_sec * 1000
     # Yahoo's intraday lookback limits.
     if yahoo_interval == "1m":
         period1 = max(period1, now_sec - 29 * 86400)
@@ -575,6 +600,7 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
     rows, _currency = yahoo_client.get_chart(_yahoo_symbol(symbol), interval=yahoo_interval, period1=period1, period2=period2 + 1, meta_out=meta)
     exchange_tz = meta.get("exchange_timezone") or tz_name or "UTC"
     daily = yahoo_interval in {"1d", "1wk", "1mo"}
+    period = yahoo_interval in {"1wk", "1mo"}
     intraday = base_ms > 0 and is_intraday(base_tf)
     offset_ms = 0
     if intraday:
@@ -594,9 +620,31 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
         ms = int(ts) * 1000
         if daily:
             local = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).astimezone(ZoneInfo(exchange_tz))
-            ms = int(datetime(local.year, local.month, local.day, tzinfo=timezone.utc).timestamp() * 1000)
+            if yahoo_interval == "1wk":
+                start = local.date() - timedelta(days=local.weekday())
+                ms = int(datetime(start.year, start.month, start.day, tzinfo=timezone.utc).timestamp() * 1000)
+            elif yahoo_interval == "1mo":
+                ms = int(datetime(local.year, local.month, 1, tzinfo=timezone.utc).timestamp() * 1000)
+            else:
+                ms = int(datetime(local.year, local.month, local.day, tzinfo=timezone.utc).timestamp() * 1000)
         elif intraday:
             ms -= (ms - offset_ms) % base_ms
+        if intraday and _bar_volume(row) == 0:
+            close_ms = _session_close_ms(ms, exchange_tz, session)
+            if close_ms is not None and ms >= close_ms:
+                continue
+        if daily:
+            if yahoo_interval == "1wk":
+                closed = ms + 7 * 86400_000 <= now_ms
+            elif yahoo_interval == "1mo":
+                next_year = local.year + (1 if local.month == 12 else 0)
+                next_month = 1 if local.month == 12 else local.month + 1
+                next_month_ms = int(datetime(next_year, next_month, 1, tzinfo=timezone.utc).timestamp() * 1000)
+                closed = next_month_ms <= now_ms
+            else:
+                closed = True
+        else:
+            closed = ms + base_ms <= now_ms
         bar = {
             "time": ms,
             "open": row.get("open"),
@@ -604,12 +652,18 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
             "low": row.get("low"),
             "close": row.get("close"),
             "volume": row.get("volume"),
-            "closed": True,
+            "closed": closed,
         }
         if intraday:
             existing_index = by_time.get(ms)
             if existing_index is not None:
                 out[existing_index] = _merge_intraday_bar(out[existing_index], bar)
+                continue
+            by_time[ms] = len(out)
+        elif period:
+            existing_index = by_time.get(ms)
+            if existing_index is not None:
+                out[existing_index] = _merge_bar(out[existing_index], bar)
                 continue
             by_time[ms] = len(out)
         out.append(bar)
@@ -630,7 +684,7 @@ def _fetch_eastmoney(symbol: str, interval: str, limit: int, start_ms: int | Non
     if frame is None and isinstance(frames, dict) and frames:
         frame = next(iter(frames.values()))
     daily = interval in {"1D", "1W", "1M"}
-    return _frame_rows(frame, daily=daily, tz_name=tz_name)
+    return _frame_rows(frame, daily=daily, tz_name=tz_name, interval_ms=None if daily else base_ms)
 
 
 def _fetch_tencent(symbol: str, interval: str, limit: int, start_ms: int | None, end_ms: int | None, tz_name: str) -> list[dict[str, Any]]:
