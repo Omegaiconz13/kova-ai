@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import os
 import sys
 import time
 import types
@@ -21,6 +22,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from tests.module_os_helpers import patch_module_os
 from tests.slack_stubs import install_slack_stubs
 
 install_slack_stubs()
@@ -508,7 +510,7 @@ def test_mochat_cursor_save_is_atomic_on_replace_failure(
     def fail_replace(src: object, dst: object) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(mochat_mod.os, "replace", fail_replace)
+    patch_module_os(monkeypatch, mochat_mod, replace=fail_replace)
 
     asyncio.run(channel._save_session_cursors())
 
@@ -527,13 +529,13 @@ def test_mochat_cursor_save_uses_atomic_replace(
     channel._cursor_path = tmp_path / "session_cursors.json"
     channel._session_cursor = {"s1": 5}
     calls: list[tuple[object, object]] = []
-    real_replace = mochat_mod.os.replace
+    real_replace = os.replace
 
     def spy_replace(src: object, dst: object) -> None:
         calls.append((src, dst))
         real_replace(src, dst)
 
-    monkeypatch.setattr(mochat_mod.os, "replace", spy_replace)
+    patch_module_os(monkeypatch, mochat_mod, replace=spy_replace)
 
     asyncio.run(channel._save_session_cursors())
 

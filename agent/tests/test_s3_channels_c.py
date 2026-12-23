@@ -31,6 +31,7 @@ from src.channels.manager import ChannelManager
 from src.channels.registry import inspect_channels
 from src.channels.websocket import WebSocketChannel, WebSocketConfig
 from src.channelsui.gateway_services import build_gateway_services
+from tests.module_os_helpers import patch_module_os
 
 
 # --------------------------------------------------------------------------- #
@@ -429,7 +430,7 @@ def test_weixin_save_state_propagates_errors_without_corrupting(
     def fail_replace(src: Any, dst: Any) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(weixin_mod.os, "replace", fail_replace)
+    patch_module_os(monkeypatch, weixin_mod, replace=fail_replace)
     channel._token = "new"
     with pytest.raises(OSError, match="disk full"):
         channel._save_state()
