@@ -937,5 +937,5 @@ class ProjectWriteTool(FileBoundTool, BaseTool):
             project_id = project_id or turn.project_id
             self._check_target(project_id)
         result = scan(self.store, universe=_text(kwargs, "universe"), kind=kwargs.get("kind"),
-                      project_id=project_id, dry_run=_bool(kwargs, "dry_run", False))
+                      project_id=project_id, dry_run=_bool(kwargs, "dry_run", False), source=self.source)
         return _ok(**result)
