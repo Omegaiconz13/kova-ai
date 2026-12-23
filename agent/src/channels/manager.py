@@ -20,6 +20,7 @@ from src.channels.registry import (
     inspect_channels,
     load_channel_class,
 )
+from src.channels.utils import parse_bool
 from src.config.paths import get_workspace_path
 
 logger = logging.getLogger(__name__)
@@ -409,8 +410,8 @@ class ChannelManager:
     def _section_enabled(section: Any) -> bool:
         """Return whether a channel section enables the adapter."""
         if isinstance(section, dict):
-            return bool(section.get("enabled", False))
-        return bool(getattr(section, "enabled", False))
+            return parse_bool(section.get("enabled", False))
+        return parse_bool(getattr(section, "enabled", False))
 
     def _store_channel_section(self, name: str, section: dict | None) -> None:
         """Keep the manager's config snapshot in step with the reloaded section."""
