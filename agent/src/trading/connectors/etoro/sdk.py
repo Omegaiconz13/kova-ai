@@ -335,10 +335,10 @@ def _position_row(item: dict[str, Any]) -> dict[str, Any]:
     units = item.get("units") or item.get("amountInUnits")
     is_buy = item.get("isBuy")
     open_rate = item.get("openRate") or item.get("openPrice")
+    quantity = _signed_quantity(units, is_buy)
     current_price = _first_position_price(item)
     if current_price is None:
-        current_price = open_rate
-    quantity = _signed_quantity(units, is_buy)
+        current_price = _derive_current_price(open_rate, _position_profit(item), quantity)
     return {
         "position_id": item.get("positionID") or item.get("positionId") or item.get("id"),
         "instrument_id": item.get("instrumentID") or item.get("instrumentId"),
@@ -352,6 +352,30 @@ def _position_row(item: dict[str, Any]) -> dict[str, Any]:
         "is_buy": is_buy,
         "raw": item,
     }
+
+
+def _position_profit(item: dict[str, Any]) -> Any:
+    for key in ("profit", "pnl"):
+        if item.get(key) is not None:
+            return item[key]
+    return None
+
+
+def _derive_current_price(open_rate: Any, profit: Any, quantity: Any) -> float | None:
+    try:
+        open_price = float(open_rate)
+        pnl = float(profit)
+        qty = float(quantity)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not (math.isfinite(open_price) and math.isfinite(pnl) and math.isfinite(qty)):
+        return None
+    if open_price <= 0 or qty == 0:
+        return None
+    price = open_price + pnl / qty
+    if not math.isfinite(price) or price <= 0:
+        return None
+    return price
 
 
 def _first_position_price(item: dict[str, Any]) -> Any:

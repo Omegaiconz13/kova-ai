@@ -99,6 +99,87 @@ def test_binance_spot_positions_include_price_and_market_value(monkeypatch) -> N
     assert rows["BTC"]["market_value"] == 25000.0
 
 
+def test_binance_spot_positions_batch_fetch_tickers_once(monkeypatch) -> None:
+    ticker_calls: list[list[str]] = []
+    per_asset_calls: list[str] = []
+
+    class FakeExchange:
+        def fetch_balance(self):
+            return {
+                "USDT": {"free": 100, "used": 0, "total": 100},
+                "BTC": {"free": 0.5, "used": 0, "total": 0.5},
+                "ETH": {"free": 2.0, "used": 0, "total": 2.0},
+                "DOGE": {"free": 10.0, "used": 0, "total": 10.0},
+            }
+
+        def sapi_get_simple_earn_flexible_position(self, params):
+            return {"rows": []}
+
+        def fetch_tickers(self, symbols=None):
+            ticker_calls.append(list(symbols or []))
+            return {
+                "BTC/USDT": {"last": 50000.0},
+                "ETH/USDT": {"close": 3000.0},
+            }
+
+        def fetch_ticker(self, symbol):
+            per_asset_calls.append(symbol)
+            return {}
+
+    monkeypatch.setattr(binance_sdk, "_exchange", lambda _cfg: FakeExchange())
+
+    result = binance_sdk.get_positions(
+        binance_sdk.BinanceConfig(api_key="k", api_secret="s", profile="live-readonly")
+    )
+
+    rows = {row["symbol"]: row for row in result["positions"]}
+    assert len(ticker_calls) == 1
+    assert per_asset_calls == []
+    assert set(ticker_calls[0]) == {"BTC/USDT", "ETH/USDT", "DOGE/USDT"}
+    assert rows["USDT"]["price"] == 1.0
+    assert rows["USDT"]["market_value"] == 100.0
+    assert rows["BTC"]["price"] == 50000.0
+    assert rows["BTC"]["market_value"] == 25000.0
+    assert rows["ETH"]["price"] == 3000.0
+    assert rows["ETH"]["market_value"] == 6000.0
+    assert rows["DOGE"]["price"] is None
+    assert rows["DOGE"]["market_value"] is None
+
+
+def test_binance_spot_positions_batch_ticker_failure_fails_closed(monkeypatch) -> None:
+    per_asset_calls: list[str] = []
+
+    class FakeExchange:
+        def fetch_balance(self):
+            return {
+                "USDT": {"free": 12, "used": 0, "total": 12},
+                "BTC": {"free": 0.5, "used": 0, "total": 0.5},
+            }
+
+        def sapi_get_simple_earn_flexible_position(self, params):
+            return {"rows": []}
+
+        def fetch_tickers(self, symbols=None):
+            raise RuntimeError("ticker unavailable")
+
+        def fetch_ticker(self, symbol):
+            per_asset_calls.append(symbol)
+            raise AssertionError("batch failure must not fall back to per-asset reads")
+
+    monkeypatch.setattr(binance_sdk, "_exchange", lambda _cfg: FakeExchange())
+
+    result = binance_sdk.get_positions(
+        binance_sdk.BinanceConfig(api_key="k", api_secret="s", profile="live-readonly")
+    )
+
+    rows = {row["symbol"]: row for row in result["positions"]}
+    assert per_asset_calls == []
+    assert rows["USDT"]["price"] == 1.0
+    assert rows["USDT"]["market_value"] == 12.0
+    assert rows["BTC"]["price"] is None
+    assert rows["BTC"]["market_value"] is None
+
+
 # ---------------------------------------------------------------------------
 # 3. eToro position rows emit signed quantity and price/market_value
 # ---------------------------------------------------------------------------
@@ -131,6 +212,7 @@ def test_etoro_position_row_emits_signed_quantity_and_price() -> None:
             "instrumentDisplayName": "MSFT",
             "units": 5.0,
             "openRate": 200.0,
+            "profit": 0.0,
             "isBuy": True,
         }
     )
@@ -138,6 +220,70 @@ def test_etoro_position_row_emits_signed_quantity_and_price() -> None:
     assert fallback["quantity"] == 5.0
     assert fallback["current_price"] == 200.0
     assert fallback["market_value"] == pytest.approx(1000.0)
+
+
+def test_etoro_position_row_derives_price_from_profit_without_current_rate() -> None:
+    long = etoro_sdk._position_row(
+        {
+            "positionID": 3,
+            "instrumentID": 102,
+            "instrumentDisplayName": "NVDA",
+            "units": 10.0,
+            "openRate": 100.0,
+            "profit": 50.0,
+            "isBuy": True,
+        }
+    )
+
+    assert long["quantity"] == 10.0
+    assert long["current_price"] == pytest.approx(105.0)
+    assert long["market_value"] == pytest.approx(1050.0)
+
+    profitable_short = etoro_sdk._position_row(
+        {
+            "positionID": 4,
+            "instrumentID": 103,
+            "instrumentDisplayName": "AMD",
+            "units": 10.0,
+            "openRate": 100.0,
+            "profit": 50.0,
+            "isBuy": False,
+        }
+    )
+
+    assert profitable_short["quantity"] == -10.0
+    assert profitable_short["current_price"] == pytest.approx(95.0)
+    assert profitable_short["market_value"] == pytest.approx(950.0)
+
+    losing_short = etoro_sdk._position_row(
+        {
+            "positionID": 5,
+            "instrumentID": 104,
+            "instrumentDisplayName": "TSLA",
+            "units": 10.0,
+            "openRate": 100.0,
+            "profit": -50.0,
+            "isBuy": False,
+        }
+    )
+
+    assert losing_short["quantity"] == -10.0
+    assert losing_short["current_price"] == pytest.approx(105.0)
+    assert losing_short["market_value"] == pytest.approx(1050.0)
+
+    unpriceable = etoro_sdk._position_row(
+        {
+            "positionID": 6,
+            "instrumentID": 105,
+            "instrumentDisplayName": "META",
+            "units": 10.0,
+            "openRate": 100.0,
+            "isBuy": True,
+        }
+    )
+
+    assert unpriceable["current_price"] is None
+    assert unpriceable["market_value"] is None
 
 
 # ---------------------------------------------------------------------------

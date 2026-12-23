@@ -894,6 +894,14 @@ def _assert_host(cfg: BinanceConfig) -> None:
         )
 
 
+def _ticker_price(ticker: Any) -> float | None:
+    for key in ("last", "close", "bid", "ask"):
+        price = _to_float(_obj_get(ticker, key))
+        if price is not None and math.isfinite(price) and price > 0:
+            return price
+    return None
+
+
 def _spot_price(ex: Any, asset: str) -> float | None:
     """Return a USD/USDT price for one spot asset, or ``None`` if unpriceable."""
     token = str(asset or "").strip().upper()
@@ -905,11 +913,33 @@ def _spot_price(ex: Any, asset: str) -> float | None:
         ticker = ex.fetch_ticker(f"{token}/USDT")
     except Exception:  # noqa: BLE001 - unpriceable rows fail closed downstream
         return None
-    for key in ("last", "close", "bid", "ask"):
-        price = _to_float(_obj_get(ticker, key))
-        if price is not None and math.isfinite(price) and price > 0:
-            return price
-    return None
+    return _ticker_price(ticker)
+
+
+def _batch_spot_prices(ex: Any, assets: list[str]) -> dict[str, float | None]:
+    tokens = [str(asset or "").strip().upper() for asset in assets]
+    prices: dict[str, float | None] = {token: None for token in tokens if token}
+    for token in prices:
+        if token in _STABLE_ASSETS:
+            prices[token] = 1.0
+    quote_tokens = [token for token in prices if token not in _STABLE_ASSETS]
+    if not quote_tokens:
+        return prices
+    fetch_tickers = getattr(ex, "fetch_tickers", None)
+    if callable(fetch_tickers):
+        symbols = [f"{token}/USDT" for token in quote_tokens]
+        try:
+            tickers = fetch_tickers(symbols)
+        except Exception:  # noqa: BLE001 - unpriceable rows fail closed downstream
+            return prices
+        if isinstance(tickers, Mapping):
+            for token in quote_tokens:
+                prices[token] = _ticker_price(tickers.get(f"{token}/USDT"))
+        return prices
+    if callable(getattr(ex, "fetch_ticker", None)):
+        for token in quote_tokens:
+            prices[token] = _spot_price(ex, token)
+    return prices
 
 
 def _attach_spot_prices(ex: Any, rows: list[dict[str, Any]]) -> None:
@@ -917,13 +947,17 @@ def _attach_spot_prices(ex: Any, rows: list[dict[str, Any]]) -> None:
 
     The live exposure gate fails closed on any position it cannot price, so
     spot holdings need a price and market value. Stablecoins are valued at 1.0;
-    other assets use the exchange ticker. Exchanges without ticker support
-    leave the rows unpriced rather than fabricating a value.
+    other assets share one batched exchange ticker read. Exchanges without
+    ticker support leave the rows unpriced rather than fabricating a value.
     """
-    if not callable(getattr(ex, "fetch_ticker", None)):
+    if not callable(getattr(ex, "fetch_tickers", None)) and not callable(
+        getattr(ex, "fetch_ticker", None)
+    ):
         return
-    for row in rows:
-        price = _spot_price(ex, str(row.get("symbol") or ""))
+    assets = [str(row.get("symbol") or "") for row in rows]
+    prices = _batch_spot_prices(ex, assets)
+    for row, asset in zip(rows, assets):
+        price = prices.get(str(asset or "").strip().upper())
         quantity = _to_float(row.get("quantity"))
         row["price"] = price
         row["market_value"] = (
