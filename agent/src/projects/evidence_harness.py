@@ -14,7 +14,8 @@ regime labeling and the per-regime metrics. Conventions:
   are labeled ``structural`` and documented as warm-up, never guessed.
 * Per-regime metrics use only regime bars: compounded strategy/benchmark
   returns are products of per-bar returns across the union of the regime's
-  bars; Sharpe is mean/std of per-bar strategy returns inside regime bars,
+  bars; excess is reported only when both series cover the same bars;
+  Sharpe is mean/std of per-bar strategy returns inside regime bars,
   annualized with ``sqrt(252)`` (bars assumed daily); max drawdown tracks
   the strategy equity peak across regime bars.
 * Multi-position null — the sizing-corrected breakeven identity is exact
@@ -312,6 +313,7 @@ def _regime_for_bar(
         or anchor is None
         or not math.isfinite(current)
         or not math.isfinite(anchor)
+        or current <= 0
         or anchor <= 0
     ):
         return REGIMES[2]
@@ -552,14 +554,14 @@ def compute_evidence_for_run(
         compounded_return = _compounded(strategy_returns)
 
         benchmark_compounded: float | None = None
+        excess: float | None = None
         if all(benchmarks[i] is not None for i in bar_indices):
             benchmark_returns = _bar_returns(bar_indices, benchmarks)
             benchmark_compounded = _compounded(benchmark_returns)
-        excess = (
-            compounded_return - benchmark_compounded
-            if benchmark_compounded is not None
-            else None
-        )
+            # Compare only when both series cover the same bars; a missing
+            # benchmark anchor drops a bar from benchmark_returns.
+            if len(benchmark_returns) == len(strategy_returns):
+                excess = compounded_return - benchmark_compounded
 
         sharpe: float | None = None
         if len(strategy_returns) >= 2:
@@ -620,7 +622,13 @@ def compute_evidence_for_run(
     return rows
 
 
-def rebuild_evidence(runs: Sequence[Mapping], store: EvidenceStore, *, scope: str = "all") -> dict:
+def rebuild_evidence(
+    runs: Sequence[Mapping],
+    store: EvidenceStore,
+    *,
+    scope: str = "all",
+    allow_empty: bool = True,
+) -> dict:
     """Atomically replace the store contents from a sequence of run specs.
 
     Each mapping needs ``strategy_id`` and ``run_dir``; an optional
@@ -636,8 +644,11 @@ def rebuild_evidence(runs: Sequence[Mapping], store: EvidenceStore, *, scope: st
     ``store.replace_rows(all_rows)`` call (DELETE-all + INSERT-all in a
     single transaction). A mid-compute failure therefore never leaves the
     store half-populated — the previous contents survive intact. An empty
-    ``all_rows`` still replaces (clears) the store: a rebuild is a full
-    statement of the evidence, not a patch.
+    ``all_rows`` still replaces (clears) the store when ``allow_empty`` is
+    true: a rebuild is a full statement of the evidence, not a patch. With
+    ``allow_empty=False`` an all-skipped rebuild leaves the existing rows
+    intact (the refresh boundary uses this so a bad manifest cannot wipe the
+    cache).
 
     ``scope="strategies"`` replaces only successful strategies' full regime
     sets, preserving all other evidence and failed retries. The default
@@ -655,6 +666,7 @@ def rebuild_evidence(runs: Sequence[Mapping], store: EvidenceStore, *, scope: st
         store: Evidence store whose rows are replaced.
         scope: ``"all"`` replaces the whole store; ``"strategies"`` replaces only the regime sets
             of strategies that produced rows.
+        allow_empty: Whether an empty row set may replace (clear) the store.
 
     Returns:
         ``{"status": "ok", "runs", "strategies", "rows", "skipped"}``: number of specs given,
@@ -728,7 +740,9 @@ def rebuild_evidence(runs: Sequence[Mapping], store: EvidenceStore, *, scope: st
         all_rows.extend(rows)
         ok_strategies.add(strategy_id)
 
-    if scope == "strategies":
+    if not all_rows and not allow_empty:
+        written = 0
+    elif scope == "strategies":
         # Replace complete regime sets for successful named runs only. A bad
         # retry cannot erase earlier valid evidence or another strategy's rows.
         written = store.replace_rows(all_rows, strategy_ids=sorted(ok_strategies))

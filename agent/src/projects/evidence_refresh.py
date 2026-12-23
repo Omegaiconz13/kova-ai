@@ -208,7 +208,7 @@ def validate_refresh_entries(
             continue
         try:
             resolved = Path(run_dir_label).expanduser().resolve()
-        except (OSError, RuntimeError) as exc:
+        except (OSError, RuntimeError, ValueError) as exc:
             skipped.append(
                 {
                     "run_dir": run_dir_label,
@@ -313,7 +313,14 @@ def refresh_evidence(
     from .evidence_harness import rebuild_evidence
     from .evidence_store import EvidenceStore
 
-    result = dict(rebuild_evidence(specs, evidence_store if evidence_store is not None else EvidenceStore(), scope=scope))
+    result = dict(
+        rebuild_evidence(
+            specs,
+            evidence_store if evidence_store is not None else EvidenceStore(),
+            scope=scope,
+            allow_empty=False,
+        )
+    )
     result["runs"] = len(entries)
     result["skipped"] = skipped + list(result.get("skipped", []))
     return result
