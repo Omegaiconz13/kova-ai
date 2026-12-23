@@ -30,7 +30,7 @@ export function DeskLeadCard({ runId, title }: { runId: string; title?: string }
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const detail = await api.getSwarmRun(encodeURIComponent(activeId));
+        const detail = await api.getSwarmRun(activeId);
         if (!active) return;
         setCapabilities({ resume: detail.can_resume !== false, retry: detail.can_retry !== false });
         const next = detail.lead as DeskLeadRun | undefined;
@@ -55,7 +55,7 @@ export function DeskLeadCard({ runId, title }: { runId: string; title?: string }
     setRetrying(true);
     setRetryError(undefined);
     try {
-      const next = await api.retrySwarmRun(encodeURIComponent(activeId), resume);
+      const next = await api.retrySwarmRun(activeId, resume);
       try { localStorage.setItem(continuationKey, next.id); } catch { /* Storage may be unavailable. */ }
       setRun(undefined);
       setTerminalStatus(undefined);
