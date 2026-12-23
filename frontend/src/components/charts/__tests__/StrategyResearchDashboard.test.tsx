@@ -212,4 +212,48 @@ describe("StrategyResearchDashboard rolling Sharpe and numeric parsing", () => {
     const expected = (mean / Math.sqrt(variance)) * Math.sqrt(8760);
     expect(value).toBeCloseTo(expected, 6);
   });
+
+  it("treats whitespace-only CSV cells as missing instead of zero", () => {
+    render(
+      <StrategyResearchDashboard
+        run={makeRun({
+          artifacts_equity_csv: [
+            { date: "2026-01-01", equity: "100", benchmark_equity: " ", drawdown: " " },
+            { date: "2026-01-02", equity: "101", benchmark_equity: " ", drawdown: " " },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.queryByText("0.0%")).not.toBeInTheDocument();
+    expect(seriesOf(chartOption(0)).some((series) => series.name === "Benchmark")).toBe(false);
+    const drawdown = seriesOf(chartOption(1)).find((series) => series.name === "Drawdown");
+    expect(drawdown?.data).toEqual([null, null]);
+  });
+
+  it("derives calendar-day annualization when bars_per_year is deliberately null", () => {
+    const equity_curve = Array.from({ length: 40 }, (_, index) => ({
+      time: new Date(Date.UTC(2026, 0, 5 + index)).toISOString().slice(0, 10),
+      equity: 100 + index,
+      drawdown: 0,
+    }));
+    render(
+      <StrategyResearchDashboard
+        run={makeRun({
+          equity_curve,
+          run_card: { annualisation: { bars_per_year: null }, backtest: { interval: "1H", source: "okx" } },
+        })}
+      />,
+    );
+
+    const expectedFactor = Math.trunc(40 / (39 / 365.25));
+    const sharpe = seriesOf(chartOption(1)).find((series) => series.name === "Rolling Sharpe (20)");
+    const value = sharpe!.data![20]!;
+    const returns = equity_curve.slice(1).map((row, index) => row.equity / equity_curve[index].equity - 1);
+    const sample = returns.slice(0, 20);
+    const mean = sample.reduce((sum, item) => sum + item, 0) / sample.length;
+    const variance = sample.reduce((sum, item) => sum + (item - mean) ** 2, 0) / (sample.length - 1);
+    const expected = (mean / Math.sqrt(variance)) * Math.sqrt(expectedFactor);
+    expect(value).toBeCloseTo(expected, 6);
+  });
 });

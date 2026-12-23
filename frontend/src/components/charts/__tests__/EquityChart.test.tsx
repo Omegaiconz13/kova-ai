@@ -55,6 +55,22 @@ describe("EquityChart", () => {
     expect(drawdown?.markLine).toBeUndefined();
   });
 
+  it("treats whitespace-only cells as missing instead of zero", () => {
+    const data = [
+      { time: "2024-01-01", equity: "  ", drawdown: " " },
+      { time: "2024-01-02", equity: "101", drawdown: " " },
+    ] as unknown as EquityPoint[];
+
+    render(<EquityChart data={data} />);
+
+    const option = lastOption();
+    const equity = option.series.find((series) => series.name === "Equity");
+    const drawdown = option.series.find((series) => series.name === "Drawdown%");
+    expect(equity?.data).toEqual([null, 101]);
+    expect(drawdown?.data).toEqual([null, null]);
+    expect(drawdown?.markLine).toBeUndefined();
+  });
+
   it("handles large equity arrays without a spread RangeError", () => {
     const data: EquityPoint[] = Array.from({ length: 150_000 }, (_, index) => ({
       time: `t${index}`,

@@ -16,7 +16,8 @@ const GREEN = "#3b9b8f";
 const SLATE = "#8f98a6";
 
 function num(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string" && value.trim() === "") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -108,10 +109,28 @@ function normalizeInterval(interval: string): string {
   return token;
 }
 
-function annualizationFactor(run: RunData): number {
+// Mirrors backtest.metrics.effective_bars_per_year: bars observed per elapsed
+// calendar year, used when the run card deliberately records bars_per_year=null
+// (cross-market runs, where no single per-market bar count applies).
+function calendarAnnualisation(rows: Array<Record<string, string>>): number | null {
+  if (rows.length === 0) return null;
+  const first = Date.parse(timestamp(rows[0]));
+  const last = Date.parse(timestamp(rows[rows.length - 1]));
+  if (!Number.isFinite(first) || !Number.isFinite(last)) return null;
+  const calendarDays = (last - first) / 86_400_000;
+  const years = calendarDays >= 1 ? calendarDays / 365.25 : 1;
+  const rate = Math.trunc(rows.length / years);
+  return rate > 0 ? rate : null;
+}
+
+function annualizationFactor(run: RunData, rows: Array<Record<string, string>>): number {
   const annualisation = run.run_card?.annualisation as { bars_per_year?: unknown } | undefined;
-  const saved = num(annualisation?.bars_per_year);
-  if (saved != null && saved > 0) return saved;
+  if (annualisation && Object.prototype.hasOwnProperty.call(annualisation, "bars_per_year")) {
+    const saved = num(annualisation.bars_per_year);
+    if (saved != null && saved > 0) return saved;
+    const derived = calendarAnnualisation(rows);
+    if (derived != null) return derived;
+  }
 
   const backtest = (run.run_card?.backtest || {}) as Record<string, unknown>;
   const interval = normalizeInterval(String(backtest.interval || "1D"));
@@ -200,7 +219,7 @@ export function StrategyResearchDashboard({ run }: { run: RunData }) {
   }, [run.artifacts_equity_csv, run.equity_curve]);
   const trades = runTrades(run);
   const identity = useMemo(() => getStrategyReportIdentity(run), [run]);
-  const periodsPerYear = useMemo(() => annualizationFactor(run), [run]);
+  const periodsPerYear = useMemo(() => annualizationFactor(run, equityRows), [run, equityRows]);
 
   useEffect(() => {
     const nodes = [navRef.current, riskRef.current, tradesRef.current];
