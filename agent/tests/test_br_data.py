@@ -626,6 +626,49 @@ def test_cotahist_sync_continues_after_a_transient_daily_error(store, monkeypatc
     assert rows == 5
 
 
+def test_cotahist_sync_retries_a_failed_daily_file_on_the_next_sync(store, monkeypatch) -> None:
+    yearly = _zip("COTAHIST_A2025.TXT", _cotahist_body())
+    day6 = _zip("COTAHIST_D06012025.TXT", _cotahist_line("20250106", "PETR4", 10, 3800))
+    day7 = _zip("COTAHIST_D07012025.TXT", _cotahist_line("20250107", "PETR4", 10, 3900))
+    day8 = _zip("COTAHIST_D08012025.TXT", _cotahist_line("20250108", "PETR4", 10, 4000))
+    calls: list[str] = []
+    fail_day6 = {"on": True}
+
+    def fake_fetch(url: str, host_key: str):
+        name = url.rsplit("/", 1)[-1]
+        calls.append(name)
+        if name == "COTAHIST_A2025.ZIP":
+            return yearly
+        if name == "COTAHIST_D06012025.ZIP":
+            if fail_day6["on"]:
+                raise RuntimeError("transient 503")
+            return day6
+        if name == "COTAHIST_D07012025.ZIP":
+            return day7
+        if name == "COTAHIST_D08012025.ZIP":
+            return day8
+        return None
+
+    monkeypatch.setattr(cotahist, "fetch_bytes", fake_fetch)
+    with connect(store, write=True) as conn:
+        first = cotahist.sync(conn, 2025, date(2025, 1, 7))
+    assert first == 5
+    with connect(store) as conn:
+        dates = {row[0] for row in conn.execute("SELECT DISTINCT trade_date FROM b3_quotes")}
+    assert "2025-01-06" not in dates
+
+    fail_day6["on"] = False
+    calls.clear()
+    with connect(store, write=True) as conn:
+        second = cotahist.sync(conn, 2025, date(2025, 1, 8))
+    assert second == 2
+    assert "COTAHIST_D06012025.ZIP" in calls
+    assert "COTAHIST_D01012025.ZIP" not in calls
+    with connect(store) as conn:
+        dates = {row[0] for row in conn.execute("SELECT DISTINCT trade_date FROM b3_quotes")}
+    assert {"2025-01-06", "2025-01-07", "2025-01-08"} <= dates
+
+
 def test_cvm_fund_monthly_sync_continues_after_a_transient_month_error(store, monkeypatch) -> None:
     body = "CNPJ_FUNDO_CLASSE;DT_COMPTC;VL_QUOTA\n00.000.000/0001-91;2025-02-02;1\n"
 

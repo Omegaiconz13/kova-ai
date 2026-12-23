@@ -159,8 +159,10 @@ def sync(conn: sqlite3.Connection, start_year: int, today: date) -> int:
 
     Past years are fetched once (tracked in ``sync_log``). The current year is
     fetched as one yearly file on first run, then topped up with the small
-    daily files for every weekday after the last stored date (holidays answer
-    404 and are skipped).
+    daily files for every weekday of the year that has no stored rows and no
+    completed ``sync_log`` entry (holidays answer 404 and are recorded as done
+    with zero rows). A day whose download fails is left unmarked, so the next
+    sync retries it instead of advancing past the hole.
     """
     start_year = max(start_year, FIRST_YEAR)
     total = 0
@@ -197,14 +199,27 @@ def sync(conn: sqlite3.Connection, start_year: int, today: date) -> int:
         last = _last_date(conn)
 
     if last is not None and last.year == today.year:
-        for day in _weekdays(last + timedelta(days=1), today):
+        stored = {
+            row[0]
+            for row in conn.execute(
+                "SELECT DISTINCT trade_date FROM b3_quotes WHERE trade_date >= ?",
+                (f"{today.year}-01-01",),
+            )
+        }
+        for day in _weekdays(date(today.year, 1, 1), today):
             item = f"D{day:%d%m%Y}"
+            if day.isoformat() in stored or is_done(conn, "cotahist", item):
+                continue
             try:
                 payload = fetch_bytes(f"{BASE_URL}/COTAHIST_D{day:%d%m%Y}.ZIP", HOST_KEY)
                 if payload is None:
+                    mark_done(conn, "cotahist", item, 0)
+                    conn.commit()
                     continue
-                total += ingest_zip(conn, payload)
+                rows = ingest_zip(conn, payload)
+                mark_done(conn, "cotahist", item, rows)
                 conn.commit()
+                total += rows
             except Exception as exc:  # noqa: BLE001 - one bad day must not abort the sync
                 logger.warning("cotahist: %s failed: %s", item, exc)
                 conn.rollback()
