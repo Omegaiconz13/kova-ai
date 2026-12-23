@@ -879,6 +879,11 @@ def test_the_gate_is_measurably_better_on_both_sides():
         ("The maximum drawdown dropped by 6% after the overlay.", "max_drawdown"),
         ("The maximum drawdown rose by 2% over the sample period.", "max_drawdown"),
         ("The hit rate fell from 60% to 45% after costs.", "hit_rate"),
+        ("The maximum drawdown rose 3% after the overlay.", "max_drawdown"),
+        ("The hit rate fell 12% year over year.", "hit_rate"),
+        ("The hit rate fell 4% to 45% after costs.", "hit_rate"),
+        ("The hit rate fell 4 percentage points to 45% after costs.", "hit_rate"),
+        ("The maximum drawdown climbed 3% after the overlay.", "max_drawdown"),
     ],
 )
 def test_a_number_the_paper_never_attached_to_the_metric_is_not_its_value(abstract, metric):
@@ -909,6 +914,7 @@ def test_a_level_stated_percent_first_is_still_extracted(abstract, metric, value
     [
         ("The maximum drawdown rose to 18% over the sample period.", "max_drawdown", 18.0),
         ("The hit rate fell to 45% after costs.", "hit_rate", 45.0),
+        ("The maximum drawdown climbed to 18% over the sample period.", "max_drawdown", 18.0),
     ],
 )
 def test_a_level_after_rose_to_or_fell_to_is_still_extracted(abstract, metric, value):

@@ -7,7 +7,6 @@ import json
 import logging
 import socket
 import threading
-import time
 from urllib.parse import urlsplit
 
 import requests
@@ -24,11 +23,9 @@ _JINA_PREFIX = "https://r.jina.ai/"
 _TIMEOUT = 30
 _MAX_LENGTH = 8000
 _CACHED_MARKER = "Warning: This is a cached snapshot"
-_DNS_CACHE_TTL_SECONDS = 300.0
-_DNS_CACHE_MAX_ENTRIES = 256
 _DNS_TIMEOUT_SECONDS = 2.0
-_DNS_CACHE: dict[str, tuple[float, tuple[str, ...]]] = {}
-_DNS_CACHE_LOCK = threading.Lock()
+_DNS_MAX_INFLIGHT = 4
+_DNS_INFLIGHT = threading.BoundedSemaphore(_DNS_MAX_INFLIGHT)
 _DNS_UNVERIFIED_PREFIX = "could not verify host"
 
 
@@ -58,7 +55,11 @@ def _is_public_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -
 def _resolve_addresses(
     host: str,
 ) -> tuple[list[ipaddress.IPv4Address | ipaddress.IPv6Address] | None, str]:
-    """Resolve ``host`` with a bounded wait and a small TTL cache.
+    """Resolve ``host`` afresh with a bounded wait and bounded in-flight lookups.
+
+    Every call resolves the host again so a name that later rebinds to a
+    private address is refused. The in-flight cap stops a hanging resolver
+    from accumulating one abandoned lookup thread per call.
 
     Args:
         host: Normalized hostname to resolve.
@@ -67,21 +68,8 @@ def _resolve_addresses(
         ``(addresses, "")`` on success, or ``(None, reason)`` when the lookup
         fails, times out, or returns no addresses.
     """
-    now = time.monotonic()
-    with _DNS_CACHE_LOCK:
-        cached = _DNS_CACHE.get(host)
-        if cached is not None:
-            expires, raw_addresses = cached
-            if expires > now:
-                try:
-                    addresses = [ipaddress.ip_address(raw) for raw in raw_addresses]
-                except ValueError:
-                    addresses = []
-                if addresses:
-                    return addresses, ""
-            else:
-                _DNS_CACHE.pop(host, None)
-
+    if not _DNS_INFLIGHT.acquire(blocking=False):
+        return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup timed out"
     outcome: dict[str, object] = {}
 
     def lookup() -> None:
@@ -90,6 +78,8 @@ def _resolve_addresses(
         except OSError:
             outcome["failed"] = True
             return
+        finally:
+            _DNS_INFLIGHT.release()
         resolved: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
         for info in infos:
             try:
@@ -99,7 +89,11 @@ def _resolve_addresses(
         outcome["addresses"] = resolved
 
     thread = threading.Thread(target=lookup, name="read-url-dns", daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except RuntimeError:
+        _DNS_INFLIGHT.release()
+        return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup failed"
     thread.join(_DNS_TIMEOUT_SECONDS)
     if thread.is_alive():
         return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup timed out"
@@ -108,18 +102,6 @@ def _resolve_addresses(
     addresses = outcome.get("addresses")
     if not isinstance(addresses, list) or not addresses:
         return None, f"{_DNS_UNVERIFIED_PREFIX}: no addresses resolved"
-
-    with _DNS_CACHE_LOCK:
-        now = time.monotonic()
-        expired = [key for key, (expires, _) in _DNS_CACHE.items() if expires <= now]
-        for key in expired:
-            _DNS_CACHE.pop(key, None)
-        if len(_DNS_CACHE) >= _DNS_CACHE_MAX_ENTRIES:
-            _DNS_CACHE.pop(next(iter(_DNS_CACHE)), None)
-        _DNS_CACHE[host] = (
-            now + _DNS_CACHE_TTL_SECONDS,
-            tuple(str(address) for address in addresses),
-        )
     return addresses, ""
 
 
