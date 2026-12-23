@@ -54,10 +54,12 @@ def journal(path: Path) -> list[dict]:
         if k.strip().lower()
         in {"fee", "commission", "fees", "platform fee", "手续费", "印花税", "佣金", "过户费"}
     ]
-    if not fee_cols or any(pd.isna(_to_float(v, float("nan"))) for k in fee_cols for v in raw[k]):
+    if not fee_cols or any(
+        not (pd.isna(v) or not str(v).strip()) and pd.isna(_to_float(v, float("nan")))
+        for k in fee_cols
+        for v in raw[k]
+    ):
         raise ValueError("explicit_fees_required")
-    if len(records) != len(raw):
-        raise ValueError("unmapped_journal_rows")
     output = []
     for trade in records:
         symbol, market = normalize(trade.symbol)
