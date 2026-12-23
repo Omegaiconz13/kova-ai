@@ -132,24 +132,39 @@ def sync(conn: sqlite3.Connection, start_year: int, today: date) -> int:
     restatements keep arriving); older years are fetched once.
     """
     total = 0
-    register = fetch_bytes(f"{BASE_URL}/CAD/DADOS/cad_cia_aberta.csv", HOST_KEY)
-    if register is not None:
-        batch = list(parse_register(decode_text(register)))
-        conn.executemany("INSERT OR REPLACE INTO cvm_companies VALUES (?, ?, ?, ?, ?, ?)", batch)
-        total += len(batch)
-        conn.commit()
+    try:
+        register = fetch_bytes(f"{BASE_URL}/CAD/DADOS/cad_cia_aberta.csv", HOST_KEY)
+        if register is not None:
+            batch = list(parse_register(decode_text(register)))
+            conn.executemany("INSERT OR REPLACE INTO cvm_companies VALUES (?, ?, ?, ?, ?, ?)", batch)
+            total += len(batch)
+            conn.commit()
+    except Exception as exc:  # noqa: BLE001 - tickers/statements can still sync
+        logger.warning("cvm_companies: register failed: %s", exc)
+        conn.rollback()
 
     for year in (today.year, today.year - 1):
-        fca = fetch_bytes(f"{BASE_URL}/DOC/FCA/DADOS/fca_cia_aberta_{year}.zip", HOST_KEY)
-        if fca is None:
-            continue
-        for name, raw in zip_members(fca).items():
-            if "valor_mobiliario" in name.lower():
-                pairs = list(parse_tickers(decode_text(raw)))
-                conn.executemany("INSERT OR REPLACE INTO cvm_company_tickers VALUES (?, ?)", pairs)
-                total += len(pairs)
-        conn.commit()
-        break
+        try:
+            fca = fetch_bytes(f"{BASE_URL}/DOC/FCA/DADOS/fca_cia_aberta_{year}.zip", HOST_KEY)
+            if fca is None:
+                continue
+            year_pairs = 0
+            for name, raw in zip_members(fca).items():
+                if "valor_mobiliario" in name.lower():
+                    try:
+                        pairs = list(parse_tickers(decode_text(raw)))
+                        conn.executemany("INSERT OR REPLACE INTO cvm_company_tickers VALUES (?, ?)", pairs)
+                        conn.commit()
+                        year_pairs += len(pairs)
+                    except Exception as exc:  # noqa: BLE001 - one bad member must not abort
+                        logger.warning("cvm_companies: FCA %s member %s failed: %s", year, name, exc)
+                        conn.rollback()
+            total += year_pairs
+            if year_pairs:
+                break
+        except Exception as exc:  # noqa: BLE001 - try the previous year
+            logger.warning("cvm_companies: FCA %s failed: %s", year, exc)
+            conn.rollback()
 
     for doc in ("DFP", "ITR"):
         for year in range(start_year, today.year + 1):
@@ -158,12 +173,16 @@ def sync(conn: sqlite3.Connection, start_year: int, today: date) -> int:
             if not recent and is_done(conn, "cvm_statements", item):
                 continue
             url = f"{BASE_URL}/DOC/{doc}/DADOS/{doc.lower()}_cia_aberta_{year}.zip"
-            payload = fetch_bytes(url, HOST_KEY)
-            if payload is None:
-                continue
-            rows = ingest_statements_zip(conn, payload, doc)
-            if not recent:
-                mark_done(conn, "cvm_statements", item, rows)
-            conn.commit()
-            total += rows
+            try:
+                payload = fetch_bytes(url, HOST_KEY)
+                if payload is None:
+                    continue
+                rows = ingest_statements_zip(conn, payload, doc)
+                if not recent:
+                    mark_done(conn, "cvm_statements", item, rows)
+                conn.commit()
+                total += rows
+            except Exception as exc:  # noqa: BLE001 - one bad filing must not abort
+                logger.warning("cvm_companies: %s failed: %s", item, exc)
+                conn.rollback()
     return total

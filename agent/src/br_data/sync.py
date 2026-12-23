@@ -36,9 +36,18 @@ def run_sync(only: Iterable[str] | None = None, *, cotahist_from: int | None = N
     today = _today()
     cot_year = cotahist_from or data_cfg.vibe_br_cotahist_start_year
     cvm_year = cvm_from or data_cfg.vibe_br_cvm_start_year
+    def _sync_cvm_funds(conn):
+        rows = 0
+        try:
+            rows += cvm_funds.sync_register(conn)
+        except Exception as exc:  # noqa: BLE001 - daily reports still sync
+            logger.warning("br-data: cvm_funds register failed: %s", exc)
+        rows += cvm_funds.sync_daily(conn, cvm_year, today)
+        return rows
+
     jobs: dict[str, Callable] = {
         "cotahist": lambda c: cotahist.sync(c, cot_year, today),
-        "cvm_funds": lambda c: cvm_funds.sync_register(c) + cvm_funds.sync_daily(c, cvm_year, today),
+        "cvm_funds": _sync_cvm_funds,
         "cvm_companies": lambda c: cvm_companies.sync(c, cvm_year, today),
         "bcb": lambda c: bcb.sync(c, min(cot_year, cvm_year), today),
         "tesouro": lambda c: tesouro.sync(c),

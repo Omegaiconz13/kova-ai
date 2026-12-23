@@ -169,29 +169,43 @@ def sync(conn: sqlite3.Connection, start_year: int, today: date) -> int:
         if is_done(conn, "cotahist", item):
             continue
         logger.info("cotahist: downloading %s", item)
-        payload = fetch_bytes(f"{BASE_URL}/COTAHIST_A{year}.ZIP", HOST_KEY)
-        if payload is None:
-            logger.warning("cotahist: %s not published", item)
-            continue
-        rows = ingest_zip(conn, payload)
-        mark_done(conn, "cotahist", item, rows)
-        conn.commit()
-        total += rows
+        try:
+            payload = fetch_bytes(f"{BASE_URL}/COTAHIST_A{year}.ZIP", HOST_KEY)
+            if payload is None:
+                logger.warning("cotahist: %s not published", item)
+                continue
+            rows = ingest_zip(conn, payload)
+            mark_done(conn, "cotahist", item, rows)
+            conn.commit()
+            total += rows
+        except Exception as exc:  # noqa: BLE001 - one bad year must not abort the sync
+            logger.warning("cotahist: %s failed: %s", item, exc)
+            conn.rollback()
 
     last = _last_date(conn)
     if last is None or last.year < today.year:
-        logger.info("cotahist: downloading A%s (year to date)", today.year)
-        payload = fetch_bytes(f"{BASE_URL}/COTAHIST_A{today.year}.ZIP", HOST_KEY)
-        if payload is not None:
-            total += ingest_zip(conn, payload)
-            conn.commit()
+        item = f"A{today.year}"
+        logger.info("cotahist: downloading %s (year to date)", item)
+        try:
+            payload = fetch_bytes(f"{BASE_URL}/COTAHIST_A{today.year}.ZIP", HOST_KEY)
+            if payload is not None:
+                total += ingest_zip(conn, payload)
+                conn.commit()
+        except Exception as exc:  # noqa: BLE001 - daily files can still top up
+            logger.warning("cotahist: %s failed: %s", item, exc)
+            conn.rollback()
         last = _last_date(conn)
 
     if last is not None and last.year == today.year:
         for day in _weekdays(last + timedelta(days=1), today):
-            payload = fetch_bytes(f"{BASE_URL}/COTAHIST_D{day:%d%m%Y}.ZIP", HOST_KEY)
-            if payload is None:
-                continue
-            total += ingest_zip(conn, payload)
-            conn.commit()
+            item = f"D{day:%d%m%Y}"
+            try:
+                payload = fetch_bytes(f"{BASE_URL}/COTAHIST_D{day:%d%m%Y}.ZIP", HOST_KEY)
+                if payload is None:
+                    continue
+                total += ingest_zip(conn, payload)
+                conn.commit()
+            except Exception as exc:  # noqa: BLE001 - one bad day must not abort the sync
+                logger.warning("cotahist: %s failed: %s", item, exc)
+                conn.rollback()
     return total

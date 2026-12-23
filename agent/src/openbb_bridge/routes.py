@@ -18,6 +18,7 @@ Both are registered onto the shared FastAPI app via
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import AsyncGenerator, Dict, Optional
 from urllib.parse import urljoin
 
@@ -143,13 +144,21 @@ def register_openbb_routes(app: FastAPI) -> None:
             try:
                 async for sse in adapter.handle_query(request):
                     yield sse.model_dump()
-            except Exception as exc:  # pragma: no cover - defensive
-                logger.exception("Unexpected error while handling OpenBB query")
+            except Exception:  # pragma: no cover - defensive
+                reference = uuid.uuid4().hex[:12]
+                logger.exception(
+                    "Unexpected error while handling OpenBB query (reference=%s)",
+                    reference,
+                )
                 yield reasoning_step(
-                    message=f"Internal error: {exc}", event_type="ERROR"
+                    message=f"Internal error (reference: {reference}).",
+                    event_type="ERROR",
                 ).model_dump()
                 yield message_chunk(
-                    text=f"Sorry, an internal error occurred: {exc}"
+                    text=(
+                        "Sorry, an internal error occurred. "
+                        f"Reference: {reference}"
+                    )
                 ).model_dump()
 
         return EventSourceResponse(

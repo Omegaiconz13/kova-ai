@@ -582,3 +582,205 @@ def test_sync_module_has_no_unbounded_loop():
 
     source = Path(sync_mod.__file__).read_text(encoding="utf-8")
     assert "while True" not in source
+
+
+def test_cotahist_sync_continues_after_a_transient_year_error(store, monkeypatch) -> None:
+    yearly_2025 = _zip("COTAHIST_A2025.TXT", _cotahist_body())
+    daily = _zip("COTAHIST_D06012025.TXT", _cotahist_line("20250106", "PETR4", 10, 3800))
+
+    def fake_fetch(url: str, host_key: str):
+        if url.endswith("COTAHIST_A2024.ZIP"):
+            raise RuntimeError("transient 503")
+        if url.endswith("COTAHIST_A2025.ZIP"):
+            return yearly_2025
+        if url.endswith("COTAHIST_D06012025.ZIP"):
+            return daily
+        return None
+
+    monkeypatch.setattr(cotahist, "fetch_bytes", fake_fetch)
+    with connect(store, write=True) as conn:
+        rows = cotahist.sync(conn, 2024, date(2025, 1, 7))
+    assert rows == 5
+    with connect(store) as conn:
+        done = {r[0] for r in conn.execute("SELECT item FROM sync_log WHERE source='cotahist'")}
+        assert conn.execute("SELECT COUNT(*) FROM b3_quotes").fetchone()[0] == 5
+    assert "A2024" not in done
+
+
+def test_cotahist_sync_continues_after_a_transient_daily_error(store, monkeypatch) -> None:
+    yearly = _zip("COTAHIST_A2025.TXT", _cotahist_body())
+    daily = _zip("COTAHIST_D07012025.TXT", _cotahist_line("20250107", "PETR4", 10, 3900))
+
+    def fake_fetch(url: str, host_key: str):
+        if url.endswith("COTAHIST_A2025.ZIP"):
+            return yearly
+        if url.endswith("COTAHIST_D06012025.ZIP"):
+            raise RuntimeError("transient 503")
+        if url.endswith("COTAHIST_D07012025.ZIP"):
+            return daily
+        return None
+
+    monkeypatch.setattr(cotahist, "fetch_bytes", fake_fetch)
+    with connect(store, write=True) as conn:
+        rows = cotahist.sync(conn, 2025, date(2025, 1, 7))
+    assert rows == 5
+
+
+def test_cvm_fund_monthly_sync_continues_after_a_transient_month_error(store, monkeypatch) -> None:
+    body = "CNPJ_FUNDO_CLASSE;DT_COMPTC;VL_QUOTA\n00.000.000/0001-91;2025-02-02;1\n"
+
+    def fake_fetch(url: str, host_key: str):
+        if "inf_diario_fi_202501.zip" in url:
+            raise RuntimeError("transient 503")
+        if "inf_diario_fi_202502.zip" in url or "inf_diario_fi_202503.zip" in url:
+            return _zip("x.csv", body)
+        return None
+
+    monkeypatch.setattr(cvm_funds, "fetch_bytes", fake_fetch)
+    with connect(store, write=True) as conn:
+        rows = cvm_funds.sync_daily(conn, 2025, date(2025, 3, 10))
+    assert rows == 2
+
+
+def test_cvm_fund_register_continues_after_a_transient_file_error(store, monkeypatch) -> None:
+    register = (
+        "TP_FUNDO;CNPJ_FUNDO;DENOM_SOCIAL;SIT;CLASSE;GESTOR;ADMIN;RENTAB_FUNDO;DT_INI_ATIV\n"
+        "FI;00.017.024/0001-53;FUNDO TESTE;EM FUNCIONAMENTO NORMAL;Renda Fixa;"
+        "GESTORA X;ADMIN Y;CDI;2001-01-01\n"
+    )
+
+    def fake_fetch(url: str, host_key: str):
+        if url.endswith("cad_fi.csv"):
+            raise RuntimeError("transient 503")
+        if url.endswith("registro_fundo_classe.zip"):
+            return _zip("registro_fundo_classe.csv", register)
+        return None
+
+    monkeypatch.setattr(cvm_funds, "fetch_bytes", fake_fetch)
+    with connect(store, write=True) as conn:
+        rows = cvm_funds.sync_register(conn)
+    assert rows == 1
+    with connect(store) as conn:
+        row = conn.execute("SELECT name FROM cvm_funds WHERE cnpj='00017024000153'").fetchone()
+    assert row["name"] == "FUNDO TESTE"
+
+
+def test_cvm_fund_hist_fallback_skips_monthly_urls_on_later_syncs(store, monkeypatch) -> None:
+    body = "CNPJ_FUNDO_CLASSE;DT_COMPTC;VL_QUOTA\n00.000.000/0001-91;2023-01-02;1\n"
+    seen: list[str] = []
+
+    def fake_fetch(url: str, host_key: str):
+        name = url.rsplit("/", 1)[-1]
+        seen.append(name)
+        if name == "inf_diario_fi_2023.zip":
+            return _zip("x.csv", body)
+        return None
+
+    monkeypatch.setattr(cvm_funds, "fetch_bytes", fake_fetch)
+    with connect(store, write=True) as conn:
+        first = cvm_funds.sync_daily(conn, 2023, date(2024, 3, 10))
+        seen.clear()
+        second = cvm_funds.sync_daily(conn, 2023, date(2024, 3, 10))
+    assert first == 1
+    assert second == 0
+    assert not any(name.startswith("inf_diario_fi_2023") for name in seen)
+
+
+def test_cvm_companies_fca_falls_back_to_previous_year_when_current_has_no_tickers(
+    store, monkeypatch
+) -> None:
+    current = _zip("fca_cia_aberta_2025.csv", "CNPJ_Companhia;Codigo_Negociacao\n")
+    previous = _zip(
+        "fca_cia_aberta_valor_mobiliario_2024.csv",
+        "CNPJ_Companhia;Codigo_Negociacao\n33.000.167/0001-01;PETR4\n",
+    )
+    seen: list[str] = []
+
+    def fake_fetch(url: str, host_key: str):
+        name = url.rsplit("/", 1)[-1]
+        seen.append(name)
+        if name == "fca_cia_aberta_2025.zip":
+            return current
+        if name == "fca_cia_aberta_2024.zip":
+            return previous
+        return None
+
+    monkeypatch.setattr(cvm_companies, "fetch_bytes", fake_fetch)
+    with connect(store, write=True) as conn:
+        rows = cvm_companies.sync(conn, 2025, date(2025, 3, 10))
+    assert rows == 1
+    assert "fca_cia_aberta_2024.zip" in seen
+    with connect(store) as conn:
+        tickers = dict(conn.execute("SELECT ticker, cnpj FROM cvm_company_tickers").fetchall())
+    assert tickers == {"PETR4": "33000167000101"}
+
+
+def test_cvm_companies_sync_continues_after_transient_errors(store, monkeypatch) -> None:
+    fca = _zip(
+        "fca_cia_aberta_valor_mobiliario_2025.csv",
+        "CNPJ_Companhia;Codigo_Negociacao\n33.000.167/0001-01;PETR4\n",
+    )
+    header = (
+        "CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM;GRUPO_DFP;MOEDA;ESCALA_MOEDA;ORDEM_EXERC;"
+        "DT_INI_EXERC;DT_FIM_EXERC;CD_CONTA;DS_CONTA;VL_CONTA;ST_CONTA_FIXA\n"
+    )
+    dfp_2025 = _zip(
+        "dfp_cia_aberta_DRE_con_2025.csv",
+        header
+        + "33.000.167/0001-01;2024-12-31;1;PETROBRAS;9512;DF Consolidado;REAL;MIL;ÚLTIMO;"
+        "2024-01-01;2024-12-31;3.01;Receita;490000000;S\n",
+    )
+
+    def fake_fetch(url: str, host_key: str):
+        name = url.rsplit("/", 1)[-1]
+        if name == "cad_cia_aberta.csv":
+            raise RuntimeError("transient 503")
+        if name == "fca_cia_aberta_2025.zip":
+            return fca
+        if name == "dfp_cia_aberta_2024.zip":
+            raise RuntimeError("transient 503")
+        if name == "dfp_cia_aberta_2025.zip":
+            return dfp_2025
+        return None
+
+    monkeypatch.setattr(cvm_companies, "fetch_bytes", fake_fetch)
+    with connect(store, write=True) as conn:
+        rows = cvm_companies.sync(conn, 2024, date(2025, 3, 10))
+    assert rows == 2
+    with connect(store) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM cvm_company_tickers").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM cvm_statements").fetchone()[0] == 1
+
+
+def test_run_sync_runs_cvm_daily_even_if_register_fails(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from src.br_data import sync as sync_mod
+
+    calls: list[str] = []
+
+    def boom(conn):
+        raise RuntimeError("register unavailable")
+
+    def daily(conn, start_year, today):
+        calls.append("daily")
+        return 7
+
+    monkeypatch.setattr(
+        sync_mod,
+        "get_env_config",
+        lambda: SimpleNamespace(
+            data=SimpleNamespace(
+                vibe_br_cotahist_start_year=2024,
+                vibe_br_cvm_start_year=2024,
+            )
+        ),
+    )
+    monkeypatch.setattr(sync_mod, "init_db", lambda: tmp_path / "br.db")
+    monkeypatch.setattr(sync_mod.cvm_funds, "sync_register", boom)
+    monkeypatch.setattr(sync_mod.cvm_funds, "sync_daily", daily)
+
+    report = sync_mod.run_sync(only=["cvm_funds"])
+
+    assert calls == ["daily"]
+    assert report["cvm_funds"]["rows"] == 7

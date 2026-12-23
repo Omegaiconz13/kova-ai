@@ -277,6 +277,52 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
+def _recovery_guidance(adjustment: str | None) -> str:
+    """Return the recovery instructions attached to unresolved diagnostics."""
+    recovery = (
+        "Use search_symbol to confirm the symbol and venue; check supported history/interval. source_unavailable means "
+        "the source needs configuration or an optional dependency; fetch_failed means "
+        "the request failed; network_failure means a transport error; no_data means that source returned no bars for this range. "
+        "For recent intraday bars, narrow the date range or request daily bars."
+    )
+    if adjustment is not None:
+        recovery += (
+            f" adjustment_unsupported means that source cannot serve adjustment={adjustment!r} bars "
+            "and was skipped rather than return adjusted ones."
+        )
+    return recovery
+
+
+def _normalize_gateway_diagnostics(
+    payload: dict[str, Any], adjustment: str | None
+) -> dict[str, Any]:
+    """Normalize gateway ``_diagnostics`` to the direct path's per-symbol shape."""
+    diagnostics = payload.get("_diagnostics")
+    if not isinstance(diagnostics, dict):
+        return payload
+    unresolved = payload.get("_unresolved")
+    codes = list(unresolved) if isinstance(unresolved, list) else list(diagnostics)
+    if not codes:
+        payload.pop("_diagnostics", None)
+        return payload
+    recovery = _recovery_guidance(adjustment)
+    normalized: dict[str, Any] = {}
+    for code in codes:
+        entry = diagnostics.get(code, [])
+        if isinstance(entry, dict) and "attempts" in entry:
+            normalized[code] = {
+                "attempts": entry.get("attempts", []),
+                "recovery": entry.get("recovery", recovery),
+            }
+        else:
+            normalized[code] = {
+                "attempts": entry if isinstance(entry, list) else [],
+                "recovery": recovery,
+            }
+    payload["_diagnostics"] = normalized
+    return payload
+
+
 def _fetch_market_data_direct(
     *,
     codes: list[str],
@@ -636,11 +682,12 @@ def _fetch_market_data_direct(
                 if include_provenance:
                     base = provenance.get(sibling, {})
                     provenance[code] = {
+                        **base,
                         "source": base.get("source", src),
-                        "requested_source": source,
-                        "detected_source": src,
+                        "requested_source": base.get("requested_source", source),
+                        "detected_source": base.get("detected_source", src),
                         "fallback_used": True,
-                        "currency_conversion": "none",
+                        "currency_conversion": base.get("currency_conversion", "none"),
                         "volume_unit": base.get("volume_unit"),
                         "adjustment": base.get("adjustment", price_caliber(src, market, code)),
                         "venue_fallback": True,
@@ -664,6 +711,7 @@ def _fetch_market_data_direct(
                         src=src, used_source=used_source, provider_cls=provider_cls,
                         market=market,
                         extra_provenance={
+                            "fallback_used": True,
                             "venue_fallback": True,
                             "resolved_symbol": sibling,
                         },
@@ -679,17 +727,7 @@ def _fetch_market_data_direct(
     if include_provenance and provenance:
         results["_provenance"] = provenance
     if unresolved:
-        recovery = (
-            "Use search_symbol to confirm the symbol and venue; check supported history/interval. source_unavailable means "
-            "the source needs configuration or an optional dependency; fetch_failed means "
-            "the request failed; network_failure means a transport error; no_data means that source returned no bars for this range. "
-            "For recent intraday bars, narrow the date range or request daily bars."
-        )
-        if adjustment is not None:
-            recovery += (
-                f" adjustment_unsupported means that source cannot serve adjustment={adjustment!r} bars "
-                "and was skipped rather than return adjusted ones."
-            )
+        recovery = _recovery_guidance(adjustment)
         results["_diagnostics"] = {
             code: {"attempts": diagnostics.get(code, []), "recovery": recovery} for code in unresolved
         }
@@ -761,6 +799,7 @@ def fetch_market_data(
                     "detail": response.get("error", "Data unavailable")}]
             for code in codes
         }}
+    payload = _normalize_gateway_diagnostics(payload, adjustment)
     if not include_provenance:
         payload.pop("_provenance", None)
     # Keep the observed reader schema: gateway status never masquerades as a

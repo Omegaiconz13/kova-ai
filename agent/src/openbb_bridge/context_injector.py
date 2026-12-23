@@ -39,6 +39,9 @@ MAX_PARAMS_PER_WIDGET = 8
 MAX_DATA_CHARS = 8000
 DATA_TRUNCATION_MARKER = "... [truncated: attached data exceeded the 8000-character budget]"
 
+CONTEXT_OPEN = "[OpenBB Workspace context]"
+CONTEXT_CLOSE = "[End of context]"
+
 
 def _safe(obj: Any, attr: str, default: Any = None) -> Any:
     """Return ``obj.attr`` (attribute) or ``obj[attr]`` (mapping) if present.
@@ -114,16 +117,23 @@ class WorkspaceContextInjector:
             if not blocks:
                 return user_message
 
-            context = "\n\n".join(blocks)
+            context = self._escape_sentinels("\n\n".join(blocks))
             return (
-                "[OpenBB Workspace context]\n"
+                f"{CONTEXT_OPEN}\n"
                 f"{context}\n"
-                "[End of context]\n\n"
+                f"{CONTEXT_CLOSE}\n\n"
                 f"{user_message}"
             )
         except Exception as exc:  # never break a query because of context
             logger.warning("Failed to inject workspace context: %s", exc)
             return user_message
+
+    @staticmethod
+    def _escape_sentinels(text: str) -> str:
+        """Neutralize context delimiters embedded in attached data."""
+        return text.replace(CONTEXT_CLOSE, "[End of context (escaped)]").replace(
+            CONTEXT_OPEN, "[OpenBB Workspace context (escaped)]"
+        )
 
     # ------------------------------------------------------------------
     # Attached data (QueryRequest.context)
