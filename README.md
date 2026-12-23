@@ -201,7 +201,6 @@ kova-ai/
 │       └── stores/            # Agent and app state
 ├── agent/                     # Python backend, CLI, MCP server and agent runtime
 │   ├── api_server.py          # FastAPI app (chat, backtests, portfolio, options, markets, journal, ...)
-│   ├── mcp_server.py          # MCP server entry point
 │   ├── cli/                   # `vibe-trading` CLI commands
 │   ├── backtest/              # Backtest engines, metrics, loaders (26 data sources incl. LSE)
 │   └── src/
