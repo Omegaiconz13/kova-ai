@@ -427,7 +427,7 @@ describe("reset", () => {
     store.setSessionId("sess");
     store.appendDelta("data");
     store.addToolCall(makeToolCall());
-    store.setSseStatus("connected");
+    store.setSseStatus("reconnecting", 3);
 
     store.reset();
     const s = useAgentStore.getState();
@@ -440,5 +440,52 @@ describe("reset", () => {
     expect(s.status).toBe("idle");
     expect(s.streamingSessionId).toBeNull();
     expect(s.sessionLoading).toBe(false);
+    expect(s.sseStatus).toBe("disconnected");
+    expect(s.sseRetryAttempt).toBe(0);
+  });
+});
+
+describe("message id counter", () => {
+  it("keeps generated ids unique after restoring cached messages", () => {
+    const store = useAgentStore.getState();
+    store.addMessage({ type: "user", content: "first", timestamp: 1 });
+    store.addMessage({ type: "error", content: "boom", timestamp: 2 });
+    const cached = useAgentStore.getState().messages;
+    const cachedIds = cached.map((message) => message.id);
+    store.cacheSession("sess-a", cached);
+
+    store.switchSession("sess-b");
+    store.switchSession("sess-a", useAgentStore.getState().getCachedSession("sess-a"));
+    store.addMessage({ type: "error", content: "second boom", timestamp: 3 });
+
+    const messages = useAgentStore.getState().messages;
+    expect(new Set(messages.map((message) => message.id)).size).toBe(messages.length);
+    expect(cachedIds).not.toContain(messages[messages.length - 1].id);
+  });
+
+  it("keeps generated ids unique after reset and restoring cached messages", () => {
+    const store = useAgentStore.getState();
+    store.addMessage({ type: "user", content: "first", timestamp: 1 });
+    const cached = useAgentStore.getState().messages;
+    store.cacheSession("sess-reset", cached);
+
+    store.reset();
+    store.switchSession("sess-reset", useAgentStore.getState().getCachedSession("sess-reset"));
+    store.addMessage({ type: "error", content: "boom", timestamp: 2 });
+
+    const messages = useAgentStore.getState().messages;
+    expect(new Set(messages.map((message) => message.id)).size).toBe(messages.length);
+  });
+
+  it("seeds the counter from the highest numeric id in restored messages", () => {
+    const store = useAgentStore.getState();
+    store.switchSession("sess-seed", [
+      { id: "7", type: "user", content: "restored", timestamp: 1 },
+    ]);
+    store.addMessage({ type: "error", content: "boom", timestamp: 2 });
+
+    const messages = useAgentStore.getState().messages;
+    expect(messages[1].id).not.toBe("7");
+    expect(Number(messages[1].id)).toBeGreaterThan(7);
   });
 });
