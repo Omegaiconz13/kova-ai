@@ -374,6 +374,15 @@ class TestEdgeCases:
             0.0, abs=1e-5
         )
 
+    def test_extreme_finite_inputs_do_not_raise(self) -> None:
+        # sigma * sqrt(T) underflows to zero; gamma must not raise ZeroDivisionError.
+        greeks = bs_greeks(1e-308, 1e308, 1.0, 0.05, 1e-308, "call")
+        assert set(greeks) == {"delta", "gamma", "theta", "vega", "rho"}
+        assert all(isinstance(value, float) for value in greeks.values())
+        # sigma ** 2 overflows; pricing must not raise OverflowError.
+        price = bs_price(1e308, 1e-308, 1e308, 0.05, 1e308, "call")
+        assert isinstance(price, float)
+
     def test_price_is_monotone_in_volatility(self) -> None:
         prices = [bs_price(100.0, 105.0, 0.5, 0.03, s, "call") for s in
                   (0.05, 0.10, 0.20, 0.40, 0.80)]

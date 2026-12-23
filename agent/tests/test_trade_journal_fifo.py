@@ -105,6 +105,31 @@ def test_split_between_legs_of_a_short_mirrors_the_long_case() -> None:
     assert short_rt["qty"] == long_rt["qty"]
 
 
+def test_roundtrip_prices_use_the_same_caliber_as_qty() -> None:
+    """Restated qty must pair with a restated buy price, not the raw one."""
+    long_df = _df([
+        ("2026-01-03 09:30:00", "AAPL.US", "Apple", "buy", 10.0, 100.0, 1000.0, 0.0),
+        ("2026-01-06 09:30:00", "AAPL.US", "Apple", "sell", 20.0, 55.0, 1100.0, 0.0),
+    ])
+    short_df = _df([
+        ("2026-01-03 09:30:00", "AAPL.US", "Apple", "sell", 10.0, 100.0, 1000.0, 0.0),
+        ("2026-01-06 09:30:00", "AAPL.US", "Apple", "buy", 20.0, 45.0, 900.0, 0.0),
+    ])
+    adjust = build_frame_adjust(_frames())
+
+    long_rt = pair_trades_fifo(long_df, adjust=adjust)[0]
+    assert long_rt["qty"] == 20.0
+    assert long_rt["buy_price"] == 50.0
+    assert long_rt["sell_price"] == 55.0
+    assert (long_rt["sell_price"] - long_rt["buy_price"]) * long_rt["qty"] == long_rt["pnl"] == 100.0
+
+    short_rt = pair_trades_fifo(short_df, adjust=adjust)[0]
+    assert short_rt["qty"] == 20.0
+    assert short_rt["buy_price"] == 50.0
+    assert short_rt["sell_price"] == 45.0
+    assert (short_rt["buy_price"] - short_rt["sell_price"]) * short_rt["qty"] == short_rt["pnl"] == 100.0
+
+
 def test_short_without_adjust_is_unchanged() -> None:
     """No adjuster: the short stays on raw prices, byte-for-byte legacy."""
     df = _df([

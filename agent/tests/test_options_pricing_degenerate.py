@@ -11,6 +11,7 @@ the normal path is numerically unchanged.
 from __future__ import annotations
 
 import json
+import math
 
 import pytest
 
@@ -130,3 +131,26 @@ def test_output_is_strict_json_no_nan():
         raw = OptionsPricingTool().execute(risk_free_rate=0.03, **kw)
         assert "NaN" not in raw and "Infinity" not in raw
         json.loads(raw)  # must not raise
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        # sigma * sqrt(T) underflows to zero: gamma denominator used to raise ZeroDivisionError.
+        {"spot": 1e-308, "strike": 1e308, "expiry_days": 1, "volatility": 1e-308, "option_type": "call"},
+        {"spot": 100, "strike": 100, "expiry_days": 1e-300, "volatility": 1e-300, "option_type": "call"},
+        # sigma ** 2 overflows: used to raise OverflowError.
+        {"spot": 1e308, "strike": 1e-308, "expiry_days": 1e308, "volatility": 1e308, "option_type": "call"},
+        # exp(-r*T) overflows to inf and the price becomes NaN.
+        {"spot": 100, "strike": 100, "expiry_days": 30, "volatility": 0.2, "risk_free_rate": -1e308, "option_type": "call"},
+    ],
+)
+def test_extreme_finite_inputs_return_degenerate_strict_json(kw):
+    raw = OptionsPricingTool().execute(**kw)
+    assert "NaN" not in raw and "Infinity" not in raw
+    out = json.loads(raw)
+    assert out["status"] == "degenerate"
+    assert out["degenerate"] is True
+    assert "warning" in out
+    for key in ("price", "delta", "gamma", "theta", "vega", "rho"):
+        assert out[key] is None or math.isfinite(out[key])

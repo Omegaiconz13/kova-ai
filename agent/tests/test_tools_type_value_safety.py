@@ -356,3 +356,22 @@ def test_scan_shadow_signals_absent_per_market_defaults_to_three(monkeypatch: py
 
     assert payload["status"] == "ok"
     assert seen == {"shadow_id": "shadow-1", "target_date": None, "per_market": 3}
+
+
+def test_scan_shadow_signals_invalid_date_returns_json_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A malformed date must be an error envelope, not an uncaught ValueError."""
+    monkeypatch.setattr(sat, "load_profile", lambda shadow_id: SimpleNamespace(shadow_id=shadow_id))
+    monkeypatch.setattr(
+        sat,
+        "scan_today_signals",
+        lambda *a, **k: (_ for _ in ()).throw(ValueError("bad date")),
+    )
+
+    payload = json.loads(
+        sat.ScanShadowSignalsTool(roots=FileRoots.from_config(get_env_config().api)).execute(
+            shadow_id="shadow-1", date="not-a-date"
+        )
+    )
+
+    assert payload["status"] == "error"
+    assert "date" in payload["error"].lower()

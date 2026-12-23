@@ -243,14 +243,23 @@ def run_backtest(run_dir: str, *, roots: FileRoots) -> str:
 
     try:
         config = json.loads(config_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as e:
+    except OSError as e:
+        return json.dumps({"status": "error", "error": f"config.json read error: {e}"}, ensure_ascii=False)
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
         return json.dumps({"status": "error", "error": f"config.json parse error: {e}"}, ensure_ascii=False)
+
+    if not isinstance(config, dict):
+        return json.dumps(
+            {"status": "error", "error": f"config.json must be a JSON object, got {type(config).__name__}"},
+            ensure_ascii=False,
+        )
 
     if "source" not in config:
         return json.dumps({"status": "error", "error": "config.json missing 'source' field (tushare/okx/yfinance)"}, ensure_ascii=False)
 
-    if config["source"] not in VALID_SOURCES:
-        return json.dumps({"status": "error", "error": f"source must be one of {VALID_SOURCES}, got: {config['source']}"}, ensure_ascii=False)
+    source = config["source"]
+    if not isinstance(source, str) or source not in VALID_SOURCES:
+        return json.dumps({"status": "error", "error": f"source must be one of {VALID_SOURCES}, got: {source}"}, ensure_ascii=False)
 
     signal_path = run_path / "code" / "signal_engine.py"
     if not signal_path.exists():

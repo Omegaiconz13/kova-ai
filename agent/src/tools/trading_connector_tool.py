@@ -904,8 +904,8 @@ class EtoroSearchInstrumentsTool(BaseTool):
             limit = _int_or_none(kwargs.get("limit"), "limit") or 10
             mode = str(kwargs.get("mode") or "auto")
             instrument_type_id = _int_or_none(kwargs.get("instrument_type_id"), "instrument_type_id")
-            include_rates = bool(kwargs.get("include_rates", False))
-        except InvalidTradingArgument as exc:
+            include_rates = boolean_argument(kwargs.get("include_rates", False), field="include_rates")
+        except ValueError as exc:
             return _json_result({"status": "error", "error": str(exc)})
         try:
             return _json_result(
@@ -1080,8 +1080,10 @@ class EtoroCopyPrecheckTool(BaseTool):
     def execute(self, **kwargs: Any) -> str:
         try:
             overrides = _etoro_overrides(kwargs)
-            amount = _finite_float(kwargs["amount"], "amount")
-            parent_cid = _int_or_none(kwargs["parent_cid"], "parent_cid")
+            amount = _finite_float(kwargs.get("amount"), "amount")
+            parent_cid = _int_or_none(kwargs.get("parent_cid"), "parent_cid")
+            if parent_cid is None:
+                raise InvalidTradingArgument("parent_cid is required")
         except InvalidTradingArgument as exc:
             return _json_result({"status": "error", "error": str(exc)})
         try:
@@ -1128,8 +1130,10 @@ class EtoroCopyStartTool(BaseTool):
     def execute(self, **kwargs: Any) -> str:
         try:
             overrides = _etoro_overrides(kwargs)
-            amount = _finite_float(kwargs["amount"], "amount")
-            parent_cid = _int_or_none(kwargs["parent_cid"], "parent_cid")
+            amount = _finite_float(kwargs.get("amount"), "amount")
+            parent_cid = _int_or_none(kwargs.get("parent_cid"), "parent_cid")
+            if parent_cid is None:
+                raise InvalidTradingArgument("parent_cid is required")
         except InvalidTradingArgument as exc:
             return _json_result({"status": "error", "error": str(exc)})
         try:
@@ -1211,7 +1215,9 @@ class EtoroCopyCloseTool(BaseTool):
     def execute(self, **kwargs: Any) -> str:
         try:
             overrides = _etoro_overrides(kwargs)
-            mirror_id = _int_or_none(kwargs["mirror_id"], "mirror_id")
+            mirror_id = _int_or_none(kwargs.get("mirror_id"), "mirror_id")
+            if mirror_id is None:
+                raise InvalidTradingArgument("mirror_id is required")
         except InvalidTradingArgument as exc:
             return _json_result({"status": "error", "error": str(exc)})
         try:

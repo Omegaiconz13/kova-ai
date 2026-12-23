@@ -85,3 +85,29 @@ def test_configured_api_key_takes_priority(tmp_path, monkeypatch):
     assert key == b"super-secret-key"
     # No key file is written when an explicit secret is configured.
     assert not (tmp_path / ".hmac_key").exists()
+
+
+@pytest.mark.parametrize("bad", ["", "00", "zz"])
+def test_empty_or_short_key_file_is_regenerated(tmp_path, no_api_key, bad):
+    key_file = tmp_path / ".hmac_key"
+    key_file.write_text(bad, encoding="utf-8")
+
+    key = abt._cache_hmac_key(tmp_path)
+
+    assert len(key) == 32
+    assert bytes.fromhex(key_file.read_text(encoding="utf-8").strip()) == key
+    if os.name == "posix":
+        assert stat.S_IMODE(key_file.stat().st_mode) == 0o600
+
+
+def test_cache_signed_with_empty_key_is_rejected(tmp_path, no_api_key):
+    cache_path = tmp_path / "csi300_2020-01-01_2020-12-31.pkl"
+    blob = pickle.dumps(_panel(), protocol=pickle.HIGHEST_PROTOCOL)
+    cache_path.write_bytes(blob)
+    abt._sha256_path(cache_path).write_text(
+        abt._cache_mac(b"", blob), encoding="utf-8"
+    )
+    (tmp_path / ".hmac_key").write_text("", encoding="utf-8")
+
+    assert abt._read_pickle_cache(cache_path) is None
+    assert len(bytes.fromhex((tmp_path / ".hmac_key").read_text(encoding="utf-8").strip())) == 32

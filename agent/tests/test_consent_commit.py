@@ -299,6 +299,45 @@ def test_reauth_seeded_proposal_round_trip(live_runtime: Path) -> None:
     assert load_mandate("robinhood") is not None
 
 
+def test_reauth_seed_biases_top_profile_toward_attempted_value(live_runtime: Path) -> None:
+    """A breach seed scales the profiles so the top option reaches the attempt."""
+    proposal = _propose(
+        reauth_for={"breach_id": "be_1", "limit": "max_order_notional_usd", "attempted_value": 1200.0}
+    )
+    top = max(proposal["profiles"], key=lambda p: p["ordinal"])
+    assert top["max_order_usd"] == pytest.approx(1200.0)
+    assert top["max_order_usd"] < _CEILINGS["max_order_usd"]
+
+
+def test_reauth_seed_above_ceiling_still_clamps(live_runtime: Path) -> None:
+    proposal = _propose(
+        reauth_for={"breach_id": "be_1", "limit": "max_order_notional_usd", "attempted_value": 9999.0}
+    )
+    top = max(proposal["profiles"], key=lambda p: p["ordinal"])
+    assert top["max_order_usd"] == pytest.approx(_CEILINGS["max_order_usd"])
+
+
+def test_propose_string_instruments_is_not_split_into_characters(live_runtime: Path) -> None:
+    tool = ProposeMandateProfilesTool()
+    payload = json.loads(
+        tool.execute(
+            broker="robinhood",
+            ceilings={**_CEILINGS, "instruments": "equity"},
+        )
+    )
+    for profile in payload["profiles"]:
+        assert profile["instruments"] == ["equity"]
+
+
+def test_account_type_reads_max_leverage_alias(live_runtime: Path) -> None:
+    tool = ProposeMandateProfilesTool()
+    ceilings = {k: v for k, v in _CEILINGS.items() if k != "leverage"}
+    ceilings["max_leverage"] = 2
+    payload = json.loads(tool.execute(broker="robinhood", ceilings=ceilings))
+    assert payload["account"]["type"] == "margin"
+    assert payload["profiles"][0]["leverage"] == 2
+
+
 # ---------------------------------------------------------------------------
 # H9: commit-time ceiling re-check is alias-robust (no silent NO-OP)
 # ---------------------------------------------------------------------------

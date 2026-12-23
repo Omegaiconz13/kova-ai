@@ -217,7 +217,7 @@ def _d1_d2(S: float, K: float, T: float, r: float, sigma: float,
         The pair ``(d1, d2)``.
     """
     sqrt_T = np.sqrt(T)
-    d1 = (np.log(S / K) + (r - q + sigma ** 2 / 2) * T) / (sigma * sqrt_T)
+    d1 = (np.log(S / K) + (r - q + sigma * sigma / 2) * T) / (sigma * sqrt_T)
     return float(d1), float(d1 - sigma * sqrt_T)
 
 
@@ -353,9 +353,15 @@ def bs_greeks(S: float, K: float, T: float, r: float, sigma: float,
                  - q * S * disc_q * float(norm.cdf(-d1)))
         rho = -K * T * disc_r * float(norm.cdf(-d2)) / 100.0
 
+    gamma_denom = S * sigma * sqrt_T
+    if gamma_denom == 0.0:
+        gamma = float("inf") if disc_q * pdf_d1 > 0.0 else float("nan")
+    else:
+        gamma = float(disc_q * pdf_d1 / gamma_denom)
+
     return {
         "delta": float(delta),
-        "gamma": float(disc_q * pdf_d1 / (S * sigma * sqrt_T)),
+        "gamma": gamma,
         "theta": float(theta / 365.0),
         "vega": float(S * disc_q * pdf_d1 * sqrt_T / 100.0),
         "rho": float(rho),

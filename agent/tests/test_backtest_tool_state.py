@@ -78,6 +78,42 @@ def test_validation_error_records_no_state(tool_run_dir):
     assert not (tool_run_dir / "state.json").exists()
 
 
+@pytest.mark.parametrize(
+    "content, expected",
+    [
+        ('["source"]', "JSON object"),
+        ('"source"', "JSON object"),
+        ("5", "JSON object"),
+        ('{"source": []}', "source must be one of"),
+        (None, "parse error"),
+    ],
+)
+def test_malformed_config_returns_error_envelope(tool_run_dir, content, expected):
+    config_path = tool_run_dir / "config.json"
+    if content is None:
+        config_path.write_bytes(b"\xff\xfe")
+    else:
+        config_path.write_text(content, encoding="utf-8")
+
+    envelope = json.loads(run_backtest(str(tool_run_dir), roots=FileRoots.from_config(get_env_config().api)))
+
+    assert envelope["status"] == "error"
+    assert expected in envelope["error"]
+    assert not (tool_run_dir / "state.json").exists()
+
+
+def test_unreadable_config_directory_returns_error_envelope(tool_run_dir):
+    config_path = tool_run_dir / "config.json"
+    config_path.unlink()
+    config_path.mkdir()
+
+    envelope = json.loads(run_backtest(str(tool_run_dir), roots=FileRoots.from_config(get_env_config().api)))
+
+    assert envelope["status"] == "error"
+    assert "config.json read error" in envelope["error"]
+    assert not (tool_run_dir / "state.json").exists()
+
+
 def test_validation_error_names_the_directory_it_checked(tool_run_dir):
     """The path matters: a caller whose run_dir was supplied by someone else
     (e.g. a swarm worker injecting the agent workspace) has no way to tell that
