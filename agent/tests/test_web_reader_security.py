@@ -187,7 +187,7 @@ def test_read_url_resolves_each_call_so_rebinding_is_refused(monkeypatch: pytest
     assert lookups == ["example.com", "example.com"]
 
 
-def test_read_url_caps_abandoned_dns_lookup_threads(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_read_url_releases_dns_permit_when_lookup_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
     lookups: list[str] = []
     release = threading.Event()
 
@@ -201,21 +201,62 @@ def test_read_url_caps_abandoned_dns_lookup_threads(monkeypatch: pytest.MonkeyPa
     def fail_get(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("requests.get should not be called when DNS timed out")
 
-    monkeypatch.setattr(web_reader_tool, "_DNS_INFLIGHT", threading.BoundedSemaphore(2))
+    monkeypatch.setattr(web_reader_tool, "_DNS_INFLIGHT", threading.BoundedSemaphore(1))
     monkeypatch.setattr(web_reader_tool, "_DNS_TIMEOUT_SECONDS", 0.02)
     monkeypatch.setattr(web_reader_tool.socket, "getaddrinfo", hanging_getaddrinfo)
     monkeypatch.setattr(web_reader_tool.requests, "get", fail_get)
     try:
         results = [
             json.loads(web_reader_tool.read_url(f"http://slow-{index}.example/"))
-            for index in range(5)
+            for index in range(3)
         ]
     finally:
         release.set()
 
     assert all(result["status"] == "error" for result in results)
     assert all("could not verify host" in result["error"] for result in results)
-    assert len(lookups) == 2
+    assert len(lookups) == 3
+    deadline = time.monotonic() + 2.0
+    while web_reader_tool._DNS_LIVE and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert web_reader_tool._DNS_LIVE == 0
+
+
+def test_read_url_caps_live_dns_lookup_threads(monkeypatch: pytest.MonkeyPatch) -> None:
+    deadline = time.monotonic() + 3.0
+    while web_reader_tool._DNS_LIVE and time.monotonic() < deadline:
+        time.sleep(0.01)
+    lookups: list[str] = []
+    release = threading.Event()
+
+    def hanging_getaddrinfo(host: str, *_args: object, **_kwargs: object) -> list[tuple]:
+        lookups.append(host)
+        release.wait(2.0)
+        return [
+            (web_reader_tool.socket.AF_INET, web_reader_tool.socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))
+        ]
+
+    def fail_get(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("requests.get should not be called when DNS timed out")
+
+    monkeypatch.setattr(web_reader_tool, "_DNS_TIMEOUT_SECONDS", 0.02)
+    monkeypatch.setattr(web_reader_tool.socket, "getaddrinfo", hanging_getaddrinfo)
+    monkeypatch.setattr(web_reader_tool.requests, "get", fail_get)
+    try:
+        results = [
+            json.loads(web_reader_tool.read_url(f"http://slow-{index}.example/"))
+            for index in range(web_reader_tool._DNS_MAX_THREADS + 2)
+        ]
+    finally:
+        release.set()
+
+    assert all(result["status"] == "error" for result in results)
+    assert all("could not verify host" in result["error"] for result in results)
+    assert len(lookups) == web_reader_tool._DNS_MAX_THREADS
+    deadline = time.monotonic() + 2.0
+    while web_reader_tool._DNS_LIVE and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert web_reader_tool._DNS_LIVE == 0
 
 
 def test_read_url_bounds_dns_lookup_wait(monkeypatch: pytest.MonkeyPatch) -> None:

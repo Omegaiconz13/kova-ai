@@ -26,6 +26,9 @@ _CACHED_MARKER = "Warning: This is a cached snapshot"
 _DNS_TIMEOUT_SECONDS = 2.0
 _DNS_MAX_INFLIGHT = 4
 _DNS_INFLIGHT = threading.BoundedSemaphore(_DNS_MAX_INFLIGHT)
+_DNS_MAX_THREADS = 8
+_DNS_LIVE = 0
+_DNS_LIVE_LOCK = threading.Lock()
 _DNS_UNVERIFIED_PREFIX = "could not verify host"
 
 
@@ -55,11 +58,12 @@ def _is_public_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -
 def _resolve_addresses(
     host: str,
 ) -> tuple[list[ipaddress.IPv4Address | ipaddress.IPv6Address] | None, str]:
-    """Resolve ``host`` afresh with a bounded wait and bounded in-flight lookups.
+    """Resolve ``host`` afresh with a bounded wait and bounded lookup threads.
 
     Every call resolves the host again so a name that later rebinds to a
-    private address is refused. The in-flight cap stops a hanging resolver
-    from accumulating one abandoned lookup thread per call.
+    private address is refused. A timed-out lookup returns its permit so a
+    hanging resolver cannot disable later reads, while the live-thread cap
+    stops abandoned lookups from accumulating without bound.
 
     Args:
         host: Normalized hostname to resolve.
@@ -68,18 +72,37 @@ def _resolve_addresses(
         ``(addresses, "")`` on success, or ``(None, reason)`` when the lookup
         fails, times out, or returns no addresses.
     """
-    if not _DNS_INFLIGHT.acquire(blocking=False):
+    global _DNS_LIVE
+    if not _DNS_INFLIGHT.acquire(timeout=_DNS_TIMEOUT_SECONDS):
         return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup timed out"
+    with _DNS_LIVE_LOCK:
+        if _DNS_LIVE >= _DNS_MAX_THREADS:
+            _DNS_INFLIGHT.release()
+            return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup timed out"
+        _DNS_LIVE += 1
     outcome: dict[str, object] = {}
+    permit_lock = threading.Lock()
+    permit_held = True
+
+    def release_permit() -> None:
+        nonlocal permit_held
+        with permit_lock:
+            if not permit_held:
+                return
+            permit_held = False
+        _DNS_INFLIGHT.release()
 
     def lookup() -> None:
+        global _DNS_LIVE
         try:
             infos = socket.getaddrinfo(host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
         except OSError:
             outcome["failed"] = True
             return
         finally:
-            _DNS_INFLIGHT.release()
+            release_permit()
+            with _DNS_LIVE_LOCK:
+                _DNS_LIVE -= 1
         resolved: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
         for info in infos:
             try:
@@ -92,10 +115,13 @@ def _resolve_addresses(
     try:
         thread.start()
     except RuntimeError:
-        _DNS_INFLIGHT.release()
+        release_permit()
+        with _DNS_LIVE_LOCK:
+            _DNS_LIVE -= 1
         return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup failed"
     thread.join(_DNS_TIMEOUT_SECONDS)
     if thread.is_alive():
+        release_permit()
         return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup timed out"
     if outcome.get("failed"):
         return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup failed"
