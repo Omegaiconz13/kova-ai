@@ -142,7 +142,7 @@ class StrategyExecutor:
                 raise StrategyContractError("An order strategy requires account state")
             ctx = StrategyContext(account, day, tuple(frames) if symbols is None else tuple(symbols), frames)
             return parse_orders(self._generate(ctx, day), day)
-        dates = {code: frame.index[-1] for code, frame in frames.items()}
+        dates = {code: frame.index[-1] for code, frame in frames.items() if not frame.empty}
         signals = self._generate(frames)
         if not isinstance(signals, dict) or set(signals) != set(dates):
             raise ValueError("SignalEngine must return a series for each symbol")

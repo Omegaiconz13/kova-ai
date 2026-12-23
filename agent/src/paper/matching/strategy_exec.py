@@ -69,6 +69,7 @@ from __future__ import annotations
 import ast
 import logging
 import math
+import subprocess
 import sys
 import types
 from dataclasses import dataclass
@@ -172,32 +173,84 @@ def _resolve_strategy_source(strategy_path: str) -> tuple[Path, str]:
     return resolved, source
 
 
+def _universe_ref(node: ast.AST) -> bool:
+    # ``UNIVERSE`` or a subscript/attribute rooted at it.
+    if isinstance(node, ast.Name):
+        return node.id == _UNIVERSE_NAME
+    if isinstance(node, (ast.Subscript, ast.Attribute)):
+        return _universe_ref(node.value)
+    return False
+
+
+def _universe_binding(node: ast.AST) -> bool:
+    # Any target that binds or mutates UNIVERSE, including destructuring.
+    if _universe_ref(node):
+        return True
+    if isinstance(node, (ast.Tuple, ast.List)):
+        return any(_universe_binding(item) for item in node.elts)
+    if isinstance(node, ast.Starred):
+        return _universe_binding(node.value)
+    return False
+
+
+def _mutates_universe(node: ast.AST) -> bool:
+    # Module-level statements other than a plain ``UNIVERSE = literal`` that
+    # bind or mutate UNIVERSE (AugAssign, Delete, ``UNIVERSE.append``,
+    # conditional assignment, ...) invalidate the literal declaration.
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        return False
+    if isinstance(node, ast.Name) and node.id == _UNIVERSE_NAME and isinstance(
+        node.ctx, (ast.Store, ast.Del)
+    ):
+        return True
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if _universe_ref(node.func.value):
+            return True
+    return any(_mutates_universe(child) for child in ast.iter_child_nodes(node))
+
+
 def _declared_universe(source: str) -> tuple[str, ...]:
     # The optional module-level ``UNIVERSE`` literal, sorted and deduped.
     # PURE AST read (ast.parse + ast.literal_eval): the source is never
     # executed or imported here, so a top-level side effect cannot fire on
     # this path.  Only a literal list/tuple of non-empty strings is a
     # declaration; every other shape (absent, computed/non-literal, bare
-    # string, dict/set, a non-string or empty-string entry, invalid syntax)
-    # degrades to () — the served universe is the fallback (module docstring).
+    # string, dict/set, a non-string or empty-string entry, invalid syntax,
+    # any later binding or mutation of UNIVERSE) degrades to () — the served
+    # universe is the fallback (module docstring).
     try:
         tree = ast.parse(source)
     except SyntaxError:
         return ()
     value_node: ast.expr | None = None
     for statement in tree.body:  # module level only; last binding wins (Python semantics)
-        if isinstance(statement, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == _UNIVERSE_NAME
-            for target in statement.targets
-        ):
-            value_node = statement.value
-        elif (
-            isinstance(statement, ast.AnnAssign)
-            and statement.value is not None
-            and isinstance(statement.target, ast.Name)
-            and statement.target.id == _UNIVERSE_NAME
-        ):
-            value_node = statement.value
+        if isinstance(statement, ast.Assign):
+            if any(_universe_binding(target) for target in statement.targets):
+                if any(
+                    not isinstance(target, ast.Name)
+                    for target in statement.targets
+                    if _universe_binding(target)
+                ):
+                    return ()
+                value_node = statement.value
+            elif _mutates_universe(statement):
+                return ()
+        elif isinstance(statement, ast.AnnAssign):
+            if _universe_binding(statement.target):
+                if not isinstance(statement.target, ast.Name):
+                    return ()
+                if statement.value is not None:
+                    value_node = statement.value
+            elif _mutates_universe(statement):
+                return ()
+        elif isinstance(statement, ast.AugAssign):
+            if _universe_binding(statement.target) or _mutates_universe(statement):
+                return ()
+        elif isinstance(statement, ast.Delete):
+            if any(_universe_binding(target) for target in statement.targets):
+                return ()
+        elif _mutates_universe(statement):
+            return ()
     if value_node is None:
         return ()
     try:
@@ -342,7 +395,8 @@ def _execute_days(
     # MCP transport's blocked stdin read (Windows #2089). Never fork a threaded
     # server, and never run a user's strategy in the server process.
     try:
-        proc, parent_conn = start_strategy_process(payload)
+        proc, parent_conn = start_strategy_process(
+            payload, timeout=max(_STARTUP_TIMEOUT_SECONDS, day_timeout))
     except OSError as exc:
         raise _StrategyDayFailure(days[0], StrategyProcessError.__name__) from exc
     try:
@@ -377,10 +431,15 @@ def _execute_days(
             return orders
         return run_loop(order_provider=provide_orders)
     finally:
-        if proc.poll() is None:
-            proc.kill()  # Really interrupts a hung day; no cooperative unwind.
-        proc.wait(timeout=_JOIN_TIMEOUT_SECONDS)
-        parent_conn.close()
+        try:
+            if proc.poll() is None:
+                proc.kill()  # Really interrupts a hung day; no cooperative unwind.
+            try:
+                proc.wait(timeout=_JOIN_TIMEOUT_SECONDS)
+            except subprocess.TimeoutExpired:
+                logger.warning("paper_trade strategy child did not exit after SIGKILL")
+        finally:
+            parent_conn.close()
 
 
 def _resolve_timeout(timeout_seconds: float | None) -> float:
