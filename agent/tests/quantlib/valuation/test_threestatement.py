@@ -367,19 +367,39 @@ def test_project_three_statement_rejects_tax_rate_outside_unit_interval(tax_rate
         project_three_statement(OPENING, bad_drivers)
 
 
-@pytest.mark.parametrize("payout", [30.0, -0.01])
-def test_project_three_statement_rejects_dividend_payout_ratio_outside_unit_interval(payout):
+def test_project_three_statement_rejects_negative_dividend_payout_ratio():
     bad_drivers = dict(DRIVERS)
-    bad_drivers["dividend_payout_ratio"] = [payout, 0.30, 0.30]
+    bad_drivers["dividend_payout_ratio"] = [-0.01, 0.30, 0.30]
     with pytest.raises(ValuationError, match="dividend_payout_ratio"):
         project_three_statement(OPENING, bad_drivers)
 
 
-def test_project_three_statement_rejects_negative_interest_rate():
+def test_project_three_statement_allows_special_dividend_payout_above_earnings():
+    drivers = dict(DRIVERS)
+    drivers["dividend_payout_ratio"] = [1.5, 1.5, 1.5]
+    special = project_three_statement(OPENING, drivers)
+    base = project_three_statement(OPENING, DRIVERS)
+    p1 = special.periods[0]
+    assert p1.income_statement.net_income > 0
+    assert p1.balance_sheet.retained_earnings < base.periods[0].balance_sheet.retained_earnings
+
+
+@pytest.mark.parametrize("rate", [-1.0, -2.0])
+def test_project_three_statement_rejects_interest_rate_at_or_below_minus_one(rate):
     bad_drivers = dict(DRIVERS)
-    bad_drivers["interest_rate"] = [-0.01, 0.06, 0.06]
+    bad_drivers["interest_rate"] = [rate, 0.06, 0.06]
     with pytest.raises(ValuationError, match="interest_rate"):
         project_three_statement(OPENING, bad_drivers)
+
+
+def test_project_three_statement_allows_negative_interest_rate():
+    drivers = dict(DRIVERS)
+    drivers["interest_rate"] = [-0.01, 0.06, 0.06]
+    negative = project_three_statement(OPENING, drivers)
+    base = project_three_statement(OPENING, DRIVERS)
+    p1 = negative.periods[0]
+    assert p1.income_statement.interest_expense < 0
+    assert p1.income_statement.net_income > base.periods[0].income_statement.net_income
 
 
 @pytest.mark.parametrize(

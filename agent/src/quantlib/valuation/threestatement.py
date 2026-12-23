@@ -50,7 +50,12 @@ SCOPE, STATED PLAINLY
   dividend_payout_ratio``); a loss-making period pays no dividend and receives
   no offsetting "negative dividend". The payout ratio itself is still a
   required, caller-supplied input -- this is a rule about how it applies, not a
-  default value for it.
+  default value for it. A payout ratio above 1 is accepted (special or
+  extraordinary dividends); retained earnings then fall by more than the
+  period's net income. A negative ratio is refused.
+* ``interest_rate`` may be negative (negative-rate regimes or subsidised
+  loans), down to but not including -100%; interest on a negative rate is
+  income to the company, not an expense.
 * Net working capital is carried as one net line (its ratio to revenue is a
   required driver); this model does not decompose it into receivables,
   inventory and payables. A negative NWC balance is valid and simply reduces
@@ -698,10 +703,10 @@ def project_three_statement(
             if any opening or driver value is not a finite number, if an
             opening balance-sheet item that cannot be negative
             (``revolver_balance``, ``ppe``, ``paid_in_capital``) is negative,
-            if ``tax_rate`` or ``dividend_payout_ratio`` is outside [0, 1],
-            if ``interest_rate`` is negative, or if ``circularity_tolerance``
-            / ``balance_tolerance`` / ``max_circularity_iterations`` are not
-            usable.
+            if ``tax_rate`` is outside [0, 1], if ``dividend_payout_ratio`` is
+            negative, if ``interest_rate`` is at or below -1, or if
+            ``circularity_tolerance`` / ``balance_tolerance`` /
+            ``max_circularity_iterations`` are not usable.
         BalanceSheetError: If the opening balance sheet, or any projected
             period's balance sheet, does not balance.
         ConvergenceError: If any period's interest/revolver circularity fails
@@ -728,13 +733,17 @@ def project_three_statement(
     for field in DRIVER_REQUIRED_FIELDS:
         for index, raw in enumerate(drivers[field]):
             value = _require_finite(raw, f"drivers {field}[{index}]", MODEL_NAME)
-            if field in ("tax_rate", "dividend_payout_ratio") and not 0.0 <= value <= 1.0:
+            if field == "tax_rate" and not 0.0 <= value <= 1.0:
                 raise ValuationError(
                     f"{MODEL_NAME}: drivers {field}[{index}] must be in [0, 1], got {value!r}"
                 )
-            if field == "interest_rate" and value < 0.0:
+            if field == "dividend_payout_ratio" and value < 0.0:
                 raise ValuationError(
                     f"{MODEL_NAME}: drivers {field}[{index}] must be >= 0, got {value!r}"
+                )
+            if field == "interest_rate" and value <= -1.0:
+                raise ValuationError(
+                    f"{MODEL_NAME}: drivers {field}[{index}] must exceed -1, got {value!r}"
                 )
 
     periods = _resolve_period_count(drivers)
