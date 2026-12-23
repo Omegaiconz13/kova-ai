@@ -22,7 +22,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .materialize import materialize, write_engine
+from .materialize import materialize
 
 SYNTHETIC_SYMBOL = "AAPL.US"
 DEFAULT_BARS = 300
@@ -227,14 +227,12 @@ def prepare_smoke_run(
         metadata.
     """
     root = Path(run_root).expanduser() if run_root is not None else Path.home() / ".vibe-trading" / "runs" / "vault-smoke"
-    materialized = write_engine(root / "pending", strategy_id)
+    materialized = materialize(strategy_id)
     slug = str(materialized.get("slug") or materialized["id"])
     run_dir = root / slug
     code_dir = run_dir / "code"
     code_dir.mkdir(parents=True, exist_ok=True)
-    (code_dir / "signal_engine.py").write_text(
-        materialize(strategy_id)["engine_source"], encoding="utf-8"
-    )
+    (code_dir / "signal_engine.py").write_text(materialized["engine_source"], encoding="utf-8")
     snapshot = run_dir / "snapshot"
     snapshot.mkdir(parents=True, exist_ok=True)
     frame = synthetic_ohlcv(bars, seed=seed)

@@ -655,6 +655,8 @@ class _Analyzer:
             elif kind == "switch":
                 for case in statement.get("cases") or []:
                     self._collect_functions(case.get("b") or [])
+            elif kind == "block":
+                self._collect_functions(statement.get("b") or [])
 
     # ------------------------------------------------------------- pass one
     def _walk_statements(self, statements: list[dict[str, Any]], *, context: str) -> None:
@@ -701,6 +703,8 @@ class _Analyzer:
                 self._walk_statements(case.get("b") or [], context=context)
         elif kind == "func":
             self._walk_statements(statement.get("b") or [], context="func")
+        elif kind == "block":
+            self._walk_statements(statement.get("b") or [], context=context)
         elif kind == "type":
             self.fail("user_defined_types", "uses Pine user-defined types (type ...)")
         elif kind == "method":
@@ -778,7 +782,11 @@ class _Analyzer:
             default_node = kwargs.get("default")
         ok, default_value = _const_eval(default_node) if default_node is not None else (True, None)
         if kind == "auto":
-            if isinstance(default_value, bool):
+            if default_node is not None and default_node.get("t") == "name" and default_node.get("n") in SOURCE_COLUMNS:
+                kind = "source"
+                default_value = str(default_node["n"])
+                ok = True
+            elif isinstance(default_value, bool):
                 kind = "bool"
             elif isinstance(default_value, int):
                 kind = "int"
@@ -786,10 +794,6 @@ class _Analyzer:
                 kind = "float"
             elif isinstance(default_value, str):
                 kind = "string"
-            elif default_node is not None and default_node.get("t") == "name" and default_node.get("n") in SOURCE_COLUMNS:
-                kind = "source"
-                default_value = str(default_node["n"])
-                ok = True
             else:
                 kind = "float"
         if kind == "source" and ok and isinstance(default_value, str) and default_value not in SOURCE_COLUMNS:
@@ -895,6 +899,8 @@ class _Analyzer:
                 self._validate_statements(case.get("b") or [], context=context)
         elif kind == "func":
             self._validate_statements(statement.get("b") or [], context="func")
+        elif kind == "block":
+            self._validate_statements(statement.get("b") or [], context=context)
 
     def _validate_expr(self, node: dict[str, Any], *, context: str) -> None:
         kind = node.get("t")

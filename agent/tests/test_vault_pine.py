@@ -161,3 +161,82 @@ def test_codegen_embeds_program_and_contract():
     frame = synthetic_ohlcv(240, seed=11)
     out = engine.generate({"TEST": frame})
     assert set(out["TEST"].unique()) <= {-1.0, 0.0, 1.0}
+
+
+def test_translate_input_source_default_is_source_kind():
+    source = """//@version=4
+strategy("Source Input")
+src = input(close)
+len = input(3)
+ma = sma(src, len)
+if close > ma
+    strategy.entry("Long", strategy.long)
+"""
+    result = translate_pine(source)
+    assert result.status == "translated"
+    by_name = {spec["name"]: spec for spec in result.inputs}
+    assert by_name["src"]["kind"] == "source"
+    assert by_name["src"]["default"] == "close"
+    _, signals = _run(source)
+    assert signals["TEST"].between(-1.0, 1.0).all()
+
+
+def test_translate_comma_separated_statements_and_block_inputs():
+    source = """//@version=4
+strategy("Comma Statements")
+src = close,
+len1 = input(3, minval=1, title="Fast")
+len2 = input(10, minval=1, title="Slow")
+fast = ema(src, len1)
+slow = ema(src, len2)
+if crossover(fast, slow)
+    strategy.entry("Long", strategy.long)
+"""
+    result = translate_pine(source)
+    assert result.status == "translated"
+    names = [spec["name"] for spec in result.inputs]
+    assert names == ["len1", "len2"]
+    _, signals = _run(source)
+    assert signals["TEST"].between(-1.0, 1.0).all()
+
+
+def test_runtime_avg_averages_arguments_and_propagates_na():
+    source = """//@version=4
+strategy("Avg")
+x = avg(close, open)
+y = avg(close, na)
+if x > 0
+    strategy.entry("Long", strategy.long)
+if y > 0
+    strategy.entry("Short", strategy.short)
+"""
+    _, signals = _run(source)
+    series = signals["TEST"]
+    assert series.eq(1.0).all()
+
+
+def test_runtime_ta_with_na_length_returns_na_instead_of_raising():
+    source = """//@version=4
+strategy("Na Length")
+len = na
+m = ema(close, len)
+if close > m
+    strategy.entry("Long", strategy.long)
+"""
+    _, signals = _run(source)
+    assert signals["TEST"].eq(0.0).all()
+
+
+def test_runtime_array_sort_handles_na_values():
+    source = """//@version=5
+strategy("Array Sort")
+var values = array.new_float(0)
+array.push(values, close)
+array.push(values, na)
+array.push(values, open)
+array.sort(values)
+if array.get(values, 0) > 0
+    strategy.entry("Long", strategy.long)
+"""
+    _, signals = _run(source)
+    assert signals["TEST"].between(-1.0, 1.0).all()

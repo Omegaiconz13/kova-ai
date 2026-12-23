@@ -75,6 +75,13 @@ def to_num(value: Any) -> float:
         return float("nan")
 
 
+def _int_arg(value: Any, default: int = 0) -> int:
+    number = to_num(value)
+    if not math.isfinite(number):
+        return default
+    return int(number)
+
+
 def _num_or_na(value: Any) -> Any:
     if is_na(value):
         return NA
@@ -1038,7 +1045,7 @@ class _Interpreter:
             if kind == "source":
                 return self._get_var(str(default)) if isinstance(default, str) else default
             if kind == "int":
-                return int(to_num(default)) if not is_na(default) else NA
+                return _int_arg(default) if not is_na(default) else NA
             if kind in ("float", "price"):
                 return to_num(default) if not is_na(default) else NA
             if kind == "bool":
@@ -1153,6 +1160,8 @@ class _Interpreter:
         if kind == "switch":
             value = self._eval_switch(node)
             return None, value if want_value else UNSET
+        if kind == "block":
+            return self._exec_block(node.get("b") or [], want_value=want_value)
         if kind == "break":
             return "break", UNSET
         if kind == "continue":
@@ -1192,12 +1201,12 @@ class _Interpreter:
             step_value = self._eval(node["step"]) if node.get("step") is not None else None
             if is_na(start) or is_na(end):
                 return None, UNSET
-            start_i = int(to_num(start))
-            end_i = int(to_num(end))
+            start_i = _int_arg(start)
+            end_i = _int_arg(end)
             if step_value is None or is_na(step_value):
                 step_i = 1 if end_i >= start_i else -1
             else:
-                step_i = int(to_num(step_value))
+                step_i = _int_arg(step_value)
             if step_i == 0:
                 return None, UNSET
             iterations = 0
@@ -1278,7 +1287,7 @@ class _Interpreter:
         if not args or is_na(args[0]):
             return NA
         try:
-            index = int(to_num(args[0]))
+            index = _int_arg(args[0])
         except (TypeError, ValueError):
             return NA
         log = self.strategy.closed_trades_log
@@ -1298,7 +1307,7 @@ class _Interpreter:
         index = 0
         if args and not is_na(args[0]):
             try:
-                index = int(to_num(args[0]))
+                index = _int_arg(args[0])
             except (TypeError, ValueError):
                 return NA
         if index < 0 or index >= len(entries):
@@ -1439,7 +1448,7 @@ class _Interpreter:
         if name == "round":
             if not args or is_na(args[0]):
                 return NA
-            precision = int(to_num(args[1])) if len(args) > 1 and not is_na(args[1]) else 0
+            precision = _int_arg(args[1]) if len(args) > 1 and not is_na(args[1]) else 0
             value = to_num(args[0])
             if precision <= 0:
                 return round(value)
@@ -1481,17 +1490,18 @@ class _Interpreter:
             value = to_num(args[0])
             return 1 if value > 0 else (-1 if value < 0 else 0)
         if name == "avg":
-            values = [to_num(a) for a in args if not is_na(a)]
-            return sum(values) / len(values) if values else NA
+            if not args or any(is_na(a) for a in args):
+                return NA
+            return sum(to_num(a) for a in args) / len(args)
         if name == "sum":
             if len(args) >= 2 and not is_na(args[0]):
-                return self._rolling_sum(state, args[0], int(to_num(args[1])))
+                return self._rolling_sum(state, args[0], _int_arg(args[1]))
             values = [to_num(a) for a in args if not is_na(a)]
             return sum(values) if values else NA
         if name == "variance":
             if len(args) < 2 or is_na(args[0]):
                 return NA
-            window = _window(state, "variance", to_num(args[0]), int(to_num(args[1])))
+            window = _window(state, "variance", to_num(args[0]), _int_arg(args[1]))
             if window is None:
                 return NA
             mean = sum(window) / len(window)
@@ -1499,7 +1509,7 @@ class _Interpreter:
         if name == "stdev":
             if len(args) < 2 or is_na(args[0]):
                 return NA
-            window = _window(state, "stdev", to_num(args[0]), int(to_num(args[1])))
+            window = _window(state, "stdev", to_num(args[0]), _int_arg(args[1]))
             if window is None:
                 return NA
             return _stdev_window(window)
@@ -1528,7 +1538,7 @@ class _Interpreter:
         if name == "percentrank":
             if len(args) < 2 or is_na(args[0]):
                 return NA
-            window = _window(state, "percentrank", to_num(args[0]), int(to_num(args[1])))
+            window = _window(state, "percentrank", to_num(args[0]), _int_arg(args[1]))
             if window is None:
                 return NA
             current = window[-1]
@@ -1594,8 +1604,8 @@ class _Interpreter:
             if not args:
                 return ""
             text = str(args[0])
-            start = int(to_num(args[1])) if len(args) > 1 else 0
-            end = int(to_num(args[2])) if len(args) > 2 and not is_na(args[2]) else len(text)
+            start = _int_arg(args[1]) if len(args) > 1 else 0
+            end = _int_arg(args[2]) if len(args) > 2 and not is_na(args[2]) else len(text)
             return text[start:end]
         if name == "split":
             return str(args[0]).split(str(args[1])) if len(args) > 1 else [str(args[0])]
@@ -1611,7 +1621,7 @@ class _Interpreter:
 
     def _dispatch_array(self, name: str, args: list[Any], kwargs: dict[str, Any]) -> Any:
         if name in ("new_float", "new_int", "new_bool", "new_string", "new"):
-            size = int(to_num(args[0])) if args and not is_na(args[0]) else 0
+            size = _int_arg(args[0]) if args and not is_na(args[0]) else 0
             initial = args[1] if len(args) > 1 else (0.0 if name == "new_float" else (0 if name == "new_int" else (False if name == "new_bool" else ("" if name == "new_string" else NA))))
             return [initial] * max(0, size)
         if name == "from":
@@ -1630,13 +1640,13 @@ class _Interpreter:
             return NA
         if name == "get":
             if len(args) >= 2 and isinstance(args[0], list):
-                index = int(to_num(args[1]))
+                index = _int_arg(args[1])
                 if 0 <= index < len(args[0]):
                     return args[0][index]
             return NA
         if name == "set":
             if len(args) >= 3 and isinstance(args[0], list):
-                index = int(to_num(args[1]))
+                index = _int_arg(args[1])
                 if 0 <= index < len(args[0]):
                     args[0][index] = args[2]
             return NA
@@ -1644,7 +1654,7 @@ class _Interpreter:
             return len(args[0]) if args and isinstance(args[0], list) else 0
         if name == "remove":
             if len(args) >= 2 and isinstance(args[0], list):
-                index = int(to_num(args[1]))
+                index = _int_arg(args[1])
                 if 0 <= index < len(args[0]):
                     return args[0].pop(index)
             return NA
@@ -1654,7 +1664,7 @@ class _Interpreter:
             return NA
         if name == "insert":
             if len(args) >= 3 and isinstance(args[0], list):
-                index = int(to_num(args[1]))
+                index = _int_arg(args[1])
                 args[0].insert(max(0, min(len(args[0]), index)), args[2])
             return NA
         if name == "sum":
@@ -1673,15 +1683,15 @@ class _Interpreter:
         if name == "fill":
             if args and isinstance(args[0], list):
                 value = args[1] if len(args) > 1 else NA
-                start = int(to_num(args[2])) if len(args) > 2 and not is_na(args[2]) else 0
-                end = int(to_num(args[3])) if len(args) > 3 and not is_na(args[3]) else len(args[0])
+                start = _int_arg(args[2]) if len(args) > 2 and not is_na(args[2]) else 0
+                end = _int_arg(args[3]) if len(args) > 3 and not is_na(args[3]) else len(args[0])
                 for index in range(max(0, start), min(len(args[0]), end)):
                     args[0][index] = value
             return NA
         if name == "slice":
             if args and isinstance(args[0], list):
-                start = int(to_num(args[1])) if len(args) > 1 else 0
-                end = int(to_num(args[2])) if len(args) > 2 and not is_na(args[2]) else len(args[0])
+                start = _int_arg(args[1]) if len(args) > 1 else 0
+                end = _int_arg(args[2]) if len(args) > 2 and not is_na(args[2]) else len(args[0])
                 return list(args[0][start:end])
             return []
         if name == "concat":
@@ -1707,7 +1717,13 @@ class _Interpreter:
                 reverse = False
                 if len(args) > 1 and str(args[1]).lower() in ("descending", "desc", "order.descending"):
                     reverse = True
-                args[0].sort(reverse=reverse)
+                items = list(args[0])
+                present = [value for value in items if not is_na(value)]
+                if present and isinstance(present[0], str):
+                    present.sort(reverse=reverse)
+                else:
+                    present.sort(key=to_num, reverse=reverse)
+                args[0][:] = present + [NA] * (len(items) - len(present))
             return NA
         if name == "abs":
             return [abs(to_num(v)) if not is_na(v) else NA for v in args[0]] if args and isinstance(args[0], list) else []
@@ -1770,8 +1786,8 @@ class _Interpreter:
         while len(values) < 6:
             values.append(0)
         try:
-            year, month, day = int(to_num(values[0])), int(to_num(values[1])), int(to_num(values[2]))
-            hour, minute, second = int(to_num(values[3])), int(to_num(values[4])), int(to_num(values[5]))
+            year, month, day = _int_arg(values[0]), _int_arg(values[1]), _int_arg(values[2])
+            hour, minute, second = _int_arg(values[3]), _int_arg(values[4]), _int_arg(values[5])
             dt = _dt.datetime(year, month, day, hour, minute, second, tzinfo=_dt.timezone.utc)
             return int(dt.timestamp() * 1000)
         except (ValueError, OverflowError, TypeError):
@@ -1923,31 +1939,31 @@ class _Interpreter:
 
 def _ta_ema(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     return _ema(state, "ema", src, length)
 
 
 def _ta_sma(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     return _sma(state, "sma", src, length)
 
 
 def _ta_wma(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     return _wma(state, "wma", src, length)
 
 
 def _ta_rma(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     return _rma(state, "rma", src, length)
 
 
 def _ta_hma(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 9)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 9))
     if is_na(src) or length <= 0:
         return NA
     half = max(1, length // 2)
@@ -1961,7 +1977,7 @@ def _ta_hma(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_vwma(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 20)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 20))
     if is_na(src):
         return NA
     volume = interp.bars["volume"][interp.bar]
@@ -1974,7 +1990,7 @@ def _ta_vwma(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwarg
 
 def _ta_rsi(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     prev = state.get("prev_src")
@@ -1996,9 +2012,9 @@ def _ta_rsi(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_macd(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    fast = int(to_num(args[1] if len(args) > 1 else kwargs.get("fastlen", 12)))
-    slow = int(to_num(args[2] if len(args) > 2 else kwargs.get("slowlen", 26)))
-    signal_len = int(to_num(args[3] if len(args) > 3 else kwargs.get("siglen", 9)))
+    fast = _int_arg(args[1] if len(args) > 1 else kwargs.get("fastlen", 12))
+    slow = _int_arg(args[2] if len(args) > 2 else kwargs.get("slowlen", 26))
+    signal_len = _int_arg(args[3] if len(args) > 3 else kwargs.get("siglen", 9))
     if is_na(src):
         return (NA, NA, NA)
     fast_ema = _ema(state, "fast", src, fast)
@@ -2021,14 +2037,14 @@ def _ta_tr(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs:
 
 
 def _ta_atr(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
-    length = int(to_num(args[0] if args else kwargs.get("length", 14)))
+    length = _int_arg(args[0] if args else kwargs.get("length", 14))
     tr = _ta_tr(interp, state, [], {})
     return _rma(state, "atr", tr, length)
 
 
 def _ta_bb(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 20)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 20))
     mult = to_num(args[2] if len(args) > 2 else kwargs.get("mult", 2.0))
     if is_na(src):
         return (NA, NA, NA)
@@ -2044,7 +2060,7 @@ def _ta_stoch(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwar
     src = args[0] if args else kwargs.get("source", NA)
     high = args[1] if len(args) > 1 else kwargs.get("high", NA)
     low = args[2] if len(args) > 2 else kwargs.get("low", NA)
-    length = int(to_num(args[3] if len(args) > 3 else kwargs.get("length", 14)))
+    length = _int_arg(args[3] if len(args) > 3 else kwargs.get("length", 14))
     if is_na(src) or is_na(high) or is_na(low):
         return NA
     high_window = _window(state, "high", to_num(high), length)
@@ -2098,7 +2114,7 @@ def _ta_cross(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwar
 
 def _ta_highest(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     window = _window(state, "highest", to_num(src), length)
@@ -2107,7 +2123,7 @@ def _ta_highest(interp: _Interpreter, state: dict[str, Any], args: list[Any], kw
 
 def _ta_lowest(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     window = _window(state, "lowest", to_num(src), length)
@@ -2116,7 +2132,7 @@ def _ta_lowest(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwa
 
 def _ta_highestbars(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     window = _window(state, "highestbars", to_num(src), length)
@@ -2129,7 +2145,7 @@ def _ta_highestbars(interp: _Interpreter, state: dict[str, Any], args: list[Any]
 
 def _ta_lowestbars(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     window = _window(state, "lowestbars", to_num(src), length)
@@ -2142,7 +2158,7 @@ def _ta_lowestbars(interp: _Interpreter, state: dict[str, Any], args: list[Any],
 
 def _ta_change(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 1)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 1))
     if is_na(src):
         return NA
     window = _window(state, "change", to_num(src), length + 1)
@@ -2153,7 +2169,7 @@ def _ta_change(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwa
 
 def _ta_roc(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 1)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 1))
     if is_na(src):
         return NA
     window = _window(state, "roc", to_num(src), length + 1)
@@ -2164,7 +2180,7 @@ def _ta_roc(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_mom(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 10)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 10))
     if is_na(src):
         return NA
     window = _window(state, "mom", to_num(src), length + 1)
@@ -2175,7 +2191,7 @@ def _ta_mom(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_stdev(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     window = _window(state, "stdev", to_num(src), length)
@@ -2184,7 +2200,7 @@ def _ta_stdev(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwar
 
 def _ta_dev(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     window = _window(state, "dev", to_num(src), length)
@@ -2193,7 +2209,7 @@ def _ta_dev(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_variance(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     window = _window(state, "variance", to_num(src), length)
@@ -2205,8 +2221,8 @@ def _ta_variance(interp: _Interpreter, state: dict[str, Any], args: list[Any], k
 
 def _ta_linreg(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
-    offset = int(to_num(args[2] if len(args) > 2 else kwargs.get("offset", 0)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
+    offset = _int_arg(args[2] if len(args) > 2 else kwargs.get("offset", 0))
     if is_na(src):
         return NA
     window = _window(state, "linreg", to_num(src), length)
@@ -2227,7 +2243,7 @@ def _ta_linreg(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwa
 def _ta_correlation(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src1 = args[0] if args else kwargs.get("source1", NA)
     src2 = args[1] if len(args) > 1 else kwargs.get("source2", NA)
-    length = int(to_num(args[2] if len(args) > 2 else kwargs.get("length", 14)))
+    length = _int_arg(args[2] if len(args) > 2 else kwargs.get("length", 14))
     if is_na(src1) or is_na(src2):
         return NA
     w1 = _window(state, "corr1", to_num(src1), length)
@@ -2246,7 +2262,7 @@ def _ta_correlation(interp: _Interpreter, state: dict[str, Any], args: list[Any]
 
 def _ta_percentile(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any], *, linear: bool) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     pct = to_num(args[2] if len(args) > 2 else kwargs.get("percentage", 50))
     if is_na(src):
         return NA
@@ -2258,7 +2274,7 @@ def _ta_percentile(interp: _Interpreter, state: dict[str, Any], args: list[Any],
 
 def _ta_median(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     window = _window(state, "median", to_num(src), length)
@@ -2274,7 +2290,7 @@ def _ta_median(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwa
 def _ta_valuewhen(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     cond = args[0] if args else kwargs.get("condition", NA)
     src = args[1] if len(args) > 1 else kwargs.get("source", NA)
-    occurrence = int(to_num(args[2] if len(args) > 2 else kwargs.get("occurrence", 0)))
+    occurrence = _int_arg(args[2] if len(args) > 2 else kwargs.get("occurrence", 0))
     values = state.setdefault("values", [])
     if to_bool(cond):
         values.append(src)
@@ -2305,7 +2321,7 @@ def _ta_cum(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_rising(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 1)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 1))
     if is_na(src):
         return False
     window = _window(state, "rising", to_num(src), length + 1)
@@ -2316,7 +2332,7 @@ def _ta_rising(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwa
 
 def _ta_falling(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 1)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 1))
     if is_na(src):
         return False
     window = _window(state, "falling", to_num(src), length + 1)
@@ -2354,7 +2370,7 @@ def _ta_obv(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_mfi(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     volume = to_num(interp.bars["volume"][interp.bar])
@@ -2376,7 +2392,7 @@ def _ta_mfi(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_cci(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 20)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 20))
     if is_na(src):
         return NA
     window = _window(state, "cci", to_num(src), length)
@@ -2390,7 +2406,7 @@ def _ta_cci(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 
 def _ta_wpr(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
-    length = int(to_num(args[0] if args else kwargs.get("length", 14)))
+    length = _int_arg(args[0] if args else kwargs.get("length", 14))
     high_window = _window(state, "high", interp.bars["high"][interp.bar], length)
     low_window = _window(state, "low", interp.bars["low"][interp.bar], length)
     if high_window is None or low_window is None:
@@ -2404,7 +2420,7 @@ def _ta_wpr(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_cmo(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 14)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 14))
     if is_na(src):
         return NA
     prev = state.get("prev_src")
@@ -2425,8 +2441,8 @@ def _ta_cmo(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_tsi(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    short = int(to_num(args[1] if len(args) > 1 else kwargs.get("short", 13)))
-    long = int(to_num(args[2] if len(args) > 2 else kwargs.get("long", 25)))
+    short = _int_arg(args[1] if len(args) > 1 else kwargs.get("short", 13))
+    long = _int_arg(args[2] if len(args) > 2 else kwargs.get("long", 25))
     if is_na(src):
         return NA
     prev = state.get("prev_src")
@@ -2443,7 +2459,7 @@ def _ta_tsi(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_kc(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 20)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 20))
     mult = to_num(args[2] if len(args) > 2 else kwargs.get("mult", 2.0))
     if is_na(src):
         return (NA, NA, NA)
@@ -2457,8 +2473,8 @@ def _ta_kc(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs:
 
 
 def _ta_dmi(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
-    di_length = int(to_num(args[0] if args else kwargs.get("diLength", 14)))
-    adx_smoothing = int(to_num(args[1] if len(args) > 1 else kwargs.get("adxSmoothing", 14)))
+    di_length = _int_arg(args[0] if args else kwargs.get("diLength", 14))
+    adx_smoothing = _int_arg(args[1] if len(args) > 1 else kwargs.get("adxSmoothing", 14))
     high = interp.bars["high"][interp.bar]
     low = interp.bars["low"][interp.bar]
     prev_high = interp.bars["high"][interp.bar - 1] if interp.bar > 0 else high
@@ -2529,7 +2545,7 @@ def _ta_sar(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_supertrend(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     factor = to_num(args[0] if args else kwargs.get("factor", 3.0))
-    atr_period = int(to_num(args[1] if len(args) > 1 else kwargs.get("atrPeriod", 10)))
+    atr_period = _int_arg(args[1] if len(args) > 1 else kwargs.get("atrPeriod", 10))
     high = interp.bars["high"][interp.bar]
     low = interp.bars["low"][interp.bar]
     close = interp.bars["close"][interp.bar]
@@ -2559,7 +2575,7 @@ def _ta_supertrend(interp: _Interpreter, state: dict[str, Any], args: list[Any],
 
 def _ta_alma(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    length = int(to_num(args[1] if len(args) > 1 else kwargs.get("length", 9)))
+    length = _int_arg(args[1] if len(args) > 1 else kwargs.get("length", 9))
     offset = to_num(args[2] if len(args) > 2 else kwargs.get("offset", 0.85))
     sigma = to_num(args[3] if len(args) > 3 else kwargs.get("sigma", 6.0))
     if is_na(src) or length <= 0:
@@ -2599,8 +2615,8 @@ def _ta_pvt(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_pivot(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any], *, high: bool) -> Any:
     src = args[0] if args else kwargs.get("source", NA)
-    left = int(to_num(args[1] if len(args) > 1 else kwargs.get("leftbars", 5)))
-    right = int(to_num(args[2] if len(args) > 2 else kwargs.get("rightbars", 5)))
+    left = _int_arg(args[1] if len(args) > 1 else kwargs.get("leftbars", 5))
+    right = _int_arg(args[2] if len(args) > 2 else kwargs.get("rightbars", 5))
     if is_na(src):
         return NA
     window = _window(state, "pivot_high" if high else "pivot_low", to_num(src), left + right + 1)
@@ -2636,15 +2652,9 @@ def _ta_iff(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
     return args[1] if to_bool(args[0]) else args[2]
 
 
-def _ta_avg(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
-    src = args[0] if args else NA
-    length = int(to_num(args[1] if len(args) > 1 else 14))
-    return _sma(state, "avg", src, length)
-
-
 def _ta_sum(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else NA
-    length = int(to_num(args[1] if len(args) > 1 else 14))
+    length = _int_arg(args[1] if len(args) > 1 else 14)
     if is_na(src):
         return NA
     window = _window(state, "sum", to_num(src), length)
@@ -2653,7 +2663,7 @@ def _ta_sum(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 def _ta_percentrank(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
     src = args[0] if args else NA
-    length = int(to_num(args[1] if len(args) > 1 else 14))
+    length = _int_arg(args[1] if len(args) > 1 else 14)
     if is_na(src):
         return NA
     window = _window(state, "percentrank", to_num(src), length)
@@ -2719,7 +2729,6 @@ _TA_FUNCTIONS: dict[str, Any] = {
     "nz": _ta_nz,
     "na": _ta_na,
     "iff": _ta_iff,
-    "avg": _ta_avg,
     "sum": _ta_sum,
     "percentrank": _ta_percentrank,
 }
