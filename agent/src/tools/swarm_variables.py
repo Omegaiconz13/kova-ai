@@ -396,7 +396,7 @@ def _extract_crypto_target(prompt: str) -> str:
         symbol = match.group(1).upper() if match.group(1) else _CRYPTO_NAME_TO_SYMBOL.get(match.group(2).lower(), "")
         if symbol and symbol not in found:
             found.append(symbol)
-    return ", ".join(found) if found else "BTC, ETH, SOL"
+    return ", ".join(found) if found else prompt.strip() or "BTC, ETH, SOL"
 
 
 def _extract_timeframe(prompt: str) -> str:
