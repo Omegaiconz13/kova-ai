@@ -2491,6 +2491,8 @@
       "return": "Rendite auf den Aktiennominalwert"
     },
     "comparison": {
+      "labelRequired": "Strategienamen dürfen nicht leer sein.",
+      "labelDuplicate": "Strategienamen müssen eindeutig sein.",
       "title": "Strategien vergleichen",
       "basis": "Optionspositionen speichern und dann zum Vergleich bearbeiten. Einstiegskurs, Aktienposition, Laufzeit und Gebühren sind gemeinsam. Die Rendite bezieht sich auf den Aktiennominalwert beim Einstieg; bei reinen Optionen fehlt dieser Nenner.",
       "current": "Aktuelle Strategie",
@@ -3131,6 +3133,7 @@
       "empty": "Der Verlauf beginnt nach der ersten vollständigen Aktualisierung"
     },
     "credentials": {
+      "unknownProfile": "Zugriff unbekannt",
       "title": "Verbindungen und Zugangsdaten",
       "readOnlyProfile": "Schreibgeschütztes Profil",
       "writableProfile": "Schreibfähiges Profil",

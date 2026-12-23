@@ -137,6 +137,11 @@ describe("classifyAssetClass parity with backend rules", () => {
     ["EUR/USD", "forex"],
     ["XAU/USD", "forex"],
     ["BTC/USD", "crypto"],
+    ["XRP/USD", "crypto"],
+    ["LTC/USD", "crypto"],
+    ["BCH/USD", "crypto"],
+    ["DOT/USD", "crypto"],
+    ["USD/JPY", "forex"],
     ["USDCNH", "forex"],
     ["XAUUSD.FX", "forex"],
     ["IF2406.CFFEX", "futures"],
@@ -192,6 +197,16 @@ describe("aggregateWeights", () => {
     for (let i = 1; i < result.length; i += 1) {
       expect(result[i - 1].weight).toBeGreaterThanOrEqual(result[i].weight);
     }
+  });
+
+  it("merges the remainder into an existing other group instead of duplicating it", () => {
+    const weights: Record<string, number> = { other: 0.5 };
+    for (let i = 0; i < 12; i += 1) weights[`S${i}`] = 0.04;
+    const result = aggregateWeights(weights, (symbol) => symbol);
+
+    expect(result.filter((item) => item.group === "other")).toHaveLength(1);
+    expect(result.find((item) => item.group === "other")!.weight).toBeCloseTo(0.58, 10);
+    expect(result).toHaveLength(11);
   });
 
   it("ignores zero and non-finite weights", () => {

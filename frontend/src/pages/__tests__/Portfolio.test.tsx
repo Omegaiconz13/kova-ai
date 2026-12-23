@@ -485,4 +485,108 @@ describe("Portfolio page", () => {
     expect(within(row).getAllByRole("cell")[7]).toHaveTextContent("—");
   });
 
+  it("loads account settings independently and opens the editor with fallback settings", async () => {
+    mocked.getPortfolioSettings.mockRejectedValue(new Error("settings unavailable"));
+    render(<Portfolio />);
+    expect(await screen.findByText("AAPL")).toBeInTheDocument();
+    expect(await screen.findByText("settings unavailable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.page.manageAccounts") }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText(i18n.t("portfolio.editor.noAccounts"))).toBeInTheDocument();
+  });
+
+  it("keeps account settings available when the portfolio snapshot fails", async () => {
+    mocked.getPortfolio.mockRejectedValue(new Error("snapshot unavailable"));
+    render(<Portfolio />);
+    expect(await screen.findByText("snapshot unavailable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.page.manageAccounts") }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox", { name: i18n.t("portfolio.editor.accountLabel") }).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("preserves unsaved account edits when connections reload", async () => {
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.page.manageAccounts") }));
+    const labels = await screen.findAllByRole("textbox", { name: i18n.t("portfolio.editor.accountLabel") });
+    fireEvent.change(labels[0], { target: { value: "Main IBKR" } });
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.editor.openConnections") }));
+    fireEvent.change(await screen.findByLabelText(i18n.t("portfolio.connections.profile")), { target: { value: "sample-live-readonly" } });
+    mocked.getPortfolioSettings.mockResolvedValue({
+      ...portfolioConfiguration,
+      settings: { ...portfolioConfiguration.settings, sources: portfolioConfiguration.settings.sources.map((source) => ({ ...source })) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.connections.create") }));
+    await waitFor(() => expect(mocked.getPortfolioSettings).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByRole("textbox", { name: i18n.t("portfolio.editor.accountLabel") })[0]).toHaveValue("Main IBKR");
+  });
+
+  it("does not toggle the account filter when Enter is pressed on an inner action", async () => {
+    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot: snapshotWithFailedSource });
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    const retry = screen.getByRole("button", { name: i18n.t("portfolio.accounts.retryRead") });
+    fireEvent.keyDown(retry, { key: "Enter" });
+    expect(screen.queryByRole("button", { name: i18n.t("portfolio.accounts.clearFilter") })).not.toBeInTheDocument();
+    const card = retry.closest('[role="button"]')!;
+    fireEvent.keyDown(card, { key: "Enter" });
+    expect(screen.getByRole("button", { name: i18n.t("portfolio.accounts.clearFilter") })).toBeInTheDocument();
+  });
+
+  it("shows a neutral credential badge when auth metadata is missing", async () => {
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    expect(screen.getAllByText(i18n.t("portfolio.credentials.unknownProfile")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(i18n.t("portfolio.credentials.writableProfile"))).not.toBeInTheDocument();
+  });
+
+  it("shows read-only and writable credential badges only when auth says so", async () => {
+    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot: {
+      ...snapshot,
+      accounts: [
+        { ...snapshot.accounts[0], auth: { method: "OAuth", renewal: "automatic" as const, readonly: true, detail: "" } },
+        { ...snapshot.accounts[1], auth: { method: "API key", renewal: "session" as const, readonly: false, detail: "" } },
+      ],
+    } });
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    expect(screen.getByText(i18n.t("portfolio.credentials.readOnlyProfile"))).toBeInTheDocument();
+    expect(screen.getByText(i18n.t("portfolio.credentials.writableProfile"))).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("portfolio.credentials.unknownProfile"))).not.toBeInTheDocument();
+  });
+
+  it("suppresses today's asset change when the current snapshot is incomplete", async () => {
+    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot: snapshotWithFailedSource });
+    mocked.getPortfolioHistory.mockResolvedValue({ status: "ok", history: [
+      { id: "h1", created_at: snapshot.created_at, complete: 1, total_usd: "900", total_cny: "6480" },
+    ] });
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    const tile = screen.getByText(i18n.t("portfolio.metrics.change")).closest("div")!.parentElement!;
+    expect(tile).toHaveTextContent("—");
+    expect(tile).not.toHaveTextContent("$100.00");
+  });
+
+  it("shows today's asset change for a complete snapshot", async () => {
+    mocked.getPortfolioHistory.mockResolvedValue({ status: "ok", history: [
+      { id: "h1", created_at: snapshot.created_at, complete: 1, total_usd: "900", total_cny: "6480" },
+    ] });
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    const tile = screen.getByText(i18n.t("portfolio.metrics.change")).closest("div")!.parentElement!;
+    expect(tile).toHaveTextContent("+$100.00");
+  });
+
+  it("converts today's asset change into the display currency", async () => {
+    mocked.getPortfolioSettings.mockResolvedValue({ ...portfolioConfiguration, settings: { ...portfolioConfiguration.settings, display_currency: "HKD" } });
+    mocked.getPortfolioHistory.mockResolvedValue({ status: "ok", history: [
+      { id: "h1", created_at: snapshot.created_at, complete: 1, total_usd: "900", total_cny: "6480" },
+    ] });
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    const tile = screen.getByText(i18n.t("portfolio.metrics.change")).closest("div")!.parentElement!;
+    const expected = new Intl.NumberFormat(i18n.language || "en", { style: "currency", currency: "HKD", maximumFractionDigits: 2 }).format(780);
+    expect(tile).toHaveTextContent(`+${expected}`);
+  });
+
 });

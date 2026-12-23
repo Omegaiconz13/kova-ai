@@ -2491,6 +2491,8 @@
       "return": "Retorno sobre o valor nominal das ações"
     },
     "comparison": {
+      "labelRequired": "Os nomes de estratégia não podem ficar vazios.",
+      "labelDuplicate": "Os nomes de estratégia devem ser distintos.",
       "title": "Comparar estratégias",
       "basis": "Salve as pernas e edite para comparar. Todas usam o preço de entrada, posição em ações, vencimento e taxas atuais. O retorno usa o valor nocional inicial das ações; opções isoladas não têm esse denominador.",
       "current": "Estratégia atual",
@@ -3131,6 +3133,7 @@
       "empty": "O histórico começa após uma atualização completa"
     },
     "credentials": {
+      "unknownProfile": "Acesso desconhecido",
       "title": "Conexões e credenciais",
       "readOnlyProfile": "Perfil somente leitura",
       "writableProfile": "Perfil com capacidade de gravação",

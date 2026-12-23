@@ -1,10 +1,15 @@
 import { MemoryRouter, Routes, Route, useLocation } from "react-router";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PaperTrading } from "../PaperTrading";
 import { paperApi, personalApi, combineShadows } from "@/lib/api";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
+}));
+vi.mock("@/components/charts/MiniEquityChart", () => ({
+  MiniEquityChart: ({ data }: { data: Array<{ time: string; equity: number | string }> }) => (
+    <div data-testid="mini-equity">{data.map((point) => `${point.time}:${point.equity}`).join(",")}</div>
+  ),
 }));
 vi.mock("@/lib/api", () => ({
   combineShadows: vi.fn(),
@@ -209,4 +214,73 @@ test("snapshot creation is explicit and scoped to a new account", async () => {
   await screen.findByText(/paper.saved/);
   expect(paperApi.write).toHaveBeenCalledWith({action:"create",base_currency:"CNY",label:"Test",
     interval:"1D",automatic:false,snapshot:{cash:100000,positions:[]},request_id:expect.any(String)});
+});
+
+test("creates a new account when the same snapshot body is submitted again", async () => {
+  vi.mocked(paperApi.write).mockResolvedValue({ id: "fresh" });
+  renderPage();
+  await screen.findByText(account.id);
+  fireEvent.click(screen.getByText("paper.snapshot"));
+  fireEvent.click(screen.getByRole("button", { name: "paper.newAccount" }));
+  fireEvent.change(screen.getByLabelText("paper.label"), { target: { value: "Test" } });
+  fireEvent.click(screen.getByRole("button", { name: "paper.create" }));
+  await screen.findByText(/paper.saved/);
+  fireEvent.change(screen.getByLabelText("paper.label"), { target: { value: "Test" } });
+  fireEvent.click(screen.getByRole("button", { name: "paper.create" }));
+  await waitFor(() => expect(paperApi.write).toHaveBeenCalledTimes(2));
+  const [first, second] = vi.mocked(paperApi.write).mock.calls.map(([body]) => body);
+  expect(first.request_id).not.toBe(second.request_id);
+});
+
+test("clears a failed audit error when the ledger check succeeds on retry", async () => {
+  const receipt = { status: "ok", tool: "paper_trade", fills: [] };
+  vi.mocked(paperApi.write)
+    .mockResolvedValueOnce(receipt)
+    .mockRejectedValueOnce(new Error("audit failed"))
+    .mockResolvedValueOnce({ status: "ok" });
+  renderPage();
+  await screen.findByText(account.id);
+  fireEvent.click(screen.getByText("paper.snapshot"));
+  fireEvent.change(screen.getByLabelText("paper.date"), { target: { value: "2026-12-04" } });
+  fireEvent.click(screen.getAllByRole("button", { name: "paper.previewOnly" })[1]);
+  fireEvent.click(await screen.findByRole("button", { name: "paper.audit" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("audit failed");
+  fireEvent.click(screen.getByRole("button", { name: "paper.audit" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+});
+
+test("renders a dash instead of NaN for missing cash and combined NAV values", async () => {
+  vi.mocked(paperApi.get).mockResolvedValue({ ...account, cash: {} });
+  vi.mocked(paperApi.list).mockResolvedValue([
+    { ...account, shadow: 1 },
+    { ...account, id: "second", label: "Other", base_currency: "HKD", shadow: 1 },
+  ]);
+  vi.mocked(combineShadows).mockResolvedValue({
+    currency: "USD", anchor: "2026-01-05", through: "2026-01-06", difference_pp: 1,
+    reason: null, curve: [{ date: "2026-01-06", real: 0.1, paper: 0.2, fx_date: null }],
+  });
+  renderPage();
+  await screen.findByText(account.id);
+  expect(screen.getByText("paper.cash").nextElementSibling).toHaveTextContent("—");
+  fireEvent.click((await screen.findAllByText("paper.combine"))[0]);
+  fireEvent.click(screen.getByRole("checkbox", { name: /Example/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Other/ }));
+  fireEvent.click(screen.getByRole("button", { name: "paper.combine" }));
+  expect(await screen.findByText(/paper\.real —/)).toBeInTheDocument();
+  expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+});
+
+test("sparkline excludes hindsight and provisional NAV rows like the headline return", async () => {
+  vi.mocked(paperApi.get).mockResolvedValue({
+    ...account,
+    nav: [
+      { date: "2026-01-01", nav_base: "100", cash_base: "100", provisional: 0, hindsight: 0, isolation_level: null },
+      { date: "2026-01-02", nav_base: "110", cash_base: "110", provisional: 1, hindsight: 0, isolation_level: null },
+      { date: "2026-01-03", nav_base: "120", cash_base: "120", provisional: 0, hindsight: 1, isolation_level: null },
+      { date: "2026-01-04", nav_base: "130", cash_base: "130", provisional: 0, hindsight: 0, isolation_level: null },
+    ],
+  });
+  renderPage();
+  await screen.findByText(account.id);
+  expect(await screen.findByTestId("mini-equity")).toHaveTextContent("2026-01-01:100,2026-01-04:130");
 });

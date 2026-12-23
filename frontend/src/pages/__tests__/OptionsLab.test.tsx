@@ -88,6 +88,39 @@ it("passes backend alternative curves into the shared payoff chart", async () =>
   expect(screen.getByTestId("comparison-curves")).toHaveTextContent("Strategy 1");
 });
 
+it("blocks blank and duplicate comparison labels inline before calling the backend", async () => {
+  vi.mocked(api.analyzeOptionsPayoff).mockResolvedValue(output);
+  render(<OptionsLab />); await tick();
+  expect(api.analyzeOptionsPayoff).toHaveBeenCalledTimes(1);
+
+  const current = screen.getByDisplayValue("Current strategy");
+  fireEvent.change(current, { target: { value: "   " } });
+  expect(screen.getByText("Strategy names must be non-empty.")).toBeInTheDocument();
+  await tick();
+  expect(api.analyzeOptionsPayoff).toHaveBeenCalledTimes(1);
+
+  fireEvent.change(current, { target: { value: "Current strategy" } });
+  fireEvent.click(screen.getByText("Save legs for comparison")); await tick();
+  expect(api.analyzeOptionsPayoff).toHaveBeenCalledTimes(2);
+
+  fireEvent.change(screen.getByLabelText("Strategy 1"), { target: { value: "current strategy" } });
+  expect(screen.getAllByText("Strategy names must be distinct.").length).toBeGreaterThan(0);
+  await tick();
+  expect(api.analyzeOptionsPayoff).toHaveBeenCalledTimes(2);
+});
+
+it("shows the reason for an unavailable comparison metric", async () => {
+  vi.mocked(api.analyzeOptionsPayoff).mockResolvedValue({
+    ...output,
+    comparisons: [{
+      left_label: "Strategy 1", right_label: "Current strategy", status: "ok",
+      metrics: { max_profit_return: { status: "unavailable", reason: "Unbounded payoff has no finite return" } },
+    }],
+  });
+  render(<OptionsLab />); await tick();
+  expect(screen.getByText("Unbounded payoff has no finite return")).toBeInTheDocument();
+});
+
 it("keeps scenario comparison on the completed request while the builder changes", async () => {
   const grid = { iv_values: [0.3], spot: [100], pnl: [[7]] };
   vi.mocked(api.analyzeOptionsPayoff).mockResolvedValue({

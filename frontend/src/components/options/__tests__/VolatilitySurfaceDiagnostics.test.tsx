@@ -115,6 +115,21 @@ it.each(["Spot", "Strike 1", "Expiry (days) 1", "IV (%) 1", "Risk-free rate (%)"
   expect(screen.queryByRole("table", { name: "Model-price violations: 1" })).not.toBeInTheDocument();
 });
 
+it("does not leave a spinner when inputs change away and back during a pending check", async () => {
+  let resolve!: (value: SurfaceDiagnosticsResponse) => void;
+  vi.mocked(api.diagnoseVolatilitySurface).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+  render(<VolatilitySurfaceGrid />);
+  fireEvent.click(screen.getByRole("button", { name: "Check observed slices" }));
+  const spot = screen.getByLabelText("Spot");
+  fireEvent.change(spot, { target: { value: "25" } });
+  fireEvent.change(spot, { target: { value: "100" } });
+
+  expect(screen.queryByRole("button", { name: "Checking observed slices…" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Check observed slices" })).toBeInTheDocument();
+  await act(async () => resolve(report));
+  expect(screen.queryByRole("table", { name: "Model-price violations: 1" })).not.toBeInTheDocument();
+});
+
 it("ignores an older response after a replacement check finishes", async () => {
   let resolveOld!: (value: typeof report) => void;
   vi.mocked(api.diagnoseVolatilitySurface)

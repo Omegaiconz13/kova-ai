@@ -91,8 +91,23 @@ export function formatTimestamp(ts: number): string {
 
 export function abbreviateNum(v: number): string {
   const abs = Math.abs(v);
-  if (abs >= 1e9) return (v / 1e9).toFixed(1) + "B";
-  if (abs >= 1e6) return (v / 1e6).toFixed(1) + "M";
-  if (abs >= 1e4) return (v / 1e3).toFixed(0) + "K";
+  if (abs < 1e4) return v.toLocaleString();
+  const units: Array<[number, string]> = [
+    [1e12, "T"],
+    [1e9, "B"],
+    [1e6, "M"],
+    [1e3, "K"],
+  ];
+  for (let index = 0; index < units.length; index += 1) {
+    const [scale, suffix] = units[index];
+    if (abs < scale) continue;
+    const digits = suffix === "K" ? 0 : 1;
+    const rounded = (v / scale).toFixed(digits);
+    if (Math.abs(Number(rounded)) >= 1000 && index > 0) {
+      const [nextScale, nextSuffix] = units[index - 1];
+      return (v / nextScale).toFixed(1) + nextSuffix;
+    }
+    return rounded + suffix;
+  }
   return v.toLocaleString();
 }

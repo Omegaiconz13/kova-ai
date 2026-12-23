@@ -206,6 +206,30 @@ describe("ConnectionCenter account selection", () => {
   });
 });
 
+describe("ConnectionCenter connection tests", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocked.checkConnection.mockResolvedValue({ status: "ok", report: { status: "ok" } });
+  });
+
+  it("disables every connection test while one is running", async () => {
+    let finish!: (value: unknown) => void;
+    mocked.checkConnection.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    mocked.getConnections.mockResolvedValue({
+      status: "ok",
+      connections: [robinhood(""), { ...robinhood(""), id: "other-live", label: "Other" }],
+      profiles: [],
+    });
+    render(<ConnectionCenter open onClose={() => undefined} onChanged={vi.fn().mockResolvedValue(undefined)} />);
+    const tests = await screen.findAllByRole("button", { name: i18n.t("portfolio.connections.test") });
+    fireEvent.click(tests[0]);
+    expect(tests[0]).toBeDisabled();
+    expect(tests[1]).toBeDisabled();
+    finish({ status: "ok", report: { status: "ok" } });
+    await waitFor(() => expect(tests[1]).toBeEnabled());
+  });
+});
+
 function ibkr(): LocalConnection {
   return {
     ...robinhood(""),

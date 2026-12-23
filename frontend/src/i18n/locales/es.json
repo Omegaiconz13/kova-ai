@@ -2491,6 +2491,8 @@
       "return": "Rentabilidad sobre el nominal de acciones"
     },
     "comparison": {
+      "labelRequired": "Los nombres de estrategia no pueden estar vacíos.",
+      "labelDuplicate": "Los nombres de estrategia deben ser distintos.",
       "title": "Comparar estrategias",
       "basis": "Guarda las patas y edita la estrategia para comparar. Comparten precio de entrada, posición en acciones, vencimiento y comisiones actuales. La rentabilidad usa el nominal inicial de las acciones; las opciones solas no tienen ese denominador.",
       "current": "Estrategia actual",
@@ -3131,6 +3133,7 @@
       "empty": "El histórico empieza tras la primera actualización completa"
     },
     "credentials": {
+      "unknownProfile": "Acceso desconocido",
       "title": "Conexiones y credenciales",
       "readOnlyProfile": "Perfil de solo lectura",
       "writableProfile": "Perfil con permisos de escritura",
