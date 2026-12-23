@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import re
 from typing import Any, Dict, List, Literal, Optional
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, Field
 
+from src.providers.endpoint_guard import is_non_public_address, proxy_applies, public_only_async_client
 from src.providers.registry import DEFAULT_REASONING_EFFORTS, provider_catalog
 
 logger = logging.getLogger(__name__)
@@ -78,6 +80,15 @@ def _validate_model_base_url(base_url: str) -> str:
         or parsed.password is not None
     ):
         raise ValueError("Provider base URL must be an HTTP(S) URL without embedded credentials")
+    hostname = parsed.hostname.lower()
+    if hostname in {"localhost", "localhost.localdomain", "metadata.google.internal"}:
+        raise ValueError("Provider base URL cannot target local or metadata services")
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        address = None
+    if address is not None and is_non_public_address(address):
+        raise ValueError("Provider base URL cannot target local or private network addresses")
     return normalized
 
 
@@ -216,19 +227,26 @@ async def _list_provider_models(
     if provider.name == "ollama" and not base_url.rstrip("/").endswith("/v1"):
         base_url = f"{base_url.rstrip('/')}/v1"
 
+    try:
+        base_url = _validate_model_base_url(base_url)
+    except ValueError:
+        fallback.warning_code = "model_list_unavailable"
+        return fallback
+
     headers = {"Accept": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     # Match chat’s direct transport and retain custom certificate authorities.
-    client_options: dict[str, Any] = {}
-    if disable_proxy:
-        client_options["transport"] = httpx.AsyncHTTPTransport(proxy=None, trust_env=True)
     try:
-        async with httpx.AsyncClient(timeout=12.0, follow_redirects=False, **client_options) as client:
+        if disable_proxy or not proxy_applies(base_url):
+            client = public_only_async_client(timeout=12.0, follow_redirects=False)
+        else:
+            client = httpx.AsyncClient(timeout=12.0, follow_redirects=False)
+        async with client:
             response = await client.get(_model_list_url(base_url), headers=headers)
             response.raise_for_status()
             models = _extract_model_ids(response.json())
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         fallback.warning_code = "model_list_unavailable"
         return fallback
 
