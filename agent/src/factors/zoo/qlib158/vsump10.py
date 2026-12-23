@@ -14,7 +14,7 @@ from src.factors.base import safe_div
 __alpha_meta__ = {
     'id': 'qlib158_vsump10',
     'theme': ['volume', 'volatility'],
-    'formula_latex': '\\\\sum \\\\max(\\\\Delta v, 0) / \\\\sum |\\\\Delta v|',
+    'formula_latex': r'\sum \max(\Delta v, 0) / \sum |\Delta v|',
     'columns_required': ['volume'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

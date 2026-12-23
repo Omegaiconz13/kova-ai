@@ -14,8 +14,8 @@ from src.factors.base import safe_div
 __alpha_meta__ = {
     'id': 'qlib158_ksft2',
     'theme': ['microstructure'],
-    'formula_latex': '(2\\\\,\\\\mathrm{close} - \\\\mathrm{high} - \\\\mathrm{low}) / (\\\\mathrm{high} - \\\\mathrm{low})',
-    'columns_required': ['open', 'high', 'low', 'close'],
+    'formula_latex': r'(2\,\mathrm{close} - \mathrm{high} - \mathrm{low}) / (\mathrm{high} - \mathrm{low})',
+    'columns_required': ['high', 'low', 'close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],
     'decay_horizon': 1,
@@ -25,7 +25,6 @@ __alpha_meta__ = {
 
 def compute(panel: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """Return qlib158 KSFT2 on the supplied OHLCV panel."""
-    o = panel['open']
     c = panel['close']
     h = panel['high']
     lo = panel['low']

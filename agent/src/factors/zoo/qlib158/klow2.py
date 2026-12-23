@@ -8,13 +8,14 @@
 """qlib158 KLOW2: formula = (\\min(\\mathrm{open}, \\mathrm{close}) - \\mathrm{low}) / (\\mathrm{high} - \\mathrm{low})."""
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 from src.factors.base import safe_div
 
 __alpha_meta__ = {
     'id': 'qlib158_klow2',
     'theme': ['microstructure'],
-    'formula_latex': '(\\\\min(\\\\mathrm{open}, \\\\mathrm{close}) - \\\\mathrm{low}) / (\\\\mathrm{high} - \\\\mathrm{low})',
+    'formula_latex': r'(\min(\mathrm{open}, \mathrm{close}) - \mathrm{low}) / (\mathrm{high} - \mathrm{low})',
     'columns_required': ['open', 'high', 'low', 'close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],
@@ -29,5 +30,5 @@ def compute(panel: dict[str, pd.DataFrame]) -> pd.DataFrame:
     c = panel['close']
     h = panel['high']
     lo = panel['low']
-    lower = o.where(o <= c, c)
+    lower = np.minimum(o, c)
     return safe_div(lower - lo, h - lo)

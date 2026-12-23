@@ -13,7 +13,7 @@ import pandas as pd
 __alpha_meta__ = {
     'id': 'qlib158_cntd30',
     'theme': ['reversal'],
-    'formula_latex': '\\\\mathrm{CNTP}_30 - \\\\mathrm{CNTN}_30',
+    'formula_latex': r'\mathrm{CNTP}_30 - \mathrm{CNTN}_30',
     'columns_required': ['close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

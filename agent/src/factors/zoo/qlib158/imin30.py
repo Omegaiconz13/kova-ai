@@ -2,10 +2,10 @@
 # (Apache-2.0). Copyright (c) Microsoft Corporation.
 # ============================================================
 # 中文名称: 最低价位置 30日
-# 简要说明: ts_argmin(low, 30) / 30，30日内最低价出现位置的归一化指标。
-# 典型用途: 值接近0表示最低价出现在近期，接近1表示出现在较早期。
+# 简要说明: (ts_argmin(low, 30) + 1) / 30，30日内最低价出现位置的归一化指标。
+# 典型用途: 值接近0表示最低价出现在较早期，接近1表示出现在近期。
 # ============================================================
-"""qlib158 IMIN30: formula = \\mathrm{ts\\_argmin}(\\mathrm{low}, 30) / 30."""
+"""qlib158 IMIN30: formula = (\\mathrm{ts\\_argmin}(\\mathrm{low}, 30) + 1) / 30."""
 from __future__ import annotations
 
 import pandas as pd
@@ -14,7 +14,7 @@ from src.factors.base import ts_argmin
 __alpha_meta__ = {
     'id': 'qlib158_imin30',
     'theme': ['momentum'],
-    'formula_latex': '\\\\mathrm{ts\\\\_argmin}(\\\\mathrm{low}, 30) / 30',
+    'formula_latex': r'(\mathrm{ts\_argmin}(\mathrm{low}, 30) + 1) / 30',
     'columns_required': ['low'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],
@@ -26,4 +26,4 @@ __alpha_meta__ = {
 def compute(panel: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """Return qlib158 IMIN30 on the supplied OHLCV panel."""
     lo = panel['low']
-    return ts_argmin(lo, 30) / float(30)
+    return (ts_argmin(lo, 30) + 1.0) / float(30)
