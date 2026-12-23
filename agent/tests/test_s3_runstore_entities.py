@@ -11,6 +11,13 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import src.run_store.store as store_mod
+from src.entities.ingest import (
+    CashFlowIngestError,
+    PanelIngestError,
+    load_cashflows,
+    load_panel,
+)
+from src.entities.models import Bond, Fund
 from src.run_store.models import (
     RunStatus,
     SwarmAgentSpec,
@@ -332,3 +339,137 @@ def test_input_from_validator_rejects_non_mapping_bindings_with_value_error():
         SwarmTask._validate_inputs(None)
     with pytest.raises(ValueError):
         SwarmTask(id="t", agent_id="a", prompt_template="", input_from={"data": 42})
+
+
+# ---------------------------------------------------------------------------
+# M83 / L63 / L64 — entity ingest
+# ---------------------------------------------------------------------------
+
+
+def test_load_cashflows_rejects_rows_with_extra_fields(tmp_path):
+    path = tmp_path / "flows.csv"
+    path.write_text(
+        "date,amount,kind,currency\n2024-03-31,10,coupon,USD,EXTRA\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CashFlowIngestError, match="more fields|columns"):
+        load_cashflows(path)
+
+
+def test_load_cashflows_extra_fields_on_blank_row_raise_ingest_error(tmp_path):
+    path = tmp_path / "flows.csv"
+    path.write_text(
+        "date,amount,kind,currency\n,,,,EXTRA\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CashFlowIngestError, match="more fields|columns"):
+        load_cashflows(path)
+
+
+def test_load_panel_rejects_rows_with_extra_fields(tmp_path):
+    long_path = tmp_path / "panel_long.csv"
+    long_path.write_text(
+        "entity,date,metric,value,currency,unit\n,,,,,,EXTRA\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(PanelIngestError, match="more fields|columns"):
+        load_panel(long_path)
+
+    wide_path = tmp_path / "panel_wide.csv"
+    wide_path.write_text("entity,2024-01-01\n,,EXTRA\n", encoding="utf-8")
+    with pytest.raises(PanelIngestError, match="more fields|columns"):
+        load_panel(
+            wide_path,
+            layout="wide_entities_rows",
+            metric="nav",
+            currency="USD",
+            unit="USD",
+        )
+
+
+@pytest.mark.parametrize(
+    ("amount", "expected"),
+    [
+        ("1234.567", 1234.567),
+        ("0.125", 0.125),
+        (".125", 0.125),
+        ("-0.125", -0.125),
+    ],
+)
+def test_load_cashflows_accepts_unambiguous_three_digit_decimals(
+    tmp_path, amount, expected
+):
+    path = tmp_path / "flows.csv"
+    kind = "capital_call" if expected < 0 else "coupon"
+    path.write_text(
+        f'date,amount,kind,currency\n2024-03-31,"{amount}",{kind},USD\n',
+        encoding="utf-8",
+    )
+
+    assert load_cashflows(path)[0].amount == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("amount", ["12.000", "12.345", "123.456"])
+def test_load_cashflows_still_refuses_ambiguous_three_digit_dots(tmp_path, amount):
+    path = tmp_path / "flows.csv"
+    path.write_text(
+        f'date,amount,kind,currency\n2024-03-31,"{amount}",coupon,USD\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CashFlowIngestError, match="decimal_separator"):
+        load_cashflows(path)
+
+
+@pytest.mark.parametrize("delimiter", ["||", "", 1])
+def test_load_cashflows_rejects_invalid_delimiter(tmp_path, delimiter):
+    path = tmp_path / "flows.csv"
+    path.write_text(
+        "date,amount,kind,currency\n2024-03-31,10,coupon,USD\n", encoding="utf-8"
+    )
+
+    with pytest.raises(CashFlowIngestError, match="delimiter"):
+        load_cashflows(path, delimiter=delimiter)
+
+
+def test_load_panel_rejects_invalid_delimiter(tmp_path):
+    path = tmp_path / "panel.csv"
+    path.write_text(
+        "entity,date,metric,value,currency,unit\n"
+        "FUNDA,2024-01-01,nav,10,USD,USD\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(PanelIngestError, match="delimiter"):
+        load_panel(path, delimiter="||")
+
+
+# ---------------------------------------------------------------------------
+# M84 — non-finite Fund / Bond values
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_fund_rejects_non_finite_commitment(value):
+    with pytest.raises(ValueError, match="non-negative"):
+        Fund(instrument_id="F", currency="USD", commitment=value)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_fund_rejects_non_finite_management_fee_rate(value):
+    with pytest.raises(ValueError, match="decimal fraction"):
+        Fund(instrument_id="F", currency="USD", management_fee_rate=value)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_bond_rejects_non_finite_face_value(value):
+    with pytest.raises(ValueError, match="face_value must be positive"):
+        Bond(instrument_id="B", currency="USD", face_value=value)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_bond_rejects_non_finite_coupon_rate(value):
+    with pytest.raises(ValueError, match="coupon_rate"):
+        Bond(instrument_id="B", currency="USD", coupon_rate=value)
