@@ -209,8 +209,14 @@ def _process(ledger, account, markets, timeline, data, cursor, as_of, partial, d
         ):
             pending = Settlement(instant, "pending_settlement", market, "not_ready")
             break
-        if phase == "open" and availability == "open":
-            progress |= corporate.apply(ledger, account, current, market, data)
+        if phase == "open" and availability != "closed":
+            try:
+                progress |= corporate.apply(ledger, account, current, market, data)
+            except ValueError as error:
+                if str(error) != "fractional_close_required":
+                    raise
+                pending = Settlement(instant, "pending_settlement", market, "not_ready")
+                break
         personal = None
         if phase == "open" and current.day in targets and availability != "closed":
             if availability == "not_ready":

@@ -91,7 +91,7 @@ def apply(ledger, account, current, market, data):
     """
     db = ledger.connection
     aid = account["id"]
-    changed = False
+    pending = []
     for action in db.execute(
         """SELECT e.*,s.* FROM corporate_events e JOIN symbols s USING(symbol)
                                 WHERE s.market=? AND ex_date=?""",
@@ -116,6 +116,13 @@ def apply(ledger, account, current, market, data):
         ratio, cash = Decimal(action["ratio"]), Decimal(action["cash_per_share"])
         if ratio <= 0 or cash < 0:
             raise ValueError("invalid_corporate_action")
+        if any(p["qty"] * ratio != int(p["qty"] * ratio) for p in positions):
+            if not data.get(symbol, {}).get(current.day):
+                raise ValueError("fractional_close_required")
+        pending.append((action, key, positions, orders, ratio, cash))
+    changed = False
+    for action, key, positions, orders, ratio, cash in pending:
+        symbol = action["symbol"]
         dividend = Decimal(0)
         for p in positions:
             n = p["qty"] * ratio
