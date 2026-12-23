@@ -256,11 +256,12 @@ def test_custom_gateway_model_discovery_is_preserved(monkeypatch):
         )
 
     client_type = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx,
-        "AsyncClient",
-        lambda **kwargs: client_type(transport=httpx.MockTransport(respond), **kwargs),
-    )
+
+    def fake_client(**kwargs):
+        kwargs.pop("transport", None)
+        return client_type(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", fake_client)
     result = asyncio.run(
         _list_provider_models(
             _provider(), base_url="https://gateway.example/v1", api_key="test-key"
@@ -302,11 +303,11 @@ def test_gateway_picker_preserves_other_models_and_custom_endpoints(
             200, json={"data": [{"id": m} for m in available]}
         )
     )
-    monkeypatch.setattr(
-        httpx,
-        "AsyncClient",
-        lambda **kwargs: client_type(transport=transport, **kwargs),
-    )
+    def fake_client(**kwargs):
+        kwargs.pop("transport", None)
+        return client_type(transport=transport, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", fake_client)
     result = asyncio.run(
         _list_provider_models(
             _provider(provider_name),
@@ -347,11 +348,11 @@ def test_gateway_picker_does_not_invent_flash_availability(
     transport = httpx.MockTransport(
         lambda request: httpx.Response(200, json={"data": [{"id": m3}]})
     )
-    monkeypatch.setattr(
-        httpx,
-        "AsyncClient",
-        lambda **kwargs: client_type(transport=transport, **kwargs),
-    )
+    def fake_client(**kwargs):
+        kwargs.pop("transport", None)
+        return client_type(transport=transport, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", fake_client)
     result = asyncio.run(
         _list_provider_models(
             _provider(provider_name), base_url=endpoint, api_key="test-key"
