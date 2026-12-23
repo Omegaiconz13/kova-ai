@@ -552,7 +552,15 @@ def _apply_existing_runtime(store, job: "ScheduledResearchJob") -> None:
             status_code=409,
             detail="a running scheduled run or active delivery cannot be edited; retry after it finishes",
         )
+    terminal = {
+        JobStatus.COMPLETED,
+        JobStatus.FAILED,
+        JobStatus.CANCELLED,
+        JobStatus.EXPIRED,
+    }
     for field in _RUNTIME_JOB_FIELDS:
+        if field in {"status", "paused"} and existing.status in terminal:
+            continue
         setattr(job, field, getattr(existing, field))
 
 

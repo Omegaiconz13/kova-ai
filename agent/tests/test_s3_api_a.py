@@ -196,7 +196,8 @@ def test_post_existing_job_preserves_runtime_fields(
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["prompt"] == "new prompt"
-    assert body["status"] == "completed"
+    assert body["status"] == "pending"
+    assert body["paused"] is False
     assert body["last_run_at"] == 1_700_000_100_000
     assert body["consecutive_failures"] == 2
     assert body["last_error"] == "TimeoutError: provider timed out"
@@ -204,6 +205,39 @@ def test_post_existing_job_preserves_runtime_fields(
     assert body["delivery_status"] == "sent"
     assert body["delivery_provider_message_id"] == "provider-1"
     assert body["project_note_id"] == "note_abc123"
+
+
+def test_post_rearms_failed_and_paused_terminal_job(
+    scheduled_client: TestClient, scheduled_store: ScheduledResearchJobStore
+) -> None:
+    from src.scheduled_research.executor import is_due
+
+    failed = _seed_job(
+        scheduled_store,
+        id="retry-failed",
+        status=JobStatus.FAILED,
+        paused=True,
+        next_run_at=1,
+        consecutive_failures=3,
+        last_error="TimeoutError: provider timed out",
+    )
+
+    response = scheduled_client.post(
+        "/scheduled-runs",
+        json={"id": failed.id, "prompt": "replacement", "schedule": "60000"},
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "pending"
+    assert body["paused"] is False
+    assert body["consecutive_failures"] == 3
+    assert body["last_error"] == "TimeoutError: provider timed out"
+    stored = scheduled_store.get(failed.id)
+    assert stored is not None
+    assert stored.status == JobStatus.PENDING
+    assert stored.paused is False
+    assert is_due(stored, stored.next_run_at) is True
 
 
 # ---------------------------------------------------------------------------
