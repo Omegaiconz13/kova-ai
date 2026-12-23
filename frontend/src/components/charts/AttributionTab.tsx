@@ -148,8 +148,10 @@ function BrinsonTable({ brinson }: { brinson: AttributionBrinson }) {
 function FactorStatCards({ factor, metrics }: { factor: AttributionFactor | null; metrics: RunData["metrics"] }) {
   const informationRatio = metrics?.information_ratio;
   const trackingError = metrics?.tracking_error;
+  const hasInformationRatio = informationRatio != null && Number.isFinite(informationRatio);
+  const hasTrackingError = trackingError != null && Number.isFinite(trackingError);
   const hasFactor = factor !== null;
-  if (!hasFactor && informationRatio === undefined && trackingError === undefined) return null;
+  if (!hasFactor && !hasInformationRatio && !hasTrackingError) return null;
 
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
@@ -165,14 +167,14 @@ function FactorStatCards({ factor, metrics }: { factor: AttributionFactor | null
           <AttrStat label={i18n.t("runDetail.attrRSquared")} value={factor.r_squared.toFixed(2)} />
         </>
       )}
-      {informationRatio !== undefined && (
+      {hasInformationRatio && (
         <AttrStat
           label={i18n.t("runDetail.attrInformationRatio")}
           value={`${informationRatio > 0 ? "+" : ""}${informationRatio.toFixed(2)}`}
           tone={signedTone(informationRatio)}
         />
       )}
-      {trackingError !== undefined && (
+      {hasTrackingError && (
         <AttrStat label={i18n.t("runDetail.attrTrackingError")} value={fmtPct(trackingError)} />
       )}
     </div>

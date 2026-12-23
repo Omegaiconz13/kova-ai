@@ -52,6 +52,9 @@ def compute(panel: dict) -> pd.DataFrame:
     up = (c > pc)
     up_part = s20.where(up, 0.0)
     dn_part = s20.where(~up, 0.0)
+    valid = c.notna() & pc.notna()
+    up_part = up_part.where(valid)
+    dn_part = dn_part.where(valid)
     u_sma = up_part.ewm(alpha=1.0 / 20.0, adjust=False).mean()
     d_sma = dn_part.ewm(alpha=1.0 / 20.0, adjust=False).mean()
     return safe_div(u_sma, u_sma + d_sma) * 100.0

@@ -23,7 +23,7 @@ from datetime import date
 from typing import Iterable, Iterator, Optional
 
 from src.br_data._download import br_date, decode_text, digits, fetch_bytes, to_float, zip_members
-from src.br_data.store import is_done, mark_done
+from src.br_data.store import done_rows, is_done, mark_done
 
 logger = logging.getLogger(__name__)
 
@@ -132,27 +132,48 @@ def _months(start: date, end: date) -> Iterable[tuple[int, int]]:
 def sync_register(conn: sqlite3.Connection) -> int:
     """Refresh the fund register (both layouts, best effort each)."""
     total = 0
-    legacy = fetch_bytes(f"{BASE_URL}/CAD/DADOS/cad_fi.csv", HOST_KEY)
-    if legacy is not None:
-        batch = list(parse_register(decode_text(legacy)))
-        conn.executemany(_UPSERT_FUND, batch)
-        total += len(batch)
-    current = fetch_bytes(f"{BASE_URL}/CAD/DADOS/registro_fundo_classe.zip", HOST_KEY)
-    if current is not None:
-        for name, raw in zip_members(current).items():
-            if name.lower().endswith(".csv") and "subclasse" not in name.lower():
-                batch = list(parse_register(decode_text(raw)))
-                conn.executemany(_UPSERT_FUND, batch)
-                total += len(batch)
+    try:
+        legacy = fetch_bytes(f"{BASE_URL}/CAD/DADOS/cad_fi.csv", HOST_KEY)
+        if legacy is not None:
+            batch = list(parse_register(decode_text(legacy)))
+            conn.executemany(_UPSERT_FUND, batch)
+            conn.commit()
+            total += len(batch)
+    except Exception as exc:  # noqa: BLE001 - keep the other layout going
+        logger.warning("cvm_funds: legacy register failed: %s", exc)
+        conn.rollback()
+    try:
+        current = fetch_bytes(f"{BASE_URL}/CAD/DADOS/registro_fundo_classe.zip", HOST_KEY)
+        if current is not None:
+            for name, raw in zip_members(current).items():
+                if name.lower().endswith(".csv") and "subclasse" not in name.lower():
+                    try:
+                        batch = list(parse_register(decode_text(raw)))
+                        conn.executemany(_UPSERT_FUND, batch)
+                        conn.commit()
+                        total += len(batch)
+                    except Exception as exc:  # noqa: BLE001 - one bad member must not abort
+                        logger.warning("cvm_funds: register member %s failed: %s", name, exc)
+                        conn.rollback()
+    except Exception as exc:  # noqa: BLE001 - legacy rows still commit
+        logger.warning("cvm_funds: current register failed: %s", exc)
+        conn.rollback()
     conn.commit()
     return total
+
+
+def _hist_completed(conn: sqlite3.Connection, year: int) -> bool:
+    """Whether the yearly archive was ingested with rows, so months can be skipped."""
+    rows = done_rows(conn, "cvm_fund_daily", f"HIST{year}")
+    return rows is not None and rows > 0
 
 
 def sync_daily(conn: sqlite3.Connection, start_year: int, today: date) -> int:
     """Fetch monthly reports; the last two months are always refreshed.
 
     CVM revises recent months, so only months older than that are recorded as
-    done. A month that 404s falls back to the yearly HIST archive once.
+    done. A month that 404s falls back to the yearly HIST archive once; the
+    monthly skip is only bypassed after a HIST archive ingested rows.
     """
     total = 0
     recent = {(today.year, today.month)}
@@ -161,23 +182,30 @@ def sync_daily(conn: sqlite3.Connection, start_year: int, today: date) -> int:
     hist_years_done: set[int] = set()
     for year, month in _months(date(start_year, 1, 1), today):
         item = f"{year}{month:02d}"
-        if (year, month) not in recent and is_done(conn, "cvm_fund_daily", item):
+        if (year, month) not in recent and (
+            is_done(conn, "cvm_fund_daily", item) or _hist_completed(conn, year)
+        ):
             continue
-        payload = fetch_bytes(f"{BASE_URL}/DOC/INF_DIARIO/DADOS/inf_diario_fi_{item}.zip", HOST_KEY)
-        if payload is None:
-            if year in hist_years_done or is_done(conn, "cvm_fund_daily", f"HIST{year}"):
+        try:
+            payload = fetch_bytes(f"{BASE_URL}/DOC/INF_DIARIO/DADOS/inf_diario_fi_{item}.zip", HOST_KEY)
+            if payload is None:
+                if year in hist_years_done or _hist_completed(conn, year):
+                    continue
+                hist_years_done.add(year)
+                hist = fetch_bytes(f"{BASE_URL}/DOC/INF_DIARIO/DADOS/HIST/inf_diario_fi_{year}.zip", HOST_KEY)
+                if hist is not None:
+                    rows = ingest_daily_zip(conn, hist)
+                    if rows > 0:
+                        mark_done(conn, "cvm_fund_daily", f"HIST{year}", rows)
+                    conn.commit()
+                    total += rows
                 continue
-            hist = fetch_bytes(f"{BASE_URL}/DOC/INF_DIARIO/DADOS/HIST/inf_diario_fi_{year}.zip", HOST_KEY)
-            hist_years_done.add(year)
-            if hist is not None:
-                rows = ingest_daily_zip(conn, hist)
-                mark_done(conn, "cvm_fund_daily", f"HIST{year}", rows)
-                conn.commit()
-                total += rows
-            continue
-        rows = ingest_daily_zip(conn, payload)
-        if (year, month) not in recent:
-            mark_done(conn, "cvm_fund_daily", item, rows)
-        conn.commit()
-        total += rows
+            rows = ingest_daily_zip(conn, payload)
+            if (year, month) not in recent:
+                mark_done(conn, "cvm_fund_daily", item, rows)
+            conn.commit()
+            total += rows
+        except Exception as exc:  # noqa: BLE001 - one bad month must not abort the sync
+            logger.warning("cvm_funds: %s failed: %s", item, exc)
+            conn.rollback()
     return total

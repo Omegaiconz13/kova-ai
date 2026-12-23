@@ -14,7 +14,7 @@ from src.factors.base import safe_div
 __alpha_meta__ = {
     'id': 'qlib158_roc10',
     'theme': ['momentum'],
-    'formula_latex': '\\\\mathrm{close}_{{t-10}} / \\\\mathrm{close}_t',
+    'formula_latex': r'\mathrm{close}_{{t-10}} / \mathrm{close}_t',
     'columns_required': ['close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

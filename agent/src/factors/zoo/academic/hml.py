@@ -31,15 +31,15 @@ __alpha_meta__ = {
     'columns_required': ['close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk'],
     'frequency': ['1d'],
-    'decay_horizon': 60,
+    'decay_horizon': 252,
     'min_warmup_bars': 253,
     'notes': (
         '[PRICE PROXY] for the Fama-French (1993) HML (High Minus Low) value factor. '
         'The original definition uses book-to-market ratio from fundamental data; here '
         'we use the negative 252-day total return as a long-term reversal proxy, then '
         'cross-sectional z-score per date for long-short ranking. Top z-scores = '
-        'long-term underperformers (deeper value). Canonical 252d window; declared '
-        'decay_horizon=60 due to registry schema cap (le=60); real signal horizon=252.'
+        'long-term underperformers (deeper value). Canonical 252d window; signal '
+        'horizon=252.'
     ),
 }
 

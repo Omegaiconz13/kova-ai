@@ -590,3 +590,21 @@ def test_drawdown_distribution_analysis_multiple_episodes():
     assert episodes[1]["max_depth"] == pytest.approx(0.10)
     assert episodes[2]["recovered"] is False
     assert episodes[2]["max_depth"] == pytest.approx(0.10)
+
+
+@pytest.mark.parametrize("threshold_pct", [50.1, 95.0])
+def test_fit_gpd_tail_rejects_a_threshold_above_half_the_sample(threshold_pct):
+    with pytest.raises(ValueError, match="threshold_pct"):
+        fit_gpd_tail(FIXED_RETURNS, threshold_pct=threshold_pct)
+
+
+def test_fit_gpd_tail_accepts_the_half_sample_boundary():
+    fit = fit_gpd_tail(FIXED_RETURNS, threshold_pct=50.0)
+    assert fit["n_exceedances"] == 10
+
+
+@pytest.mark.parametrize("fn", [historical_var, parametric_var, historical_cvar])
+@pytest.mark.parametrize("horizon", [float("nan"), 1.5, True, False, "2"])
+def test_horizon_must_be_a_positive_integer(fn, horizon):
+    with pytest.raises(ValueError, match="horizon"):
+        fn(FIXED_RETURNS, horizon=horizon)

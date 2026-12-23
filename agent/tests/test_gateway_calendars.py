@@ -115,3 +115,91 @@ def test_closed_interval_needs_no_source_and_does_not_fabricate_price(monkeypatc
     values, meta = fetch_chunk("AAPL.US", "2026-11-14", "2026-11-15", "1m")
     assert values == [] and meta["source"] is None and meta["coverage_verified"]
     assert meta["coverage"] == "exchange_closed_interval"
+
+
+def test_exchange_clock_sentinel_stays_unverified_instead_of_raising():
+    value = rows(pd.date_range("2026-11-12 09:30", "2026-11-12 16:00", freq="5min", inclusive="left"))
+    kept, meta = validate(
+        value,
+        "us_equity",
+        "2026-11-12",
+        "2026-11-12",
+        "5m",
+        {"source": "yfinance", "timezone": "exchange", "timestamp_basis": "bar_open"},
+    )
+    assert kept == value and not meta["coverage_verified"]
+    assert meta["coverage"] == "source_timestamp_semantics_unverified"
+
+
+@pytest.mark.parametrize(
+    ("market", "venue", "name"),
+    [
+        ("a_share", None, "XSHG"),
+        ("india_equity", None, "XBOM"),
+        ("kr_equity", None, "XKRX"),
+        ("br_equity", None, "BVMF"),
+        ("taiwan_equity", None, "XTAI"),
+        ("ar_equity", None, "XBUE"),
+        ("europe_equity", "DE", "XETR"),
+        ("futures", "CME", "CMES"),
+    ],
+)
+def test_declared_calendars_cover_markets_beyond_the_original_five(market, venue, name):
+    from src.data_gateway.calendars import schedule
+
+    found = schedule(market, "2026-11-12", "2026-11-12", venue=venue)
+    assert found is not None and found[0] == name and len(found[2]) == 1
+
+
+def test_settled_uses_exchange_close_for_a_share_and_venue_scoped_europe():
+    from datetime import date, datetime, timezone
+    from src.data_gateway.calendars import schedule, settled
+
+    after_close = datetime(2026, 12, 23, 8, 0, tzinfo=timezone.utc)  # 16:00 CST, XSHG closed 15:00
+    before_close = datetime(2026, 12, 23, 6, 0, tzinfo=timezone.utc)  # 14:00 CST
+    assert settled("a_share", date(2026, 12, 23), now=after_close) is True
+    frame = schedule("a_share", "2026-12-23", "2026-12-23")
+    assert settled("a_share", date(2026, 12, 23), now=before_close, prepared=frame) is False
+
+    # XETR closes 16:30 UTC on 2026-12-23 (winter CET).
+    assert settled(
+        "europe_equity", date(2026, 12, 23), now=datetime(2026, 12, 23, 18, 0, tzinfo=timezone.utc), venue="DE"
+    ) is True
+    europe = schedule("europe_equity", "2026-12-23", "2026-12-23", venue="DE")
+    assert settled(
+        "europe_equity", date(2026, 12, 23), now=datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc),
+        prepared=europe, venue="DE",
+    ) is False
+
+
+@pytest.mark.parametrize(
+    ("market", "code", "venue", "day_offset"),
+    [
+        ("futures", "IF2406.CFFEX", "CFFEX", 1),
+        ("futures", "CF501.CZCE", "CZCE", 1),
+        ("futures", "M2409.DCE", "DCE", 1),
+        ("futures", "RB2410.SHFE", "SHFE", 1),
+        ("futures", "SC2409.INE", "INE", 1),
+        ("vietnam_equity", "VIC.VN", None, 1),
+        ("europe_equity", "SAP", None, 0),
+        ("futures", "ESZ4", None, 0),
+    ],
+)
+def test_markets_without_an_exchange_calendar_stay_clock_only(market, code, venue, day_offset):
+    from datetime import date, datetime, timedelta, timezone
+    from src.data_gateway.calendars import exchange_today, schedule, settled, venue_for
+
+    assert venue_for(market, code) == venue
+    assert schedule(market, "2026-11-12", "2026-11-12", venue=venue) is None
+    # Declared zones still pick the exchange-local date: 17:00 UTC is already the
+    # next day in Shanghai and Ho Chi Minh, while un-scoped markets fall back to UTC.
+    assert exchange_today(
+        market, now=datetime(2026, 11, 12, 17, 0, tzinfo=timezone.utc), venue=venue
+    ) == date(2026, 11, 12) + timedelta(days=day_offset)
+    # Without a calendar, settlement falls back to the local date only.
+    assert settled(
+        market, date(2026, 11, 12), now=datetime(2026, 11, 14, 0, 0, tzinfo=timezone.utc), venue=venue
+    ) is True
+    assert settled(
+        market, date(2026, 11, 12), now=datetime(2026, 11, 12, 12, 0, tzinfo=timezone.utc), venue=venue
+    ) is False

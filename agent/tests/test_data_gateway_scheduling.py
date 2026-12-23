@@ -508,6 +508,34 @@ def test_batch_keeps_successful_rows_when_first_symbol_is_missing(tmp_path, monk
         gateway.close()
 
 
+def test_cancelled_inflight_scan_does_not_block_next_job():
+    entered, release = threading.Event(), threading.Event()
+    config = replace(Config(Path("/tmp/unused")), cooldown=30, scan_spacing=0.001)
+
+    def bars(**params):
+        codes = params["codes"]
+        if "AAPL.US" in codes:
+            entered.set()
+            release.wait(2)
+            return {"ok": False, "retry_after_seconds": 30, "error": "source_busy"}
+        return {"ok": True, "data": {"_provenance": {code: {} for code in codes}}}
+
+    queue = ScanQueue(SimpleNamespace(config=config, bars=bars))
+    try:
+        first = queue.create(["AAPL.US"], start_date="2026-01-01", end_date="2026-01-03")
+        assert entered.wait(1)
+        second = queue.create(["MSFT.US"], start_date="2026-01-01", end_date="2026-01-03")
+        queue.cancel(first["id"])
+        release.set()
+        until = time.monotonic() + 1
+        while time.monotonic() < until and queue.status(second["id"])["state"] != "complete":
+            time.sleep(0.01)
+        assert queue.status(second["id"])["state"] == "complete"
+    finally:
+        release.set()
+        queue.close()
+
+
 def test_scan_respects_short_capacity_retry_without_weakening_network_backoff():
     config = replace(Config(Path("/tmp/unused")), cooldown=30, scan_spacing=0.001)
     calls = []

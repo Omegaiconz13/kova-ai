@@ -319,7 +319,9 @@ def violation_indicator(
     Returns:
         Boolean array, True where ``return < -var``. Equality is not a breach:
         a loss exactly equal to VaR is the level the model promised, not an
-        excess of it.
+        excess of it. Non-finite return/VaR pairs are dropped (see
+        :func:`_align`), so the array is shorter than the input whenever any
+        pair is non-finite; it holds one flag per surviving pair in input order.
 
     Raises:
         ValueError: If the inputs cannot be aligned (see :func:`_align`).

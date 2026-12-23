@@ -15,7 +15,7 @@ from src.factors.base import ts_corr
 __alpha_meta__ = {
     'id': 'qlib158_corr60',
     'theme': ['volume', 'microstructure'],
-    'formula_latex': '\\\\mathrm{ts\\\\_corr}(\\\\mathrm{close}, \\\\log(\\\\mathrm{volume}+1), 60)',
+    'formula_latex': r'\mathrm{ts\_corr}(\mathrm{close}, \log(\mathrm{volume}+1), 60)',
     'columns_required': ['close', 'volume'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

@@ -386,19 +386,33 @@ def test_run_bench_strict_random_control_false_is_explicit_opt_out(
 # ── Regression tests for the 2026-05-26 code review findings ────────────────
 
 
-def test_oos_train_test_split_does_not_double_count_boundary() -> None:
-    """Regression for A1: ``.loc[:t]`` and ``.loc[t:]`` both inclusive."""
-    idx = pd.date_range("2024-01-01", periods=80, freq="D")
-    series = pd.Series(np.linspace(-1.0, 1.0, 80), index=idx)
-    boundary = pd.Timestamp("2024-02-15")  # exists in the index
-    # Use the same convention as run_bench_strict: train inclusive,
-    # test strictly after the boundary.
-    train = series[series.index <= boundary]
-    test = series[series.index > boundary]
-    assert len(train) + len(test) == len(series)
-    # Crucially, the boundary date appears once across the two buckets.
-    assert (boundary in train.index) is True
-    assert (boundary in test.index) is False
+def test_oos_train_test_split_does_not_double_count_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression for A1: the runner splits train-inclusive, test-exclusive."""
+    _stub_panel(monkeypatch, n_rows=120)
+    boundary = pd.Timestamp("2024-02-15")
+    result = run_bench_strict(
+        zoo="alpha101",
+        universe="csi300",
+        period="2024-2024",
+        random_control=False,
+        oos_split=str(boundary.date()),
+        registry=_StubRegistry(panel={}),
+    )
+
+    assert result["status"] == "ok"
+    assert result["rows"]
+    panel_dates = pd.date_range("2024-01-01", periods=120, freq="D")
+    ic_dates = panel_dates[:-1]  # shift(-1) drops the last bar
+    assert boundary in ic_dates
+    expected_train = int((ic_dates <= boundary).sum())
+    expected_test = int((ic_dates > boundary).sum())
+    for row in result["rows"]:
+        assert row["ic_count"] == len(ic_dates)
+        assert row["ic_count_train"] == expected_train
+        assert row["ic_count_test"] == expected_test
+        assert row["ic_count_train"] + row["ic_count_test"] == row["ic_count"]
 
 
 def test_shuffle_handles_inf_like_nan() -> None:
@@ -855,3 +869,110 @@ def test_run_bench_strict_prepares_the_panel_like_run_bench(
     )
     assert sorted(r["id"] for r in strict["rows"]) == ["needs_sector", "price"]
     assert not any("sector" in s["reason"] for s in strict["skipped"])
+
+
+class _ExtrasRegistry:
+    def list(self, *, zoo: str) -> list[str]:  # noqa: ARG002
+        return ["extras_alpha"]
+
+    def get(self, aid: str) -> Any:  # noqa: ARG002
+        class _Handle:
+            meta = {
+                "theme": ["test"],
+                "formula_latex": "x",
+                "columns_required": ["close"],
+                "extras_required": ["mkt_ret"],
+                "requires_sector": True,
+            }
+
+        return _Handle()
+
+    def compute(self, aid: str, panel: dict[str, pd.DataFrame]) -> pd.DataFrame:  # noqa: ARG002
+        return panel["close"].pct_change(5)
+
+
+def test_bench_runners_include_extras_and_sector_in_required_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.factors.bench_runner import run_bench
+
+    panel = _planted_signal_panel()
+    for module in ("bench_runner", "bench_runner_strict"):
+        monkeypatch.setattr(
+            f"src.factors.{module}._load_universe_panel", lambda u, p: panel
+        )  # noqa: ARG005
+        monkeypatch.setattr(
+            f"src.factors.{module}._compute_forward_returns",
+            lambda p, horizon=1: p["close"].pct_change().shift(-1),
+        )
+
+    normal = run_bench(
+        zoo="alpha101",
+        universe="mock",
+        period="2024-2024",
+        registry=_ExtrasRegistry(),
+    )
+    strict = run_bench_strict(
+        zoo="alpha101",
+        universe="mock",
+        period="2024-2024",
+        random_control=False,
+        registry=_ExtrasRegistry(),
+    )
+
+    for result in (normal, strict):
+        assert result["status"] == "ok"
+        fields = {
+            item["field"]
+            for item in result["meta"]["data_availability"]["fields"]
+        }
+        assert {"close", "mkt_ret", "sector"} <= fields
+
+
+def test_run_bench_rejects_negative_top_before_panel_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from src.factors.bench_runner import run_bench
+
+    fetch = Mock()
+    monkeypatch.setattr("src.factors.bench_runner._load_universe_panel", fetch)
+    result = run_bench(
+        zoo="alpha101",
+        universe="mock",
+        period="2024-2024",
+        top=-1,
+        registry=_StubRegistry(panel={}),
+    )
+
+    assert result["status"] == "error"
+    assert "top" in result["error"]
+    fetch.assert_not_called()
+
+
+@pytest.mark.parametrize("top", [0, 1])
+def test_run_bench_caps_dead_examples_by_top(
+    monkeypatch: pytest.MonkeyPatch, top: int
+) -> None:
+    from src.factors.bench_runner import run_bench
+
+    panel = _planted_signal_panel()
+    monkeypatch.setattr(
+        "src.factors.bench_runner._load_universe_panel", lambda u, p: panel
+    )  # noqa: ARG005
+    monkeypatch.setattr(
+        "src.factors.bench_runner._compute_forward_returns",
+        lambda p, horizon=1: p["close"].pct_change().shift(-1),
+    )
+    result = run_bench(
+        zoo="alpha101",
+        universe="mock",
+        period="2024-2024",
+        top=top,
+        registry=_StubRegistry(panel={}),
+    )
+
+    assert result["status"] == "ok"
+    assert len(result["top5_by_ir"]) == top
+    assert len(result["dead_examples"]) == top

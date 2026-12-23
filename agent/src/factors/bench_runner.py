@@ -218,6 +218,12 @@ def run_bench(
         entry["wall_seconds"] = round(time.monotonic() - start, 2)
         return entry
 
+    if isinstance(top, bool) or not isinstance(top, int) or top < 0:
+        entry["status"] = "error"
+        entry["error"] = f"top must be a non-negative integer, got {top!r}"
+        entry["wall_seconds"] = round(time.monotonic() - start, 2)
+        return entry
+
     reg = registry if registry is not None else get_default_registry()
     alpha_ids = reg.list(zoo=zoo)
     if not alpha_ids:
@@ -405,13 +411,14 @@ def run_bench(
         except Exception:  # noqa: BLE001
             universe_meta = {"raw": str(universe_meta_raw)}
 
-    required_fields = sorted(
-        {
-            str(column)
-            for aid in alpha_ids
-            for column in (reg.get(aid).meta or {}).get("columns_required", [])
-        }
-    )
+    required_fields: set[str] = set()
+    for aid in alpha_ids:
+        meta = reg.get(aid).meta or {}
+        required_fields.update(str(column) for column in meta.get("columns_required", []))
+        required_fields.update(str(column) for column in meta.get("extras_required", []))
+        if meta.get("requires_sector"):
+            required_fields.add("sector")
+    required_fields = sorted(required_fields)
     universe_meta["data_availability"] = build_availability_contract(
         panel,
         universe=universe,
@@ -491,7 +498,7 @@ def run_bench(
             "dead": counts["dead"],
             "by_theme": theme_breakdown(rows),
             "top5_by_ir": [_slim(r) for r in rows_by_ir[: min(5, top)]],
-            "dead_examples": [_slim(r) for r in rows_by_ic[:5]],
+            "dead_examples": [_slim(r) for r in rows_by_ic[: min(5, top)]],
             "rows": rows,
             "skipped": skipped,
             "meta": universe_meta,

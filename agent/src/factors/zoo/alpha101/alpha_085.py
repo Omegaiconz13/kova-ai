@@ -63,5 +63,9 @@ def compute(panel: dict) -> pd.DataFrame:
     mix = high * 0.876703 + close * (1.0 - 0.876703)
     lhs = rank(ts_corr(mix, adv30, 10))
     rhs = rank(ts_corr(ts_rank((high + low) / 2.0, 4), ts_rank(volume, 10), 7))
-    out = lhs * rhs
+    arr_l = lhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr_r = rhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr = np.power(arr_l, arr_r)
+    arr[np.isnan(arr_l) | np.isnan(arr_r)] = np.nan
+    out = pd.DataFrame(arr, index=lhs.index, columns=lhs.columns)
     return out

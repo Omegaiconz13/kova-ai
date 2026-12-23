@@ -14,7 +14,7 @@ from src.factors.base import ts_rank, rank
 __alpha_meta__ = {
     'id': 'qlib158_rank20',
     'theme': ['momentum'],
-    'formula_latex': '\\\\mathrm{ts\\\\_rank}(\\\\mathrm{close}, 20)',
+    'formula_latex': r'\mathrm{ts\_rank}(\mathrm{close}, 20)',
     'columns_required': ['close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

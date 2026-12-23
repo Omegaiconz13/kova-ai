@@ -155,7 +155,13 @@ def _panel_window(panel: Mapping[str, Any]) -> dict[str, str | None]:
 def _validation(value: Any) -> dict[str, Any]:
     if not hasattr(value, "notna") or not hasattr(value, "shape"):
         return {"present": value is not None}
-    rows, columns = value.shape[:2]
+    shape = value.shape
+    if len(shape) == 1:
+        rows, columns = int(shape[0]), 1
+    elif len(shape) >= 2:
+        rows, columns = int(shape[0]), int(shape[1])
+    else:
+        return {"present": value is not None}
     cells = rows * columns
     if cells == 0:
         return {"present": False, "rows": rows, "symbols": columns, "non_null_ratio": 0.0}

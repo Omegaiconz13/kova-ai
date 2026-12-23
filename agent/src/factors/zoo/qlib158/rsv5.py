@@ -14,7 +14,7 @@ from src.factors.base import safe_div, ts_max, ts_min
 __alpha_meta__ = {
     'id': 'qlib158_rsv5',
     'theme': ['momentum'],
-    'formula_latex': '(\\\\mathrm{close} - \\\\mathrm{ts\\\\_min}(\\\\mathrm{low}, 5)) / (\\\\mathrm{ts\\\\_max}(\\\\mathrm{high}, 5) - \\\\mathrm{ts\\\\_min}(\\\\mathrm{low}, 5))',
+    'formula_latex': r'(\mathrm{close} - \mathrm{ts\_min}(\mathrm{low}, 5)) / (\mathrm{ts\_max}(\mathrm{high}, 5) - \mathrm{ts\_min}(\mathrm{low}, 5))',
     'columns_required': ['high', 'low', 'close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

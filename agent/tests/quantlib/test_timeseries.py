@@ -656,9 +656,10 @@ def test_fit_garch_return_shape():
 
     assert set(result) == {
         "omega", "alpha", "beta", "persistence", "long_run_vol",
-        "current_vol", "forecast_vol", "horizon", "aic", "bic",
+        "current_vol", "forecast_vol", "horizon", "aic", "bic", "converged",
     }
     assert len(result["forecast_vol"]) == 3
+    assert result["converged"] is True
 
 
 def test_fit_garch_rejects_a_non_positive_horizon():
@@ -904,3 +905,138 @@ def test_ornstein_uhlenbeck_input_validation():
 
     with pytest.raises(ValueError, match="constant"):
         fit_ornstein_uhlenbeck(pd.Series([5.0, 5.0, 5.0, 5.0]))
+
+
+def test_ornstein_uhlenbeck_non_positive_ar1_keeps_finite_stationary_variance(monkeypatch):
+    import types
+
+    from src.quantlib import timeseries
+
+    series = pd.Series([1.0, 2.0, 1.5, 2.5, 1.0, 2.0])
+    for b in (-0.5, 0.0):
+        monkeypatch.setattr(
+            timeseries,
+            "_require",
+            lambda *args: types.SimpleNamespace(add_constant=lambda frame: frame),
+        )
+        monkeypatch.setattr(timeseries, "_ols_params", lambda y, x, b=b: np.array([1.0, b]))
+        result = fit_ornstein_uhlenbeck(series, dt=1.0)
+        frame = pd.concat({"curr": series, "lag": series.shift(1)}, axis=1).dropna()
+        residuals = frame["curr"] - (1.0 + b * frame["lag"])
+        sigma_eps_sq = float(np.sum(residuals**2) / (len(frame) - 2))
+        expected = sigma_eps_sq / (1.0 - b**2)
+        assert result["stationary_variance"] == pytest.approx(expected)
+        assert result["stationary_std"] == pytest.approx(np.sqrt(expected))
+        assert result["is_mean_reverting"] is False
+        assert np.isnan(result["theta"])
+        assert result["half_life"] == float("inf")
+
+
+class _FakeGarchForecast:
+    def __init__(self, variance):
+        self.variance = type("Variance", (), {"values": np.array([variance], dtype=float)})()
+
+
+class _FakeGarchResult:
+    def __init__(self, params, *, converged=True, variance=(0.01, 0.02, 0.03)):
+        self.params = params
+        self.converged = converged
+        self.conditional_volatility = np.array([1.0, 2.0], dtype=float)
+        self._variance = variance
+        self.aic = 1.0
+        self.bic = 2.0
+
+    def forecast(self, horizon, reindex=False):
+        return _FakeGarchForecast(self._variance[:horizon])
+
+
+class _FakeGarchModel:
+    def __init__(self, result):
+        self._result = result
+
+    def fit(self, disp="off"):
+        return self._result
+
+
+def _fake_arch(monkeypatch, result):
+    import types
+
+    from src.quantlib import timeseries
+
+    module = types.SimpleNamespace(arch_model=lambda *args, **kwargs: _FakeGarchModel(result))
+    monkeypatch.setattr(timeseries, "_require", lambda *args: module)
+
+
+def test_fit_garch_reports_convergence_and_fraction_squared_omega(monkeypatch):
+    params = {"omega": 0.05, "alpha[1]": 0.10, "beta[1]": 0.85}
+    _fake_arch(monkeypatch, _FakeGarchResult(params))
+    result = fit_garch(pd.Series(np.random.default_rng(1).standard_normal(100) * 0.01), horizon=3)
+    assert result["converged"] is True
+    assert result["omega"] == pytest.approx(0.05 / 10000.0)
+    assert result["long_run_vol"] == pytest.approx(
+        np.sqrt((0.05 / 10000.0) / (1.0 - 0.95))
+    )
+    assert result["current_vol"] == pytest.approx(0.02)
+    assert result["forecast_vol"] == pytest.approx(np.sqrt([0.01, 0.02, 0.03]) / 100.0)
+
+
+def test_fit_garch_marks_non_converged_and_non_finite_fits(monkeypatch):
+    params = {"omega": 0.05, "alpha[1]": 0.10, "beta[1]": 0.85}
+    _fake_arch(monkeypatch, _FakeGarchResult(params, converged=False))
+    result = fit_garch(pd.Series(np.random.default_rng(2).standard_normal(100) * 0.01), horizon=2)
+    assert result["converged"] is False
+
+    bad_params = {"omega": float("nan"), "alpha[1]": 0.10, "beta[1]": 0.85}
+    _fake_arch(monkeypatch, _FakeGarchResult(bad_params, converged=True))
+    result = fit_garch(pd.Series(np.random.default_rng(3).standard_normal(100) * 0.01), horizon=2)
+    assert result["converged"] is False
+    assert np.isnan(result["omega"])
+
+
+def test_fit_garch_falls_back_to_retvals_when_result_has_no_converged_attribute(monkeypatch):
+    params = {"omega": 0.05, "alpha[1]": 0.10, "beta[1]": 0.85}
+
+    class _RetvalResult(_FakeGarchResult):
+        def __init__(self, retvals):
+            super().__init__(params)
+            del self.converged
+            self.mle_retvals = retvals
+
+    series = pd.Series(np.random.default_rng(4).standard_normal(100) * 0.01)
+    for retvals, expected in [({"converged": True}, True), ({"converged": False}, False), ({}, False)]:
+        _fake_arch(monkeypatch, _RetvalResult(retvals))
+        assert fit_garch(series, horizon=2)["converged"] is expected
+
+    class _OptimizationOutputResult(_FakeGarchResult):
+        def __init__(self, output):
+            super().__init__(params)
+            del self.converged
+            self.optimization_output = output
+
+    _fake_arch(monkeypatch, _OptimizationOutputResult({"success": True}))
+    assert fit_garch(series, horizon=2)["converged"] is True
+
+    class _ConvergenceFlagResult(_FakeGarchResult):
+        def __init__(self, flag):
+            super().__init__(params)
+            del self.converged
+            self.convergence_flag = flag
+
+    for flag, expected_result in [(0, True), (1, False)]:
+        _fake_arch(monkeypatch, _ConvergenceFlagResult(flag))
+        assert fit_garch(series, horizon=2)["converged"] is expected_result
+
+    class _OptimizeResult:
+        def __init__(self, success):
+            self.success = success
+
+    class _OptimizeResultWrapper(_FakeGarchResult):
+        def __init__(self, success):
+            super().__init__(params)
+            del self.converged
+            self.optimization_result = _OptimizeResult(success)
+
+    _fake_arch(monkeypatch, _OptimizeResultWrapper(True))
+    assert fit_garch(series, horizon=2)["converged"] is True
+    _fake_arch(monkeypatch, _OptimizeResultWrapper(False))
+    assert fit_garch(series, horizon=2)["converged"] is False

@@ -68,5 +68,9 @@ def compute(panel: dict) -> pd.DataFrame:
     mix = low * 0.352233 + vwap * (1.0 - 0.352233)
     lhs = rank(ts_corr(rolling_sum(mix, 20), rolling_sum(adv40, 20), 7))
     rhs = rank(ts_corr(rank(vwap), rank(volume), 6))
-    out = lhs * rhs
+    arr_l = lhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr_r = rhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr = np.power(arr_l, arr_r)
+    arr[np.isnan(arr_l) | np.isnan(arr_r)] = np.nan
+    out = pd.DataFrame(arr, index=lhs.index, columns=lhs.columns)
     return out

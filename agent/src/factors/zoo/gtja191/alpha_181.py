@@ -71,10 +71,10 @@ def compute(panel):
         )
     c = panel["close"]
     bench = _bench_close()
-    br = safe_div(bench, bench.shift(1)) - 1.0
     cr = safe_div(c, c.shift(1)) - 1.0
-    diff = (cr - ts_mean(cr, 20)) - (br - ts_mean(br, 20)) ** 2
+    bdev = bench - ts_mean(bench, 20)
+    diff = (cr - ts_mean(cr, 20)) - bdev ** 2
     num = diff.rolling(20).sum()
-    den = ((br - ts_mean(br, 20)) ** 3).rolling(20).sum()
+    den = (bdev ** 3).rolling(20).sum()
     out = safe_div(num, den)
     return out

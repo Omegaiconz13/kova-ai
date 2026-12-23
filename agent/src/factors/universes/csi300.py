@@ -114,26 +114,27 @@ def load_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
             frame = weights.copy()
             frame["trade_date"] = pd.to_datetime(frame["trade_date"], errors="coerce")
             frame = frame.dropna(subset=["trade_date", "con_code"])
-            constituent_source_date = str(weights["trade_date"].max())
-            # Every name that was a member at any point in the window, so the
-            # panel can carry a name that later left the index.
-            codes = sorted(frame["con_code"].astype(str).unique())
-            membership = (
-                frame.assign(_member=True)
-                .pivot_table(
-                    index="trade_date",
-                    columns="con_code",
-                    values="_member",
-                    aggfunc="first",
+            if not frame.empty:
+                constituent_source_date = str(weights["trade_date"].max())
+                # Every name that was a member at any point in the window, so the
+                # panel can carry a name that later left the index.
+                codes = sorted(frame["con_code"].astype(str).unique())
+                membership = (
+                    frame.assign(_member=True)
+                    .pivot_table(
+                        index="trade_date",
+                        columns="con_code",
+                        values="_member",
+                        aggfunc="first",
+                    )
+                    .notna()
+                    .sort_index()
                 )
-                .notna()
-                .sort_index()
-            )
-            logger.info(
-                "csi300: %d names ever a member across %d roster snapshots",
-                len(codes),
-                len(membership),
-            )
+                logger.info(
+                    "csi300: %d names ever a member across %d roster snapshots",
+                    len(codes),
+                    len(membership),
+                )
     except Exception as exc:  # noqa: BLE001
         logger.warning("csi300 index_weight failed (%s); using fallback list", exc)
 
@@ -141,6 +142,7 @@ def load_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
         codes = list(_FALLBACK_CODES)
         constituent_source = "hand-picked fallback"
         constituent_source_date = None
+        membership = None
         logger.warning("csi300: using %d-name fallback (degraded run)", len(codes))
 
     # Fetch raw daily in parallel — we need ``amount`` which the standard
@@ -215,7 +217,6 @@ def load_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
             .reindex(index=panel["close"].index.union(membership.index))
             .ffill()
             .reindex(panel["close"].index)
-            .bfill()
             .fillna(False)
             .astype(bool)
         )
@@ -223,12 +224,13 @@ def load_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
             if isinstance(frame, pd.DataFrame):
                 panel[key] = frame.where(mask)
 
+    pit_membership = membership is not None
     panel["_meta"] = {
         "universe": "csi300",
         # True only on the degraded path: the hand-picked fallback is a
         # survivor-selected static roster with no point-in-time membership.
-        "survivorship_bias": membership is None,
-        "pit_membership": membership is not None,
+        "survivorship_bias": not pit_membership,
+        "pit_membership": pit_membership,
         "degraded": constituent_source != "tushare index_weight",
         "constituent_source": constituent_source,
         "constituent_source_date": constituent_source_date,

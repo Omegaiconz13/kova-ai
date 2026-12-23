@@ -35,6 +35,10 @@ logger = logging.getLogger(__name__)
 HOST_KEY = "b3_cotahist"
 BASE_URL = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist"
 FIRST_YEAR = 1986
+#: A 404 on a weekday this recent may mean the daily file is not published yet
+#: (B3 publishes after the close and a sync can run before that), so only an
+#: older 404 is recorded as a confirmed non-trading day.
+_MISSING_FILE_GRACE = timedelta(days=2)
 
 _COLUMNS = (
     "trade_date", "ticker", "bdi", "market_type", "short_name", "spec",
@@ -159,8 +163,12 @@ def sync(conn: sqlite3.Connection, start_year: int, today: date) -> int:
 
     Past years are fetched once (tracked in ``sync_log``). The current year is
     fetched as one yearly file on first run, then topped up with the small
-    daily files for every weekday after the last stored date (holidays answer
-    404 and are skipped).
+    daily files for every weekday of the year that has no stored rows and no
+    completed ``sync_log`` entry. A day whose download fails is left unmarked,
+    so the next sync retries it instead of advancing past the hole. A 404 is
+    recorded as done with zero rows only once it is at least
+    :data:`_MISSING_FILE_GRACE` old: a recent 404 can be a file B3 has not
+    published yet and is retried on the next sync.
     """
     start_year = max(start_year, FIRST_YEAR)
     total = 0
@@ -169,29 +177,57 @@ def sync(conn: sqlite3.Connection, start_year: int, today: date) -> int:
         if is_done(conn, "cotahist", item):
             continue
         logger.info("cotahist: downloading %s", item)
-        payload = fetch_bytes(f"{BASE_URL}/COTAHIST_A{year}.ZIP", HOST_KEY)
-        if payload is None:
-            logger.warning("cotahist: %s not published", item)
-            continue
-        rows = ingest_zip(conn, payload)
-        mark_done(conn, "cotahist", item, rows)
-        conn.commit()
-        total += rows
+        try:
+            payload = fetch_bytes(f"{BASE_URL}/COTAHIST_A{year}.ZIP", HOST_KEY)
+            if payload is None:
+                logger.warning("cotahist: %s not published", item)
+                continue
+            rows = ingest_zip(conn, payload)
+            mark_done(conn, "cotahist", item, rows)
+            conn.commit()
+            total += rows
+        except Exception as exc:  # noqa: BLE001 - one bad year must not abort the sync
+            logger.warning("cotahist: %s failed: %s", item, exc)
+            conn.rollback()
 
     last = _last_date(conn)
     if last is None or last.year < today.year:
-        logger.info("cotahist: downloading A%s (year to date)", today.year)
-        payload = fetch_bytes(f"{BASE_URL}/COTAHIST_A{today.year}.ZIP", HOST_KEY)
-        if payload is not None:
-            total += ingest_zip(conn, payload)
-            conn.commit()
+        item = f"A{today.year}"
+        logger.info("cotahist: downloading %s (year to date)", item)
+        try:
+            payload = fetch_bytes(f"{BASE_URL}/COTAHIST_A{today.year}.ZIP", HOST_KEY)
+            if payload is not None:
+                total += ingest_zip(conn, payload)
+                conn.commit()
+        except Exception as exc:  # noqa: BLE001 - daily files can still top up
+            logger.warning("cotahist: %s failed: %s", item, exc)
+            conn.rollback()
         last = _last_date(conn)
 
     if last is not None and last.year == today.year:
-        for day in _weekdays(last + timedelta(days=1), today):
-            payload = fetch_bytes(f"{BASE_URL}/COTAHIST_D{day:%d%m%Y}.ZIP", HOST_KEY)
-            if payload is None:
+        stored = {
+            row[0]
+            for row in conn.execute(
+                "SELECT DISTINCT trade_date FROM b3_quotes WHERE trade_date >= ?",
+                (f"{today.year}-01-01",),
+            )
+        }
+        for day in _weekdays(date(today.year, 1, 1), today):
+            item = f"D{day:%d%m%Y}"
+            if day.isoformat() in stored or is_done(conn, "cotahist", item):
                 continue
-            total += ingest_zip(conn, payload)
-            conn.commit()
+            try:
+                payload = fetch_bytes(f"{BASE_URL}/COTAHIST_D{day:%d%m%Y}.ZIP", HOST_KEY)
+                if payload is None:
+                    if day <= today - _MISSING_FILE_GRACE:
+                        mark_done(conn, "cotahist", item, 0)
+                        conn.commit()
+                    continue
+                rows = ingest_zip(conn, payload)
+                mark_done(conn, "cotahist", item, rows)
+                conn.commit()
+                total += rows
+            except Exception as exc:  # noqa: BLE001 - one bad day must not abort the sync
+                logger.warning("cotahist: %s failed: %s", item, exc)
+                conn.rollback()
     return total

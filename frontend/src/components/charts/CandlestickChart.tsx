@@ -26,6 +26,11 @@ const OVERLAY_OPTIONS: { id: Overlay; label: string; group: string }[] = [
 ];
 
 const RANGE_BARS: Record<Range, number> = { "1M": 22, "3M": 63, "6M": 126, "1Y": 252, ALL: Infinity };
+
+function continuesSeries(previous: PriceBar[], next: PriceBar[]): boolean {
+  if (previous.length === 0 || next.length === 0) return false;
+  return next.length >= previous.length && next[0]?.time === previous[0]?.time;
+}
 const OVERLAY_COLORS = ["#f59e0b", "#8b5cf6", "#3b82f6", "#ec4899", "#10b981", "#f97316", "#6366f1"];
 
 interface Props {
@@ -44,6 +49,8 @@ export function CandlestickChart({ data, markers, indicators, height = 500 }: Pr
   const [showMenu, setShowMenu] = useState(false);
   const dark = useThemeDark();
   const timeMode = useBarTimeMode();
+  const prevRangeRef = useRef(range);
+  const prevDataRef = useRef(data);
 
   const toggleOverlay = useCallback((id: Overlay) => {
     setOverlays(prev => {
@@ -151,7 +158,7 @@ export function CandlestickChart({ data, markers, indicators, height = 500 }: Pr
         { name: "BOLL", type: "line", data: boll.mid, xAxisIndex: 0, yAxisIndex: 0, symbol: "none", lineStyle: { color: t.bollColor, width: 1 } },
         { name: "BOLL-", type: "line", data: boll.lower, xAxisIndex: 0, yAxisIndex: 0, symbol: "none", lineStyle: { color: t.bollColor, width: 0.8, type: "dashed" } },
       );
-      legendNames.push("BOLL");
+      legendNames.push("BOLL+", "BOLL", "BOLL-");
     }
 
     // Trade markers (name renders as markPoint tooltip HTML, so every
@@ -214,6 +221,15 @@ export function CandlestickChart({ data, markers, indicators, height = 500 }: Pr
 
     const maxBars = RANGE_BARS[range];
     const defaultStart = maxBars >= data.length ? 0 : Math.max(0, 100 - (maxBars / data.length) * 100);
+    const existing = chart.getOption?.() as { dataZoom?: Array<{ start?: number; end?: number }> } | undefined;
+    const zoom = existing?.dataZoom?.find(
+      (entry) => typeof entry.start === "number" && typeof entry.end === "number",
+    );
+    const resetZoom = prevRangeRef.current !== range || !continuesSeries(prevDataRef.current, data);
+    const zoomStart = !resetZoom && zoom?.start != null ? zoom.start : defaultStart;
+    const zoomEnd = !resetZoom && zoom?.end != null ? zoom.end : 100;
+    prevRangeRef.current = range;
+    prevDataRef.current = data;
 
     chart.setOption({
       backgroundColor: "transparent",
@@ -260,7 +276,7 @@ export function CandlestickChart({ data, markers, indicators, height = 500 }: Pr
         subYAxis,
       ],
       dataZoom: [
-        { type: "inside", xAxisIndex: [0, 1], start: defaultStart, end: 100 },
+        { type: "inside", xAxisIndex: [0, 1], start: zoomStart, end: zoomEnd },
         { type: "slider", xAxisIndex: [0, 1], bottom: 4, height: 20, labelFormatter: (val: string) => val },
       ],
       series: [

@@ -148,6 +148,8 @@ def vpin(
 
     Returns:
         1-D ndarray of VPIN values in [0, 1] for completed volume buckets.
+        Warmup rows with fewer than ``n_buckets`` completed buckets still
+        divide by ``n_buckets * bucket_size``, matching the formula above.
 
     Raises:
         ValueError: Mismatched or empty volumes, a volume that is negative, NaN
@@ -213,9 +215,5 @@ def vpin(
 
     imbalances = pd.Series(bucket_imbalances)
     rolling_imb = imbalances.rolling(window=n_buckets, min_periods=1).sum()
-    denom = (
-        pd.Series(range(1, len(bucket_imbalances) + 1)).clip(upper=n_buckets)
-        * bucket_size
-    )
-    vpin_series = rolling_imb / denom
+    vpin_series = rolling_imb / (n_buckets * bucket_size)
     return np.clip(vpin_series.to_numpy(), 0.0, 1.0)

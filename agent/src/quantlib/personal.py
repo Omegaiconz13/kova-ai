@@ -86,7 +86,7 @@ def generate(data_map, model):
                 del active[c]
         ranked = sorted((ranks.at[day, c], c) for c in pool if pd.notna(ranks.at[day, c]))
         for _, c in ranked[:min(int(tokens), model["cap"])]:
-            active[c] = i, 0.0
+            active[c] = i, closes.at[day, c]
             tokens -= 1
         for c in active:
             targets.at[day, c] = model["weight"]

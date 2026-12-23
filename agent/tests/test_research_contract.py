@@ -53,3 +53,16 @@ def test_contract_rejects_unknown_enums(field: str, value: str) -> None:
 def test_contract_rejects_non_json_extension_records() -> None:
     with pytest.raises(ValueError, match="lineage"):
         build_research_contract(lineage=[{"hash": object()}])
+
+
+def test_contract_treats_bare_strings_as_single_items() -> None:
+    contract = build_research_contract(
+        factor_ids="alpha",
+        lineage="raw",
+        transformations="winsorize",
+    )
+
+    assert contract["factor_ids"] == ["alpha"]
+    assert contract["factor_count"] == 1
+    assert contract["lineage"] == [{"id": "raw"}]
+    assert contract["transformations"] == [{"id": "winsorize"}]

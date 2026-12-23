@@ -92,6 +92,7 @@ independently importable.
 from __future__ import annotations
 
 import math
+import numbers
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -201,9 +202,17 @@ class FlowMetricPeriods:
     next_full_fiscal_year: float | None = None
 
     def __post_init__(self) -> None:
-        if not 1 <= int(self.fiscal_year_end_month) <= 12:
+        month = self.fiscal_year_end_month
+        valid = (
+            not isinstance(month, bool)
+            and isinstance(month, numbers.Real)
+            and 1 <= month <= 12
+            and math.isfinite(month)
+            and int(month) == month
+        )
+        if not valid:
             raise ValuationError(
-                "comps.FlowMetricPeriods: fiscal_year_end_month must be 1-12, "
+                "comps.FlowMetricPeriods: fiscal_year_end_month must be an integer 1-12, "
                 f"got {self.fiscal_year_end_month!r}"
             )
 
@@ -934,6 +943,14 @@ class MultipleDistribution:
     warning: str | None
 
 
+_EXCLUSION_REASON_LABELS: dict[str, str] = {
+    "non_positive_denominator": "non-positive denominator",
+    "non_positive_numerator": "non-positive numerator",
+    "non_finite_denominator": "non-finite denominator",
+    "non_finite_numerator": "non-finite numerator",
+}
+
+
 def multiple_distribution(name: str, peer_multiples: Sequence[PeerMultiples]) -> MultipleDistribution:
     """Build one multiple's cross-sectional distribution across a peer set.
 
@@ -955,9 +972,13 @@ def multiple_distribution(name: str, peer_multiples: Sequence[PeerMultiples]) ->
 
     n = len(included)
     if n == 0:
+        reasons = sorted(
+            {_EXCLUSION_REASON_LABELS.get(exc.reason, exc.reason) for exc in excluded}
+        )
+        reason_detail = f" ({', '.join(reasons)})" if reasons else ""
         warning = (
-            f"{name}: all {len(peer_multiples)} peer(s) were excluded (non-positive "
-            "denominator) -- no min/p25/median/p75/max can be computed"
+            f"{name}: all {len(peer_multiples)} peer(s) were excluded{reason_detail} -- "
+            "no min/p25/median/p75/max can be computed"
         )
         return MultipleDistribution(
             name=name,

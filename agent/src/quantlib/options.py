@@ -24,6 +24,7 @@ backtest to walk through.
 
 from __future__ import annotations
 
+import math
 from typing import Dict
 
 import numpy as np
@@ -460,22 +461,37 @@ def implied_volatility(market_price: float, S: float, K: float, T: float,
     def identified(candidate: float) -> float:
         """Return the candidate only if the quote actually pins it down.
 
-        The test is whether one volatility point of movement shifts the price by
-        more than the tolerance the solve was run to. If it does not, then a
-        whole band of volatilities reprices within ``tol`` and whichever one the
-        search happens to land on is an artefact of the search, not a reading of
-        the market. Comparing vega against an absolute floor cannot express
-        this, because the threshold has to scale with ``tol``.
+        The test is whether moving volatility by ``SIGMA_RESOLUTION`` away from
+        the candidate shifts the price away from the quote by more than the
+        tolerance the solve was run to. If a side stays within ``tol``, then a
+        whole band of volatilities reprices within ``tol`` and whichever one
+        the search happens to land on is an artefact of the search, not a
+        reading of the market. At the search bounds only the inward side
+        exists, so the check is one-sided there: a probe clipped to the bound
+        would coincide with the candidate and reject a valid quote whose
+        volatility sits at ``MAX_SIGMA`` or ``MIN_SIGMA``. Checking the actual
+        repricing across the neighbourhood, rather than local vega, also
+        catches quotes whose price is flat in sigma even where vega is not
+        exactly zero.
 
         Args:
             candidate: A volatility that reprices to within ``tol``.
 
         Returns:
-            ``candidate`` when the price responds to volatility there,
-            otherwise ``nan``.
+            ``candidate`` when the price responds to volatility across the
+            neighbourhood, otherwise ``nan``.
         """
-        vega = bs_greeks(S, K, T, r, candidate, option_type, q)["vega"] * 100.0
-        resolvable = abs(vega) * SIGMA_RESOLUTION >= tol
+        gaps = [
+            abs(bs_price(S, K, T, r, probe, option_type, q) - market_price)
+            for probe in (candidate - SIGMA_RESOLUTION, candidate + SIGMA_RESOLUTION)
+            if MIN_SIGMA <= probe <= MAX_SIGMA
+        ]
+        if not gaps:
+            gaps = [
+                abs(bs_price(S, K, T, r, MIN_SIGMA, option_type, q) - market_price),
+                abs(bs_price(S, K, T, r, MAX_SIGMA, option_type, q) - market_price),
+            ]
+        resolvable = all(gap >= tol for gap in gaps)
         return candidate if resolvable else float("nan")
 
     sigma = float(np.sqrt(2 * np.pi / T) * market_price / S)
@@ -555,8 +571,21 @@ def barrier_option_price(
         Option price as a non-negative float.
 
     Raises:
-        ValueError: If S, K, or H <= 0, or barrier_type is unknown.
+        ValueError: If any numeric input is non-finite, S, K, or H <= 0, or
+            barrier_type is unknown.
     """
+    for name, value in (
+        ("S", S),
+        ("K", K),
+        ("H", H),
+        ("T", T),
+        ("r", r),
+        ("sigma", sigma),
+        ("q", q),
+        ("rebate", rebate),
+    ):
+        if not math.isfinite(value):
+            raise ValueError(f"{name} must be finite, got {value}")
     if S <= 0.0 or K <= 0.0 or H <= 0.0:
         raise ValueError(f"Spot, strike, and barrier must be strictly positive, got S={S}, K={K}, H={H}")
 
@@ -646,6 +675,8 @@ def barrier_option_price(
         else:
             raise ValueError(f"Unhandled barrier type {b_type}")
 
+    if not math.isfinite(price):
+        raise ValueError(f"barrier option price is not finite: {price}")
     return float(max(0.0, price))
 
 

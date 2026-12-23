@@ -94,5 +94,9 @@ def compute(panel: dict) -> pd.DataFrame:
     lhs = rank(ts_max(delta(ind_neutralize(vwap, panel), 3), 5))
     mix = close * 0.490655 + vwap * (1.0 - 0.490655)
     rhs = ts_rank(ts_corr(mix, adv20, 5), 9)
-    out = (lhs * rhs) * -1.0
+    arr_l = lhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr_r = rhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr = np.power(arr_l, arr_r)
+    arr[np.isnan(arr_l) | np.isnan(arr_r)] = np.nan
+    out = pd.DataFrame(arr, index=lhs.index, columns=lhs.columns) * -1.0
     return out

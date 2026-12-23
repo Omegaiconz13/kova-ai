@@ -260,3 +260,29 @@ def test_quantlib_surface_returns_finite_results_or_an_explicit_error():
         )
     )
     assert bad["ok"] is False
+
+
+def test_default_strike_grid_uses_strikes_covered_by_every_expiry():
+    observations = [
+        _point(90.0, 0.1, 0.20),
+        _point(100.0, 0.1, 0.25),
+        _point(110.0, 0.1, 0.30),
+        _point(100.0, 0.2, 0.28),
+        _point(110.0, 0.2, 0.32),
+        _point(120.0, 0.2, 0.36),
+    ]
+    result = implied_volatility_surface(observations, spot=100.0)
+    assert result["strikes"] == [100.0, 110.0]
+    assert result["expiries"] == [0.1, 0.2]
+    assert len(result["points"]) == 4
+
+
+def test_default_strike_grid_rejects_expiries_with_no_common_strike():
+    observations = [
+        _point(90.0, 0.1, 0.20),
+        _point(95.0, 0.1, 0.25),
+        _point(100.0, 0.2, 0.30),
+        _point(110.0, 0.2, 0.35),
+    ]
+    with pytest.raises(ValueError, match="no strike"):
+        implied_volatility_surface(observations, spot=100.0)

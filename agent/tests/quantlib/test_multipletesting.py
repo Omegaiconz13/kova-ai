@@ -131,6 +131,19 @@ def test_expected_maximum_rejects_impossible_inputs():
         expected_maximum_sharpe(10, -0.1)
 
 
+def test_expected_maximum_rejects_non_integer_trial_counts():
+    with pytest.raises(ValueError, match="integer"):
+        expected_maximum_sharpe(1.1, 0.1)
+    with pytest.raises(ValueError, match="integer"):
+        expected_maximum_sharpe(10.5, 0.1)
+
+
+def test_expected_maximum_handles_huge_trial_counts_without_overflow():
+    bar = expected_maximum_sharpe(10**18, 0.1)
+    assert np.isfinite(bar)
+    assert bar > 0.0
+
+
 # --- deflated Sharpe: the correction has to actually bite ---
 
 
@@ -332,6 +345,19 @@ def test_cscv_rejects_a_sample_too_short_for_its_subsets():
         probability_of_backtest_overfitting(
             pd.DataFrame(rng.normal(0, 1, (10, 3))), n_splits=8
         )
+
+
+def test_cscv_skips_strategies_with_too_few_finite_observations_in_a_subset():
+    rng = np.random.default_rng(13)
+    data = pd.DataFrame(rng.normal(0.0, 0.01, (480, 5)))
+    data.iloc[:80, 3] = np.nan
+    data.iloc[0, 3] = 0.01
+    data.iloc[:, 4] = np.nan
+
+    result = probability_of_backtest_overfitting(data, n_splits=6)
+
+    assert 0.0 <= result.pbo <= 1.0
+    assert result.n_strategies == 5
 
 
 def test_cscv_logits_and_pbo_agree():

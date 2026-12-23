@@ -14,7 +14,7 @@ from src.factors.base import safe_div
 __alpha_meta__ = {
     'id': 'qlib158_vsumd30',
     'theme': ['volume', 'volatility'],
-    'formula_latex': '\\\\mathrm{VSUMP}_w - \\\\mathrm{VSUMN}_w',
+    'formula_latex': r'\mathrm{VSUMP}_w - \mathrm{VSUMN}_w',
     'columns_required': ['volume'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

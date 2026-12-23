@@ -14,7 +14,7 @@ from src.factors.base import safe_div, ts_mean
 __alpha_meta__ = {
     'id': 'qlib158_ma5',
     'theme': ['momentum'],
-    'formula_latex': '\\\\mathrm{ts\\\\_mean}(\\\\mathrm{close}, 5) / \\\\mathrm{close}',
+    'formula_latex': r'\mathrm{ts\_mean}(\mathrm{close}, 5) / \mathrm{close}',
     'columns_required': ['close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

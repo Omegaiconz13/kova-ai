@@ -9,7 +9,9 @@ Enforces the Alpha-Zoo pure-function contract (see
   argument of ``getattr``): ``os``, ``sys``, ``subprocess``, ``socket``,
   ``urllib``, ``requests``, ``httpx``, ``aiohttp``, ``pathlib``, ``Path``,
   ``open``, ``eval``, ``exec``, ``compile``, ``__import__``, plus any
-  ``getattr(obj, "__...")`` string-arg dunder access.
+  ``getattr(obj, "__...")`` string-arg dunder access, dunder attribute
+  methods (``__getattribute__`` etc.), and aliasing/referencing ``getattr``
+  outside a direct call.
 * Module-level statements: only ``import`` / ``from ... import`` / function
   definitions / ``ALPHA_ID = "..."`` or ``__alpha_meta__ = {...}`` / module
   docstring. No top-level classes, ``if``, calls, or other statements.
@@ -82,6 +84,10 @@ _FORBIDDEN_NAMES: frozenset[str] = frozenset(
         "__mro__",
         "__globals__",
         "__builtins__",
+        "__getattribute__",
+        "__getattr__",
+        "__setattr__",
+        "__delattr__",
     }
 )
 
@@ -157,6 +163,11 @@ class _PurityVisitor(ast.NodeVisitor):
             self.violations.append(
                 f"L{node.lineno}: forbidden name reference {node.id!r}"
             )
+        elif node.id == "getattr":
+            self.violations.append(
+                f"L{node.lineno}: getattr may only be called directly "
+                f"(aliasing/reference is forbidden)"
+            )
         self.generic_visit(node)
 
     def visit_Attribute(self, node: ast.Attribute) -> None:  # noqa: N802
@@ -171,26 +182,34 @@ class _PurityVisitor(ast.NodeVisitor):
 
     def visit_Call(self, node: ast.Call) -> None:  # noqa: N802
         func = node.func
-        if isinstance(func, ast.Name) and func.id == "getattr":
+        direct_getattr = isinstance(func, ast.Name) and func.id == "getattr"
+        if direct_getattr and len(node.args) >= 2:
             # Second arg MUST be an ``ast.Constant`` — any computed string
             # (``"__cl" + "ass__"``, f-strings, name lookups, ``chr(95)`` calls)
             # is rejected because it would let an attacker assemble a dunder
             # name past the literal check.
-            if len(node.args) >= 2:
-                second = node.args[1]
-                if not isinstance(second, ast.Constant):
-                    self.violations.append(
-                        f"L{node.lineno}: getattr(..., <{type(second).__name__}>) "
-                        f"— second arg must be a string literal (no BinOp / "
-                        f"Name / f-string evasion)"
-                    )
-                else:
-                    value = second.value
-                    if isinstance(value, str) and value.startswith("__"):
-                        self.violations.append(
-                            f"L{node.lineno}: getattr(..., {value!r}) "
-                            f"— dunder string args are forbidden"
-                        )
+            second = node.args[1]
+            if not isinstance(second, ast.Constant):
+                self.violations.append(
+                    f"L{node.lineno}: getattr(..., <{type(second).__name__}>) "
+                    f"— second arg must be a string literal (no BinOp / "
+                    f"Name / f-string evasion)"
+                )
+        for arg in [*node.args, *(kw.value for kw in node.keywords)]:
+            if (
+                isinstance(arg, ast.Constant)
+                and isinstance(arg.value, str)
+                and arg.value.startswith("__")
+            ):
+                self.violations.append(
+                    f"L{node.lineno}: dunder string {arg.value!r} passed to a call"
+                )
+        if direct_getattr:
+            for arg in node.args:
+                self.visit(arg)
+            for kw in node.keywords:
+                self.visit(kw.value)
+            return
         self.generic_visit(node)
 
 
@@ -276,3 +295,33 @@ def test_alpha_module_is_pure(alpha_path: Path) -> None:
     violations.extend(visitor.violations)
 
     assert not violations, _format_violations(alpha_path, violations)
+
+
+def _violations(source: str) -> list[str]:
+    tree = ast.parse(source)
+    violations = _check_module_body(tree)
+    visitor = _PurityVisitor()
+    visitor.visit(tree)
+    violations.extend(visitor.violations)
+    return violations
+
+
+def test_purity_gate_rejects_getattr_alias() -> None:
+    source = 'def compute(panel):\n    g = getattr\n    return g(panel, "__class__")\n'
+    assert any("getattr" in v for v in _violations(source))
+
+
+def test_purity_gate_rejects_dunder_attribute_methods() -> None:
+    for name in ("__getattribute__", "__getattr__", "__setattr__", "__delattr__"):
+        source = f'def compute(panel):\n    return panel.{name}("x")\n'
+        assert any(name in v for v in _violations(source)), name
+
+
+def test_purity_gate_rejects_dunder_string_in_any_call() -> None:
+    source = 'def compute(panel):\n    return operator.attrgetter("__class__")(panel)\n'
+    assert any("__class__" in v for v in _violations(source))
+
+
+def test_purity_gate_allows_direct_getattr_with_plain_literal() -> None:
+    source = 'def compute(panel):\n    return getattr(panel, "close", None)\n'
+    assert _violations(source) == []

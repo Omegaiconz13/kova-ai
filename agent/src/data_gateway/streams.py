@@ -54,6 +54,14 @@ class Topic:
 
 
 @dataclass(eq=False)
+class Reservation:
+    """Subscriber and topic capacity held for a response until iteration or expiry."""
+
+    topics: tuple
+    expires_at: float
+
+
+@dataclass(eq=False)
 class Listener:
     """One pending update per subscribed topic, regardless of upstream speed."""
 
@@ -211,15 +219,51 @@ class StreamHub:
         # Only two synchronous acquisitions may occupy the shared async executor.
         # Remaining topics wait as cancellable tasks, not blocked OS threads.
         self.acquisitions = asyncio.Semaphore(2)
+        self.reservations: set[Reservation] = set()
+        self.reservation_ttl = float(getattr(self.config, "stream_reservation_ttl", 10.0))
+        self.session_cache: dict[tuple, tuple] = {}
 
-    def subscribe(self, topics):
+    def _prune_reservations(self, now=None):
+        now = time.monotonic() if now is None else now
+        for token in [token for token in self.reservations if token.expires_at <= now]:
+            self.reservations.discard(token)
+
+    def _reserved_keys(self):
+        return {topic.key for token in self.reservations for topic in token.topics}
+
+    def validate(self, topics):
         topics = tuple(dict.fromkeys(topics))
         if not topics or len(topics) > 8:
             raise ValueError("Subscribe to between one and eight topics per connection")
-        if self.closed or len(self.listeners) >= self.config.stream_clients:
+        self._prune_reservations()
+        if self.closed or len(self.listeners) + len(self.reservations) >= self.config.stream_clients:
             raise ValueError("Subscriber capacity reached")
-        if len(set(self.channels) | {t.key for t in topics}) > self.config.stream_topics:
+        keys = (set(self.channels) | {t.key for t in topics}) | self._reserved_keys()
+        if len(keys) > self.config.stream_topics:
             raise ValueError("Topic capacity reached")
+        return topics
+
+    def reserve(self, topics):
+        """Hold capacity for a streaming response without subscribing yet.
+
+        The reservation expires after ``stream_reservation_ttl`` seconds so an
+        abandoned response that is never iterated cannot wedge live streaming.
+        """
+        topics = self.validate(topics)
+        token = Reservation(topics, time.monotonic() + self.reservation_ttl)
+        self.reservations.add(token)
+        return token
+
+    def release_reservation(self, token):
+        """Drop a reservation that was never converted into a listener."""
+        self.reservations.discard(token)
+
+    def subscribe(self, topics, *, reservation=None):
+        if reservation is not None and reservation in self.reservations:
+            self.reservations.discard(reservation)
+            topics = reservation.topics
+        else:
+            topics = self.validate(topics)
         listener = Listener(topics)
         self.listeners.add(listener)
         for topic in topics:
@@ -284,15 +328,75 @@ class StreamHub:
         # slot until real completion so churn cannot multiply blocked workers.
         return await asyncio.shield(future)
 
+    def _intraday_window(self, topic, now):
+        """Session-derived (start, end) dates for an intraday bar snapshot.
+
+        The latest open or completed exchange session is the start, so a long
+        holiday week does not produce an empty range and every intraday
+        interval shares the same window. Uncalendared markets fall back to a
+        seven-day lookback.
+        """
+        from zoneinfo import ZoneInfo
+
+        from src.market_data import data_market
+
+        from .calendars import exchange_today, schedule, venue_for
+
+        utc_today = now.date()
+        try:
+            market = data_market(topic.symbol)
+        except ValueError:
+            market = None
+        venue = venue_for(market, topic.symbol) if market else None
+        if market is None or market == "crypto":
+            return utc_today - timedelta(days=7), utc_today
+        local_today = exchange_today(market, now=now, venue=venue)
+        key = (market, venue, local_today)
+        if key not in self.session_cache:
+            try:
+                found = schedule(market, str(local_today - timedelta(days=20)), str(local_today), venue=venue)
+            except Exception:
+                found = None
+            if found is None:
+                self.session_cache[key] = (None, None)
+            else:
+                _, zone, frame = found
+                sessions = frame.index
+                is_today = len(sessions) > 0 and sessions[-1].date() == local_today
+                today_open = None
+                if is_today:
+                    open_at = frame["open"].iloc[-1]
+                    if hasattr(open_at, "to_pydatetime"):
+                        open_at = open_at.to_pydatetime()
+                    if open_at.tzinfo is None:
+                        open_at = open_at.replace(tzinfo=ZoneInfo(zone))
+                    today_open = open_at
+                earlier = sessions[:-1] if is_today else sessions
+                last_before = earlier[-1].date() if len(earlier) else None
+                self.session_cache[key] = (today_open, last_before)
+        today_open, last_before = self.session_cache[key]
+        if today_open is not None and now >= today_open:
+            start = local_today
+        elif last_before is not None:
+            start = last_before
+        else:
+            start = local_today - timedelta(days=7)
+        return start, local_today
+
+    def _intraday_snapshot(self, topic):
+        start, end = self._intraday_window(topic, datetime.now(timezone.utc))
+        return self._bar_snapshot(topic, end, (end - start).days)
+
     def _bar_snapshot(self, topic, today, days):
         from backtest.loaders.base import resample_bars, source_interval
 
+        intraday = topic.interval in {"1m", "5m", "15m", "30m", "1H", "4H"}
         value = self.gateway.bars(
             codes=[topic.symbol],
             start_date=(today - timedelta(days=days)).isoformat(),
             end_date=today.isoformat(),
             interval=source_interval(topic.interval),
-            max_rows=100,
+            max_rows=0 if intraday else 100,
         )
         if value.get("ok") and topic.interval in {"1W", "1M"}:
             import pandas as pd
@@ -316,14 +420,11 @@ class StreamHub:
                     await self._hybrid(topic)
                     return
                 if topic.kind == "bars":
-                    today = datetime.now(timezone.utc).date()
-                    days = 2 if topic.interval in {"1m", "5m", "15m", "30m", "1H", "4H"} else 40
-                    value = await self._acquire(
-                        self._bar_snapshot,
-                        topic,
-                        today,
-                        days,
-                    )
+                    if topic.interval in {"1m", "5m", "15m", "30m", "1H", "4H"}:
+                        value = await self._acquire(self._intraday_snapshot, topic)
+                    else:
+                        today = datetime.now(timezone.utc).date()
+                        value = await self._acquire(self._bar_snapshot, topic, today, 40)
                     value.setdefault("gateway", {}).update({"quality": "historical_bars", "transport": "rest_poll"})
                 else:
                     value = await self._acquire(
@@ -411,6 +512,7 @@ class StreamHub:
             await asyncio.gather(socket, return_exceptions=True)
 
     def status(self):
+        self._prune_reservations()
         return {
             "clients": len(self.listeners),
             "topics": sorted(self.channels),
@@ -428,8 +530,30 @@ class StreamHub:
 
     async def close(self):
         self.closed = True
+        self.reservations.clear()
         for listener in list(self.listeners):
             await self.unsubscribe(listener)
+
+    def reserved_stream(self, reservation, disconnected):
+        """Return an async iterator that frees an unstarted reservation on close."""
+        return _ReservedStream(self, reservation, disconnected)
+
+    async def stream(self, topics, disconnected):
+        """Yield events for a listener or reservation, subscribing when iteration begins."""
+        from contextlib import aclosing
+
+        if isinstance(topics, Listener):
+            listener = topics
+        elif isinstance(topics, Reservation):
+            try:
+                listener = self.subscribe(topics.topics, reservation=topics)
+            except ValueError:
+                return
+        else:
+            listener = self.subscribe(topics)
+        async with aclosing(self.events(listener, disconnected)) as events:
+            async for chunk in events:
+                yield chunk
 
     async def events(self, listener, disconnected):
         """Send conflated state and heartbeats; always release abandoned subscriptions."""
@@ -449,3 +573,27 @@ class StreamHub:
                 await asyncio.sleep(self.config.stream_interval)
         finally:
             await self.unsubscribe(listener)
+
+
+class _ReservedStream:
+    """Async iterator that subscribes on first iteration and frees an unused reservation."""
+
+    def __init__(self, hub, reservation, disconnected):
+        self.hub = hub
+        self.reservation = reservation
+        self.disconnected = disconnected
+        self.iterator = None
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.iterator is None:
+            self.iterator = self.hub.stream(self.reservation, self.disconnected)
+        return await self.iterator.__anext__()
+
+    async def aclose(self):
+        if self.iterator is None:
+            self.hub.release_reservation(self.reservation)
+            return
+        await self.iterator.aclose()

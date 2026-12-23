@@ -14,7 +14,7 @@ from src.factors.base import safe_div, ts_slope
 __alpha_meta__ = {
     'id': 'qlib158_beta5',
     'theme': ['momentum'],
-    'formula_latex': '\\\\mathrm{Slope}(\\\\mathrm{close}, 5) / \\\\mathrm{close}',
+    'formula_latex': r'\mathrm{Slope}(\mathrm{close}, 5) / \mathrm{close}',
     'columns_required': ['close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

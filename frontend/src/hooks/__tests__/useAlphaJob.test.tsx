@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { api, ApiError, type AlphaBenchResult } from "@/lib/api";
 import { clearAnalysisState } from "../useAnalysisState";
@@ -73,6 +74,11 @@ it("allows a new evaluation after a task expired", async () => {
   await waitFor(() => expect(recovered.result.current.status).toBe("error"));
   expect(recovered.result.current.busy).toBe(false);
   expect(recovered.result.current.jobId).toBeNull();
+  vi.mocked(api.getAlphaBenchJob).mockResolvedValue({ job_id: "job", status: "running", progress: { n_done: 0, n_total: 1 }, result: null, error: null });
+  await act(async () => { await recovered.result.current.submit(body); });
+  await waitFor(() => expect(Stream.instances).toHaveLength(2));
+  expect(api.createAlphaBench).toHaveBeenCalledTimes(2);
+  expect(recovered.result.current.status).toBe("streaming");
 });
 it("allows corrected parameters after the server rejects a submission", async () => {
   vi.mocked(api.createAlphaBench).mockRejectedValueOnce(new ApiError("bad period", 400));
@@ -89,4 +95,51 @@ it("refuses two simultaneous submissions before React renders the busy state", a
   await act(async () => { await Promise.all([result.current.submit(body), result.current.submit(body)]); });
   await waitFor(() => expect(Stream.instances).toHaveLength(1));
   expect(api.createAlphaBench).toHaveBeenCalledTimes(1);
+});
+it("submits with a fallback request id when crypto.randomUUID throws", async () => {
+  vi.stubGlobal("crypto", {
+    randomUUID: () => { throw new Error("insecure context"); },
+    getRandomValues: (bytes: Uint8Array) => { bytes.fill(0xab); return bytes; },
+  });
+  const { result } = renderHook(hook);
+  await act(async () => { await result.current.submit(body); });
+  await waitFor(() => expect(Stream.instances).toHaveLength(1));
+  expect(vi.mocked(api.createAlphaBench).mock.calls[0][0].request_id).toBe("ab".repeat(16));
+});
+it("submits with a fallback request id when crypto is unavailable", async () => {
+  vi.stubGlobal("crypto", undefined);
+  const { result } = renderHook(hook);
+  await act(async () => { await result.current.submit(body); });
+  await waitFor(() => expect(Stream.instances).toHaveLength(1));
+  expect(vi.mocked(api.createAlphaBench).mock.calls[0][0].request_id).toMatch(/^[a-f0-9]{32}$/);
+});
+it("transitions a pending-request reconnect to submitting and reuses the request id", async () => {
+  vi.mocked(api.createAlphaBench).mockRejectedValueOnce(new Error("network down"));
+  const { result } = renderHook(hook);
+  await act(async () => { await result.current.submit(body); });
+  await waitFor(() => expect(result.current.status).toBe("disconnected"));
+  const requestId = vi.mocked(api.createAlphaBench).mock.calls[0][0].request_id;
+  let resolve!: (r: { status: string; job_id: string }) => void;
+  vi.mocked(api.createAlphaBench).mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+  act(() => result.current.reconnect());
+  expect(result.current.status).toBe("submitting");
+  expect(api.createAlphaBench).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(api.createAlphaBench).mock.calls[1][0].request_id).toBe(requestId);
+  await act(async () => { resolve({ status: "ok", job_id: "job" }); });
+  await waitFor(() => expect(Stream.instances).toHaveLength(1));
+  expect(result.current.status).toBe("streaming");
+});
+it("does not duplicate a replayed POST under StrictMode", async () => {
+  vi.mocked(api.createAlphaBench).mockReturnValueOnce(new Promise<{ status: string; job_id: string }>(() => {}));
+  const first = renderHook(hook);
+  await act(async () => { await first.result.current.submit(body); });
+  first.unmount();
+  let resolve!: (r: { status: string; job_id: string }) => void;
+  vi.mocked(api.createAlphaBench).mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+  const recovered = renderHook(hook, { wrapper: StrictMode });
+  expect(api.createAlphaBench).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(api.createAlphaBench).mock.calls[1][0].request_id).toBe(vi.mocked(api.createAlphaBench).mock.calls[0][0].request_id);
+  await act(async () => { resolve({ status: "ok", job_id: "job" }); });
+  await waitFor(() => expect(Stream.instances).toHaveLength(1));
+  expect(recovered.result.current.status).toBe("streaming");
 });

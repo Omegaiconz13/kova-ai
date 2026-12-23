@@ -24,12 +24,15 @@ class BarsRequest(BaseModel):
     @model_validator(mode="after")
     def dates_in_order(self):
         from backtest.loaders.registry import VALID_SOURCES
+        from .history_router import INTERVALS
 
         if self.source not in VALID_SOURCES or self.source == "local":
             raise ValueError("Expected a registered public or configured market source")
+        if self.interval not in INTERVALS:
+            raise ValueError("Unsupported bar interval; 1m is a minute and 1M is a month")
         if self.end_date < self.start_date or (self.end_date - self.start_date).days > 3660:
             raise ValueError("Expected an ordered date range of at most ten years")
-        if any(not c.strip() or len(c) > 64 or c.startswith("local:") for c in self.codes):
+        if any(not c.strip() or len(c) > 64 or c.lower().startswith("local:") for c in self.codes):
             raise ValueError("Expected public market symbols")
         return self
 
@@ -74,11 +77,11 @@ def register_gateway_routes(app: FastAPI, require_auth: Callable):
         try:
             parsed = [Topic.parse(topic) for topic in topics.split(",")]
             manager = get_hub()
-            listener = manager.subscribe(parsed)
+            reservation = manager.reserve(parsed)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         return StreamingResponse(
-            manager.events(listener, request.is_disconnected),
+            manager.reserved_stream(reservation, request.is_disconnected),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

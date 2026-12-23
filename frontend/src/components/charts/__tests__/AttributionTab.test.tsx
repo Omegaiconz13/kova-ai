@@ -150,4 +150,36 @@ describe("AttributionTab", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Technology")).toBeInTheDocument();
   });
+
+  it("does not crash when information_ratio and tracking_error are null", async () => {
+    vi.spyOn(api, "getRunAttribution").mockResolvedValue(fullPayload);
+    const run = makeRun();
+    run.metrics = {
+      ...run.metrics!,
+      information_ratio: null as unknown as number,
+      tracking_error: null as unknown as number,
+    };
+
+    render(<AttributionTab runId="run-attr" run={run} />);
+
+    expect(await screen.findByText("Technology")).toBeInTheDocument();
+    expect(screen.queryByText("Information Ratio")).not.toBeInTheDocument();
+    expect(screen.queryByText("Tracking Error")).not.toBeInTheDocument();
+  });
+
+  it("hides a null tracking error while still rendering a valid information ratio", async () => {
+    vi.spyOn(api, "getRunAttribution").mockResolvedValue(fullPayload);
+    const run = makeRun();
+    run.metrics = {
+      ...run.metrics!,
+      information_ratio: 0.8,
+      tracking_error: null as unknown as number,
+    };
+
+    render(<AttributionTab runId="run-attr" run={run} />);
+
+    expect(await screen.findByText("Information Ratio")).toBeInTheDocument();
+    expect(screen.getByText("+0.80")).toBeInTheDocument();
+    expect(screen.queryByText("Tracking Error")).not.toBeInTheDocument();
+  });
 });

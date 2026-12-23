@@ -14,7 +14,7 @@ from src.factors.base import safe_div, ts_mean, ts_std
 __alpha_meta__ = {
     'id': 'qlib158_wvma20',
     'theme': ['volume', 'volatility'],
-    'formula_latex': '\\\\mathrm{ts\\\\_std}(|\\\\mathrm{ret}|\\\\cdot v, 20) / \\\\mathrm{ts\\\\_mean}(|\\\\mathrm{ret}|\\\\cdot v, 20)',
+    'formula_latex': r'\mathrm{ts\_std}(|\mathrm{ret}|\cdot v, 20) / \mathrm{ts\_mean}(|\mathrm{ret}|\cdot v, 20)',
     'columns_required': ['close', 'volume'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

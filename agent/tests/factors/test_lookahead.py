@@ -45,7 +45,7 @@ PERTURB_VALUE = 1e10    # sentinel; alternates with NaN per column
 
 
 def _baseline_panel(seed: int = 0) -> dict[str, pd.DataFrame]:
-    """Synthetic, reproducible OHLCV+amount+sector panel.
+    """Synthetic, reproducible OHLCV+amount+fundamentals+extras panel.
 
     Returns wide DataFrames with ``index = DatetimeIndex`` and
     ``columns = [SYM0..SYM9]`` so each registered alpha receives the
@@ -80,7 +80,7 @@ def _baseline_panel(seed: int = 0) -> dict[str, pd.DataFrame]:
     amount = volume * close
     vwap = (high + low + close + open_) / 4.0
 
-    return {
+    panel = {
         "open": open_,
         "high": high,
         "low": low,
@@ -89,6 +89,42 @@ def _baseline_panel(seed: int = 0) -> dict[str, pd.DataFrame]:
         "amount": amount,
         "vwap": vwap,
     }
+    for name in (
+        "fund:asset_growth",
+        "fund:net_income",
+        "fund:shares_diluted",
+        "fund:gross_profitability",
+        "fund:roe",
+        "fund:revenue",
+        "fund:cogs",
+        "fund:gross_profit",
+        "fund:operating_income",
+        "fund:total_assets",
+        "fund:total_equity",
+        "fund:total_debt",
+        "fund:cash",
+        "fund:cfo",
+        "fund:capex",
+        "fund:roa",
+        "fund:accruals",
+        "fund:leverage",
+        "fund:revenue_growth",
+        "fund:earnings_growth",
+        "val:pb",
+        "val:ps_ttm",
+        "val:dv_ttm",
+    ):
+        panel[name] = pd.DataFrame(
+            rng.integers(32, 96, size=(N_ROWS, N_SYMS)) / 64.0,
+            index=idx,
+            columns=cols,
+        )
+    for offset, field in enumerate(("mkt_ret", "smb", "hml"), 1):
+        values = np.roll(
+            close.pct_change(fill_method=None).to_numpy(), offset, axis=1
+        )
+        panel[field] = pd.DataFrame(values, index=idx, columns=cols)
+    return panel
 
 
 def _attach_sector(panel: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
@@ -144,11 +180,15 @@ _ALPHA_IDS = _registered_alpha_ids()
 # ---------------------------------------------------------------- test
 
 
+@pytest.fixture(scope="module")
+def registry() -> Registry:
+    return Registry()
+
+
 @pytest.mark.skipif(not _ALPHA_IDS, reason="no zoo modules registered yet")
 @pytest.mark.parametrize("alpha_id", _ALPHA_IDS)
-def test_alpha_has_no_lookahead(alpha_id: str) -> None:
+def test_alpha_has_no_lookahead(alpha_id: str, registry: Registry) -> None:
     """Future corruption at row ``>=60`` must not alter factor value at row 50."""
-    registry = Registry()
     alpha = registry.get(alpha_id)
 
     baseline = _baseline_panel()

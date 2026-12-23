@@ -576,7 +576,11 @@ def test_spawned_writer_preserves_ownership_and_observes_foreign_cancel(store):
         assert process.exitcode == 0
         assert terminal["state"] == "paused" and terminal["reserved"] == 0
         assert terminal["completed_chunks"] == 1
-        assert other.run(job)["state"] == "complete"
+        other.start(job)
+        deadline = time.monotonic() + 5
+        while other.status(job)["state"] != "complete" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert other.status(job)["state"] == "complete"
         assert len(other.read(job, 0, 10)["rows"]) == 6
     finally:
         release.set()
@@ -588,3 +592,68 @@ def test_spawned_writer_preserves_ownership_and_observes_foreign_cancel(store):
             other.close()
         result.close()
         result.join_thread()
+
+
+def test_run_honors_preexisting_cancel_for_paused_job(store):
+    job = store.create(**spec())["id"]
+    store.cancel(job)
+    calls = []
+    store.fetcher = lambda *args: calls.append(args) or fake(*args)
+    result = store.run(job)
+    assert result["state"] == "paused" and result["cancel"] and not calls
+
+
+def test_finished_callback_does_not_pause_job_owned_by_another_run(store):
+    from concurrent.futures import Future
+
+    entered, release = threading.Event(), threading.Event()
+
+    def fetch(*args):
+        entered.set()
+        assert release.wait(3)
+        return fake(*args)
+
+    store.fetcher = fetch
+    job = store.create(**spec())["id"]
+    store.start(job)
+    other = HistoryStore(store.directory, fetcher=fake)
+    try:
+        assert entered.wait(2)
+        before = store.status(job)
+        assert before["state"] == "running" and before["reserved"] > 0
+        future = Future()
+        assert future.cancel()
+        other._finished(job, future)
+        after = store.status(job)
+        assert after["state"] == "running" and after["reserved"] == before["reserved"]
+    finally:
+        release.set()
+        deadline = time.monotonic() + 4
+        while job in store.futures and time.monotonic() < deadline:
+            time.sleep(0.02)
+        other.close()
+
+
+def test_start_rolls_back_claim_when_executor_submit_fails(store, monkeypatch):
+    job = store.create(codes=["AAPL.US"], start_date="2026-11-12", end_date="2026-11-12", interval="1D")["id"]
+    real = store.executor
+
+    class BrokenExecutor:
+        def submit(self, *args, **kwargs):
+            raise RuntimeError("cannot schedule new futures after shutdown")
+
+        def shutdown(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr(store, "executor", BrokenExecutor())
+    with pytest.raises(RuntimeError, match="cannot schedule"):
+        store.start(job)
+    state = store.status(job)
+    assert state["state"] == "paused" and state["owner"] is None
+    assert not state["cancel"] and not state["auto_resume"]
+    monkeypatch.setattr(store, "executor", real)
+    store.start(job)
+    deadline = time.monotonic() + 4
+    while store.status(job)["state"] != "complete" and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert store.status(job)["state"] == "complete"

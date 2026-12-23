@@ -14,7 +14,7 @@ from src.factors.base import safe_div, ts_max
 __alpha_meta__ = {
     'id': 'qlib158_max30',
     'theme': ['momentum'],
-    'formula_latex': '\\\\mathrm{ts\\\\_max}(\\\\mathrm{high}, 30) / \\\\mathrm{close}',
+    'formula_latex': r'\mathrm{ts\_max}(\mathrm{high}, 30) / \mathrm{close}',
     'columns_required': ['high', 'close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],
