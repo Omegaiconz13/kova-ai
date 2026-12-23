@@ -682,15 +682,21 @@ class SlackChannel(BaseChannel):
             return True
         return str(sender_id) in allow_from or is_approved(self.name, str(sender_id))
 
+    def _dm_sender_allowed(self, sender_id: str) -> bool:
+        allow_from = [*self.config.allow_from, *self.config.dm.allow_from]
+        if "*" in allow_from:
+            return True
+        return str(sender_id) in allow_from or is_approved(self.name, str(sender_id))
+
     def _is_allowed(self, sender_id: str, chat_id: str, channel_type: str) -> bool:
-        if not self._sender_allowed(sender_id):
-            return False
         if channel_type == "im":
             if not self.config.dm.enabled:
                 return False
             if self.config.dm.policy == "allowlist":
-                return sender_id in self.config.dm.allow_from or is_approved(self.name, sender_id)
-            return True
+                return self._dm_sender_allowed(sender_id)
+            return self._sender_allowed(sender_id)
+        if not self._sender_allowed(sender_id):
+            return False
 
         # Group / channel messages. The top-level allow_from sender allowlist
         # applies here too; when it is empty, group_policy/group_allow_from is

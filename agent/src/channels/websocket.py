@@ -284,6 +284,37 @@ def _is_websocket_upgrade(request: WsRequest) -> bool:
     return True
 
 
+def _connection_is_closed(connection: Any) -> bool:
+    """Return whether *connection* is already closed or gone, safely."""
+    try:
+        if getattr(connection, "close_code", None) is not None:
+            return True
+    except Exception:
+        return True
+    try:
+        state = getattr(connection, "state", None)
+    except Exception:
+        return True
+    if state is not None:
+        name = getattr(state, "name", None)
+        if isinstance(state, str) and state.upper() in {"CLOSING", "CLOSED"}:
+            return True
+        if isinstance(name, str) and name.upper() in {"CLOSING", "CLOSED"}:
+            return True
+        if name is None and not isinstance(state, str):
+            try:
+                if int(state) >= 2:
+                    return True
+            except (TypeError, ValueError):
+                pass
+    try:
+        if getattr(connection, "closed", False) is True:
+            return True
+    except Exception:
+        return True
+    return False
+
+
 class WebSocketChannel(BaseChannel):
     """Run a local WebSocket server; forward text/JSON messages to the message bus."""
 
@@ -334,7 +365,9 @@ class WebSocketChannel(BaseChannel):
         """Claim *chat_id* for *connection* unless another live connection owns it."""
         owner = self._chat_owners.get(chat_id)
         if owner is not None and owner is not connection:
-            return False
+            if not _connection_is_closed(owner):
+                return False
+            self._cleanup_connection(owner)
         self._chat_owners[chat_id] = connection
         return True
 

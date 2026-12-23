@@ -120,6 +120,10 @@ def _has_downloadable_media_locator(media: dict[str, Any] | None) -> bool:
     return bool(str(media.get("encrypt_query_param", "") or "") or str(media.get("full_url", "") or "").strip())
 
 
+class _MediaDownloadRedirectError(ValueError):
+    """Raised when a CDN media response is a redirect we refuse to follow."""
+
+
 class WeixinConfig(BaseModel):
     """Personal WeChat channel configuration."""
 
@@ -277,7 +281,12 @@ class WeixinChannel(BaseChannel):
 
     @staticmethod
     def _is_retryable_media_download_error(err: Exception) -> bool:
-        if isinstance(err, httpx.TimeoutException | httpx.TransportError):
+        if isinstance(
+            err,
+            httpx.TimeoutException
+            | httpx.TransportError
+            | _MediaDownloadRedirectError,
+        ):
             return True
         if isinstance(err, httpx.HTTPStatusError):
             status_code = err.response.status_code if err.response is not None else 0
@@ -896,7 +905,7 @@ class WeixinChannel(BaseChannel):
                     resp = await self._client.get(cdn_url, follow_redirects=False)
                     status_code = getattr(resp, "status_code", 200)
                     if 300 <= status_code < 400:
-                        raise ValueError(
+                        raise _MediaDownloadRedirectError(
                             f"media download redirect rejected (status={status_code})"
                         )
                     resp.raise_for_status()
