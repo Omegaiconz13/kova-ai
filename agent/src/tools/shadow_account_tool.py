@@ -76,7 +76,7 @@ class ScanShadowSignalsTool(FileBoundTool, BaseTool):
             return _err(str(exc))
         try:
             profile = load_profile(shadow_id)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ValueError) as exc:
             return _err(str(exc))
 
         target = kwargs.get("date") or None

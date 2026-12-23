@@ -119,6 +119,12 @@ def _portfolio_error_details(
     return default_code, message[:300]
 
 
+def _sanitize_price_error(error: Any, *, broker: str | None = None) -> str:
+    """Return a redacted, bounded position price error."""
+    _, message = _portfolio_error_details(error, broker=broker, default_code="PriceError")
+    return message[:160]
+
+
 def _sanitize_snapshot_errors(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Clean error strings from stored snapshots before returning them to APIs."""
     for account in snapshot.get("accounts", []):
@@ -131,6 +137,12 @@ def _sanitize_snapshot_errors(snapshot: dict[str, Any]) -> dict[str, Any]:
         )
         account["error_code"] = error_code
         account["error"] = error
+    for position in snapshot.get("positions", []):
+        if position.get("price_error"):
+            position["price_error"] = _sanitize_price_error(
+                position["price_error"],
+                broker=position.get("broker"),
+            )
     return snapshot
 
 
@@ -394,11 +406,9 @@ class PortfolioService:
                     rates,
                     priced_total,
                 )
-                if broker == "binance":
-                    account_total = priced_total
-                cash_total = min(
-                    account_total,
-                    account_cash_usd(broker, result["account"], rates),
+                cash_total = max(
+                    Decimal("0"),
+                    min(account_total, account_cash_usd(broker, result["account"], rates)),
                 )
                 if not source.include_cash:
                     account_total = max(Decimal("0"), account_total - cash_total)
@@ -479,6 +489,8 @@ class PortfolioService:
             Decimal("0"),
         )
         identified_usd = priced_usd + cash_usd
+        coverage = identified_usd / total_usd if total_usd > 0 else Decimal("0")
+        coverage = max(Decimal("0"), min(Decimal("1"), coverage))
         payload = {
             "snapshot_id": uuid.uuid4().hex,
             "valuation_version": PORTFOLIO_VALUATION_VERSION,
@@ -494,7 +506,7 @@ class PortfolioService:
                 "priced_usd": _number(priced_usd),
                 "cash_usd": _number(cash_usd),
                 "unpriced_or_other_usd": _number(unpriced_usd),
-                "identified_coverage": (_number(identified_usd / total_usd) if total_usd > 0 else 0.0),
+                "identified_coverage": _number(coverage),
             },
             "fx": {
                 "usd_cny": _number(usd_cny),
@@ -936,6 +948,7 @@ class PortfolioService:
                     "market_value_usd": Decimal("0"),
                     "market_value_cny": Decimal("0"),
                     "unrealized_pnl_usd": Decimal("0"),
+                    "pnl_known": True,
                 },
             )
             if row.get("broker") not in item["brokers"]:
@@ -947,15 +960,23 @@ class PortfolioService:
                 item["markets"].append(row.get("market"))
             item["market_value_usd"] += _decimal(row.get("market_value_usd"))
             item["market_value_cny"] += _decimal(row.get("market_value_cny"))
-            item["unrealized_pnl_usd"] += _decimal(row.get("unrealized_pnl_usd"))
+            row_pnl = row.get("unrealized_pnl_usd")
+            if row_pnl is None:
+                item["pnl_known"] = False
+            else:
+                item["unrealized_pnl_usd"] += _decimal(row_pnl)
         result = []
         for item in grouped.values():
             item["brokers"].sort()
             item["sources"].sort()
             item["markets"] = sorted(str(value) for value in item["markets"] if value)
             item["duplicate_across_brokers"] = len(item["brokers"]) > 1
-            for key in ("market_value_usd", "market_value_cny", "unrealized_pnl_usd"):
+            for key in ("market_value_usd", "market_value_cny"):
                 item[key] = _number(item[key])
+            if item.pop("pnl_known"):
+                item["unrealized_pnl_usd"] = _number(item["unrealized_pnl_usd"])
+            else:
+                item["unrealized_pnl_usd"] = None
             result.append(item)
         return sorted(result, key=lambda row: _decimal(row["market_value_usd"]), reverse=True)
 
@@ -1035,7 +1056,10 @@ class PortfolioService:
                 "ok",
                 "success",
             }:
-                longbridge_price_error = str(longbridge_batch.get("error") or "Longbridge quote read failed")[:160]
+                longbridge_price_error = _sanitize_price_error(
+                    longbridge_batch.get("error") or "Longbridge quote read failed",
+                    broker=broker,
+                )
         elif broker == "longbridge" and self._get_longbridge_quotes is not None:
             try:
                 batch = self._get_longbridge_quotes([str(row["quote_symbol"]) for row in normalized_rows])
@@ -1046,7 +1070,7 @@ class PortfolioService:
                 }
             except Exception as exc:
                 longbridge_prices = {}
-                longbridge_price_error = str(exc)[:160]
+                longbridge_price_error = _sanitize_price_error(exc, broker=broker)
 
         rows = []
         for normalized in normalized_rows:
@@ -1102,14 +1126,18 @@ class PortfolioService:
                             normalized["price_as_of"] = quote_view["price_as_of"]
                             normalized["pricing_basis"] = f"Robinhood quote as of {quote_view['price_as_of']}"
                         if quote_view.get("price_error"):
-                            normalized["price_error"] = str(quote_view["price_error"])[:160]
+                            normalized["price_error"] = _sanitize_price_error(
+                                quote_view["price_error"], broker=broker
+                            )
                     if isinstance(quote, dict) and quote.get("mapping_error"):
                         # The broker answered but the reply did not match its
                         # mapped shape: the row stays unpriced with the reason
                         # on it, never silently.
-                        normalized["price_error"] = str(quote["mapping_error"])[:160]
+                        normalized["price_error"] = _sanitize_price_error(
+                            quote["mapping_error"], broker=broker
+                        )
             except Exception as exc:
-                normalized["price_error"] = str(exc)[:160]
+                normalized["price_error"] = _sanitize_price_error(exc, broker=broker)
             rows.append(normalized)
         ensure_supported_currencies(rows, account, rates)
         return {
