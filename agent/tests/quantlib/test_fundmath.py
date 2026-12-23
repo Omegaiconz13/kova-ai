@@ -1255,3 +1255,85 @@ def test_clawback_result_rejects_an_inconsistent_tax_flag():
             tax_adjusted=False,
             gp_tax_rate=0.3,
         )
+
+
+# --------------------------------------------------------------------------
+# regression guards for non-finite paid-in, empty series, PME+ sign and pooling
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("paid_in", [float("nan"), float("inf")])
+def test_require_paid_in_rejects_non_finite_denominators(paid_in):
+    from src.quantlib.fundmath import _require_paid_in
+
+    with pytest.raises(ValueError, match="paid-in capital"):
+        _require_paid_in(paid_in)
+
+
+def test_preferred_return_amount_requires_as_of_for_an_empty_series():
+    empty = CashFlowSeries(())
+    with pytest.raises(ValueError, match="as_of is required"):
+        preferred_return_amount(empty, rate=0.08)
+    assert preferred_return_amount(empty, rate=0.08, as_of="2020-01-01") == 0.0
+
+
+def test_pme_plus_handles_a_negative_scaling_factor():
+    """NAV above the index-grown contributions makes lambda negative.
+
+    FV(contrib) = 1500, FV(dist) = 100, FV(NAV) = 2000 -> lambda = -5.
+    Scaled flows: -1000 @ 2019, -500 + 2000 @ 2020 -> IRR = 0.5.
+    """
+    series = make_series(
+        [
+            ("2019-01-01", -1000.0, "capital_call"),
+            ("2020-01-01", 100.0, "distribution"),
+            ("2020-01-01", 2000.0, "nav"),
+        ]
+    )
+    result = pme_plus(series, INDEX)
+    assert result.scaling_factor == pytest.approx(-5.0, abs=1e-12)
+    assert result.irr == pytest.approx(0.5, abs=1e-9)
+
+
+def test_pool_deals_uses_named_currency_from_empty_first_deal_and_preserves_pre_translated():
+    from src.quantlib.fundmath import _pool_deals
+
+    mixed = CashFlowSeries(
+        (
+            CashFlow("2020-01-01", -100.0, "capital_call", "USD"),
+            CashFlow("2021-01-01", 150.0, "distribution", "EUR"),
+        ),
+        currency="USD",
+        pre_translated=True,
+    )
+    pooled = _pool_deals({"empty": CashFlowSeries(()), "mixed": mixed})
+    assert pooled.currency == "USD"
+    assert pooled.pre_translated is True
+
+
+def test_gp_clawback_accepts_pre_translated_deals_spanning_flow_currencies():
+    usd_deal = CashFlowSeries(
+        (
+            CashFlow("2020-01-01", -100.0, "capital_call", "USD"),
+            CashFlow("2021-01-01", 150.0, "distribution", "USD"),
+        ),
+        currency="USD",
+        pre_translated=True,
+    )
+    eur_deal = CashFlowSeries(
+        (
+            CashFlow("2020-01-01", -100.0, "capital_call", "EUR"),
+            CashFlow("2021-01-01", 80.0, "distribution", "EUR"),
+        ),
+        currency="USD",
+        pre_translated=True,
+    )
+    result = gp_clawback(
+        {"usd": usd_deal, "eur": eur_deal},
+        preferred_rate=0.0,
+        carry_rate=0.20,
+        catch_up_rate=1.0,
+    )
+    assert result.carry_received == pytest.approx(10.0)
+    assert result.carry_entitled == pytest.approx(6.0)
+    assert result.clawback_amount == pytest.approx(4.0)

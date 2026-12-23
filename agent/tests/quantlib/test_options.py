@@ -612,3 +612,31 @@ class TestBarrierOptions:
             assert knocked_out + knocked_in == pytest.approx(
                 vanilla + rebate_pv, rel=1e-8, abs=1e-8
             )
+
+
+@pytest.mark.parametrize("field", ["S", "K", "H", "T", "r", "sigma", "q", "rebate"])
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_barrier_option_rejects_non_finite_inputs(field, bad):
+    kwargs = dict(
+        S=100.0, K=100.0, H=90.0, T=1.0, r=0.05, sigma=0.2,
+        barrier_type="down-and-out", option_type="call", q=0.0, rebate=0.0,
+    )
+    kwargs[field] = bad
+    with pytest.raises(ValueError, match=f"{field} must be finite"):
+        barrier_option_price(**kwargs)
+
+
+@pytest.mark.parametrize("field", ["S", "K", "H", "T", "r", "sigma", "q", "rebate"])
+def test_barrier_greeks_rejects_non_finite_inputs(field):
+    kwargs = dict(
+        S=100.0, K=100.0, H=90.0, T=1.0, r=0.05, sigma=0.2,
+        barrier_type="down-and-out", option_type="call", q=0.0, rebate=0.0,
+    )
+    kwargs[field] = math.nan
+    with pytest.raises(ValueError, match=f"{field} must be finite"):
+        barrier_greeks(**kwargs)
+
+
+def test_flat_quote_in_sigma_is_refused_as_unidentifiable():
+    quote = bs_price(150.0, 100.0, 0.5, 0.05, 0.02, "call", q=0.05)
+    assert math.isnan(implied_volatility(quote, 150.0, 100.0, 0.5, 0.05, "call", q=0.05))

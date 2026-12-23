@@ -643,3 +643,29 @@ def test_two_market_sources_settle_and_compare_in_one_currency(tmp_path, monkeyp
     report = execute(PersonalAction(action="combine", account_ids=ids, base_currency="USD"))
     assert report["through"] == "2026-01-02" and report["curve"][0]["fx_date"] == "2025-12-31"
     assert report["curve"][0]["real"] == pytest.approx(0, abs=1e-6)
+
+
+def test_trailing_stop_measures_drop_from_entry_close():
+    from src.quantlib.personal import generate
+
+    dates = pd.bdate_range("2020-01-01", periods=300)
+    close = np.full(len(dates), 100.0)
+    close[260:] = 90.0
+    frame = pd.DataFrame(
+        {"open": close, "high": close, "low": close, "close": close, "volume": 1000.0},
+        index=dates,
+    )
+    model = {
+        "benchmark": "SPY.US",
+        "universe": {"AAA.US": "2020-01-01"},
+        "leaves": [{"conditions": []}],
+        "signal_start": "2020-01-01",
+        "rate": 1.0,
+        "hold": 10,
+        "stop": 0.05,
+        "cap": 1,
+        "weight": 1.0,
+    }
+    signals = generate({"AAA.US": frame, "SPY.US": frame.copy()}, model)
+    assert signals["AAA.US"].iloc[259] == 1.0
+    assert signals["AAA.US"].iloc[260] == 0.0

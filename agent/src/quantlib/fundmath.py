@@ -706,7 +706,7 @@ def _require_paid_in(paid_in: float) -> float:
         ValueError: If it is not strictly positive -- a multiple of nothing is
             undefined, and returning ``inf`` or ``0`` would both be wrong.
     """
-    if paid_in <= 0.0:
+    if not math.isfinite(paid_in) or paid_in <= 0.0:
         raise ValueError(
             f"paid-in capital is {paid_in!r}; a capital multiple is undefined "
             "with no capital drawn. Confirm the contribution kinds match the file."
@@ -966,16 +966,16 @@ def preferred_return_amount(
     if not math.isfinite(days_per_year) or days_per_year <= 0:
         raise ValueError(f"days_per_year must be finite and positive, got {days_per_year!r}")
 
-    contributions = tuple(series.filter(kind=contribution_kinds))
-    if not contributions:
-        return 0.0
-
     if as_of is None:
         if series.is_empty:
             raise ValueError("as_of is required for an empty series")
         measurement = max(series.dates())
     else:
         measurement = normalize_date(as_of, field_name="as_of")
+
+    contributions = tuple(series.filter(kind=contribution_kinds))
+    if not contributions:
+        return 0.0
 
     total = 0.0
     for flow in contributions:
@@ -1744,7 +1744,7 @@ def pme_plus(
         CashFlow(
             date=flow.date,
             amount=flow.amount * scaling_factor,
-            kind=flow.kind,
+            kind="pme_scaled_distribution",
             currency=flow.currency,
             metadata=flow.metadata,
         )
@@ -1938,8 +1938,14 @@ def _pool_deals(deals: Mapping[str, CashFlowSeries]) -> CashFlowSeries:
     all_flows: list[CashFlow] = []
     for series in deals.values():
         all_flows.extend(series)
-    currency = next(iter(deals.values())).currency
-    return CashFlowSeries(tuple(all_flows), currency=currency)
+    currency = next(
+        (series.currency for series in deals.values() if series.currency is not None),
+        None,
+    )
+    pre_translated = any(series.pre_translated for series in deals.values())
+    return CashFlowSeries(
+        tuple(all_flows), currency=currency, pre_translated=pre_translated
+    )
 
 
 @dataclass(frozen=True)

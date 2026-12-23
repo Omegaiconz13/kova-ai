@@ -8,13 +8,13 @@ implementation, pinned by tests, is now importable::
 
 Optional dependencies
 ---------------------
-Neither ``statsmodels`` nor ``arch`` is declared by ``vibe-trading-ai`` (checked
-in ``pyproject.toml`` and ``agent/requirements.txt``; only ``numpy``, ``pandas``
-and ``scipy`` are). They are therefore imported lazily *inside* each function
-that needs them, so importing this module never fails and a user who only wants
-the bootstrap helpers never pays for a compiler-heavy install. A function whose
-backend is absent raises :class:`ImportError` naming the package and the exact
-install command -- it never silently degrades to a wrong number.
+``statsmodels`` and ``arch`` are optional extras: they are declared in the
+``stats`` extra of ``pyproject.toml`` (not in the base install, and not in
+``agent/requirements.txt``). They are therefore imported lazily *inside* each
+function that needs them, so importing this module never fails and a user who
+only wants the bootstrap helpers never pays for a compiler-heavy install. A
+function whose backend is absent raises :class:`ImportError` naming the package
+and the exact install command -- it never silently degrades to a wrong number.
 
   * ``statsmodels`` -- everything except :func:`bootstrap_statistic` and
     :func:`bootstrap_sharpe`, which are pure numpy.
@@ -34,6 +34,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import io
+import math
 from typing import Any, Callable
 
 import numpy as np
@@ -309,8 +310,13 @@ def fit_ornstein_uhlenbeck(series: pd.Series, dt: float = 1.0) -> dict:
         theta = 0.0 if b >= 1.0 else float("nan")
         mu = float("nan") if b == 1.0 else float(a / (1.0 - b))
         half_life = float("inf")
-        stat_var = float("inf")
-        stat_std = float("inf")
+        if abs(b) < 1.0:
+            one_minus_b2 = float(1.0 - b**2)
+            stat_var = float(sigma_eps_sq / one_minus_b2)
+            stat_std = float(np.sqrt(stat_var))
+        else:
+            stat_var = float("inf")
+            stat_std = float("inf")
         sigma = float("nan")
         is_reverting = False
 
@@ -432,12 +438,15 @@ def fit_garch(returns: pd.Series, horizon: int = 5) -> dict:
         horizon: Number of days ahead to forecast.
 
     Returns:
-        Dict with keys ``omega``, ``alpha``, ``beta``, ``persistence``,
-        ``long_run_vol``, ``current_vol`` (all float, volatilities as daily
-        fractions), ``forecast_vol`` (numpy array of length ``horizon``, daily
-        fractions), ``horizon`` (int), ``aic`` and ``bic`` (float).
-        ``long_run_vol`` is ``nan`` when persistence >= 1 (no finite
-        unconditional variance).
+        Dict with keys ``omega`` (float, daily variance in fraction-squared
+        units), ``alpha``, ``beta``, ``persistence``, ``long_run_vol``,
+        ``current_vol`` (all float, volatilities as daily fractions),
+        ``forecast_vol`` (numpy array of length ``horizon``, daily fractions),
+        ``horizon`` (int), ``aic`` and ``bic`` (float, information criteria of
+        the internal percent-scaled fit and therefore not comparable across
+        rescaling), and ``converged`` (bool, False when the optimiser did not
+        converge or any fitted value is non-finite). ``long_run_vol`` is
+        ``nan`` when persistence >= 1 (no finite unconditional variance).
 
     Raises:
         ImportError: If ``arch`` is not installed.
@@ -456,8 +465,9 @@ def fit_garch(returns: pd.Series, horizon: int = 5) -> dict:
         dist="normal",
     )
     result = model.fit(disp="off")
+    converged = bool(getattr(result, "converged", False))
 
-    omega = float(result.params["omega"])
+    omega = float(result.params["omega"]) / 10000.0
     alpha = float(result.params["alpha[1]"])
     beta = float(result.params["beta[1]"])
     persistence = alpha + beta
@@ -468,17 +478,21 @@ def fit_garch(returns: pd.Series, horizon: int = 5) -> dict:
     forecast = result.forecast(horizon=horizon, reindex=False)
     forecast_vol = np.sqrt(np.asarray(forecast.variance.values, dtype=float)[-1, :]) / 100
 
+    if not all(math.isfinite(v) for v in (omega, alpha, beta, current_vol)) or not np.isfinite(forecast_vol).all():
+        converged = False
+
     return {
         "omega": omega,
         "alpha": alpha,
         "beta": beta,
         "persistence": persistence,
-        "long_run_vol": float(np.sqrt(omega / (1 - persistence)) / 100) if persistence < 1 else float("nan"),
+        "long_run_vol": float(np.sqrt(omega / (1 - persistence))) if persistence < 1 else float("nan"),
         "current_vol": current_vol,
         "forecast_vol": forecast_vol,
         "horizon": horizon,
         "aic": float(result.aic),
         "bic": float(result.bic),
+        "converged": converged,
     }
 
 
