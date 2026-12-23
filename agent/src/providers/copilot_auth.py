@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import queue
 import shutil
 import subprocess
 import threading
@@ -113,36 +112,50 @@ def _client_options(token: str | None = None) -> dict[str, Any]:
 
 
 _auth_status_probe_lock = threading.Lock()
-_auth_status_probe: tuple[threading.Thread, queue.Queue[Any]] | None = None
 
 
-def _run_auth_status_check(result: queue.Queue[Any]) -> None:
-    async def check() -> tuple[bool, str]:
+class _AuthStatusProbe:
+    """One in-flight SDK auth check whose result every waiter can read."""
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.result: tuple[bool, str] | None = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
         try:
-            from copilot import CopilotClient
-        except ImportError:
-            return False, (
-                "github-copilot-sdk is not installed - "
-                'pip install "vibe-trading-ai[copilot]"'
-            )
+            self.result = asyncio.run(_check_auth_status())
+        except Exception as exc:
+            self.result = (False, f"{type(exc).__name__}: {exc}")
+        finally:
+            self.done.set()
 
-        async with CopilotClient(**_client_options()) as client:
-            status = await client.get_auth_status()
-            return bool(status.isAuthenticated), str(
-                status.statusMessage or status.login or "not authenticated"
-            )
 
+_auth_status_probe: _AuthStatusProbe | None = None
+
+
+async def _check_auth_status() -> tuple[bool, str]:
     try:
-        result.put(asyncio.run(check()))
-    except Exception as exc:
-        result.put((False, f"{type(exc).__name__}: {exc}"))
+        from copilot import CopilotClient
+    except ImportError:
+        return False, (
+            "github-copilot-sdk is not installed - "
+            'pip install "vibe-trading-ai[copilot]"'
+        )
+
+    async with CopilotClient(**_client_options()) as client:
+        status = await client.get_auth_status()
+        return bool(status.isAuthenticated), str(
+            status.statusMessage or status.login or "not authenticated"
+        )
 
 
 def get_copilot_auth_status() -> tuple[bool, str]:
     """Return the official SDK's authentication status.
 
     A timed-out probe stays registered so repeated calls reuse the same daemon
-    thread instead of abandoning a new one on every check.
+    thread instead of abandoning a new one on every check. Concurrent callers
+    share the probe's result instead of consuming it from a queue.
 
     Returns:
         The authentication flag and status message, login name, or reason the SDK check failed.
@@ -151,28 +164,19 @@ def get_copilot_auth_status() -> tuple[bool, str]:
 
     with _auth_status_probe_lock:
         probe = _auth_status_probe
-        if probe is None or not probe[0].is_alive():
-            result: queue.Queue[Any] = queue.Queue(maxsize=1)
-            thread = threading.Thread(
-                target=_run_auth_status_check, args=(result,), daemon=True
-            )
-            probe = (thread, result)
+        if probe is None or not probe.thread.is_alive():
+            probe = _AuthStatusProbe()
             _auth_status_probe = probe
-            thread.start()
-    thread, result = probe
-    try:
-        value = result.get(timeout=_AUTH_STATUS_TIMEOUT_S)
-    except queue.Empty:
-        if thread.is_alive():
+            probe.thread.start()
+    if not probe.done.wait(_AUTH_STATUS_TIMEOUT_S):
+        if probe.result is None and probe.thread.is_alive():
             return False, "Copilot auth status check timed out"
-        with _auth_status_probe_lock:
-            if _auth_status_probe is probe:
-                _auth_status_probe = None
-        return False, "Copilot auth status check returned no result"
     with _auth_status_probe_lock:
         if _auth_status_probe is probe:
             _auth_status_probe = None
-    return value
+    if probe.result is None:
+        return False, "Copilot auth status check returned no result"
+    return probe.result
 
 
 @dataclass

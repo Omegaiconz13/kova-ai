@@ -133,8 +133,7 @@ def _validate_model_base_url(base_url: str, *, allow_local: bool = False) -> str
     if address is not None:
         if allow_local:
             if (
-                not (address.is_loopback or address.is_private)
-                or address.is_link_local
+                address.is_link_local
                 or address.is_multicast
                 or address.is_reserved
                 or address.is_unspecified

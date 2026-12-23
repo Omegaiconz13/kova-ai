@@ -430,6 +430,12 @@ def test_validate_model_base_url_allows_local_only_when_opted_in() -> None:
             discovery._validate_model_base_url(forbidden, allow_local=True)
 
 
+def test_validate_model_base_url_keeps_public_ip_allowed_with_local_opt_in() -> None:
+    assert discovery._validate_model_base_url(
+        "https://93.184.216.34/v1/", allow_local=True
+    ) == "https://93.184.216.34/v1"
+
+
 def test_provider_allows_local_for_local_provider_or_configured_endpoints() -> None:
     ollama = _provider_option("ollama")
     openai = _provider_option("openai")
@@ -575,4 +581,52 @@ def test_copilot_auth_status_reuses_in_flight_probe_after_timeout(
         probe = copilot_auth._auth_status_probe
         release.set()
         if probe is not None:
-            probe[0].join(timeout=2.0)
+            probe.thread.join(timeout=2.0)
+
+
+def test_copilot_auth_status_shares_result_with_concurrent_callers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from src.providers import copilot_auth
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingCopilotClient:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> "BlockingCopilotClient":
+            return self
+
+        async def __aexit__(self, *args: Any) -> bool:
+            return False
+
+        async def get_auth_status(self) -> Any:
+            entered.set()
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+            return SimpleNamespace(isAuthenticated=True, statusMessage="ok", login="octocat")
+
+    monkeypatch.setitem(sys.modules, "copilot", SimpleNamespace(CopilotClient=BlockingCopilotClient))
+    monkeypatch.setattr(copilot_auth, "_AUTH_STATUS_TIMEOUT_S", 2.0)
+    monkeypatch.setattr(copilot_auth, "_auth_status_probe", None)
+    results: list[tuple[bool, str]] = []
+
+    def call() -> None:
+        results.append(copilot_auth.get_copilot_auth_status())
+
+    first = threading.Thread(target=call)
+    first.start()
+    assert entered.wait(timeout=2.0)
+    second = threading.Thread(target=call)
+    second.start()
+    time.sleep(0.1)
+    release.set()
+    first.join(timeout=3.0)
+    second.join(timeout=3.0)
+
+    assert results == [(True, "ok"), (True, "ok")]
+    assert copilot_auth._auth_status_probe is None
