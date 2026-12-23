@@ -115,3 +115,17 @@ def test_closed_interval_needs_no_source_and_does_not_fabricate_price(monkeypatc
     values, meta = fetch_chunk("AAPL.US", "2026-11-14", "2026-11-15", "1m")
     assert values == [] and meta["source"] is None and meta["coverage_verified"]
     assert meta["coverage"] == "exchange_closed_interval"
+
+
+def test_exchange_clock_sentinel_stays_unverified_instead_of_raising():
+    value = rows(pd.date_range("2026-11-12 09:30", "2026-11-12 16:00", freq="5min", inclusive="left"))
+    kept, meta = validate(
+        value,
+        "us_equity",
+        "2026-11-12",
+        "2026-11-12",
+        "5m",
+        {"source": "yfinance", "timezone": "exchange", "timestamp_basis": "bar_open"},
+    )
+    assert kept == value and not meta["coverage_verified"]
+    assert meta["coverage"] == "source_timestamp_semantics_unverified"

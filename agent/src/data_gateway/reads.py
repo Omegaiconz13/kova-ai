@@ -6,7 +6,7 @@ that same occupied pool. Mutable files, credential-scoped reads and full pandas
 frames are not persisted as public snapshots.
 """
 
-from concurrent.futures import TimeoutError
+from concurrent.futures import CancelledError, TimeoutError
 from contextvars import ContextVar
 from copy import deepcopy
 from functools import wraps
@@ -154,8 +154,7 @@ def read(gateway, operation, params, acquire, *, cacheable=True):
     try:
         value = flight.result(timeout=max(0, until - time.monotonic()))
         return deepcopy(value) if cacheable and isinstance(value, (dict, list)) else value
-    except TimeoutError as exc:
-        flight.cancel()
+    except (TimeoutError, CancelledError) as exc:
         raise TimeoutError("Data gateway deadline exceeded; retry shortly") from exc
 
 

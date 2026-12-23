@@ -467,27 +467,55 @@ class HistoryStore:
                     )
             if full:
                 return self.status(job)
-            self.futures[job] = self.executor.submit(self.run, job, max_chunks=1)
-            self.futures[job].add_done_callback(lambda future: self._finished(job, future))
+            try:
+                future = self.executor.submit(self.run, job, max_chunks=1)
+            except BaseException:
+                with self.transaction() as db:
+                    try:
+                        with self.lease(job):
+                            db.execute(
+                                "UPDATE jobs SET state=?,cancel=?,owner=?,auto_resume=?,retry_at=?,retry_count=? WHERE id=?",
+                                (
+                                    row["state"],
+                                    row["cancel"],
+                                    row["owner"],
+                                    row["auto_resume"],
+                                    row["retry_at"],
+                                    row["retry_count"],
+                                    job,
+                                ),
+                            )
+                    except ValueError:
+                        pass
+                raise
+            self.futures[job] = future
+            future.add_done_callback(lambda future: self._finished(job, future))
         return self.status(job)
 
     def _finished(self, job, future):
         with self.lock:
+            current = self.futures.get(job)
+            if current is not None and current is not future:
+                return
             self.futures.pop(job, None)
             if future.cancelled() or future.exception():
                 with self.transaction() as db:
-                    owned = db.execute(
-                        "SELECT id FROM jobs WHERE id=? AND state IN ('queued','running') AND owner=?",
-                        (job, os.getpid()),
-                    ).fetchone()
-                    if owned:
-                        if self.stop.is_set():
-                            self._interrupted(db, job)
-                        else:
-                            db.execute(
-                                "UPDATE jobs SET state='paused',reserved=0,owner=NULL,auto_resume=0,retry_at=0 WHERE id=?",
-                                (job,),
-                            )
+                    try:
+                        with self.lease(job):
+                            owned = db.execute(
+                                "SELECT id FROM jobs WHERE id=? AND state IN ('queued','running') AND owner=?",
+                                (job, os.getpid()),
+                            ).fetchone()
+                            if owned:
+                                if self.stop.is_set():
+                                    self._interrupted(db, job)
+                                else:
+                                    db.execute(
+                                        "UPDATE jobs SET state='paused',reserved=0,owner=NULL,auto_resume=0,retry_at=0 WHERE id=?",
+                                        (job,),
+                                    )
+                    except ValueError:
+                        pass
 
     def cancel(self, job):
         self.status(job)
@@ -524,8 +552,8 @@ class HistoryStore:
         with self.lease(job):
             state = self.status(job)
             with self.transaction() as db:
-                current = db.execute("SELECT state,cancel FROM jobs WHERE id=?", (job,)).fetchone()
-                cancelled = current["cancel"] and (current["state"] == "queued" or not state["cancel"])
+                current = db.execute("SELECT cancel FROM jobs WHERE id=?", (job,)).fetchone()
+                cancelled = bool(current["cancel"])
                 if cancelled:
                     db.execute("UPDATE jobs SET state='paused',reserved=0 WHERE id=?", (job,))
                 else:

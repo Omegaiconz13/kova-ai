@@ -1,6 +1,6 @@
 """Persisted history must route broadly without weakening interval or coverage identity."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import pytest
 from src.data_gateway import history_router as router
@@ -359,3 +359,83 @@ def test_a_stored_series_never_resumes_on_another_clock():
     assert not router._compatible(meta, meta | {"timezone": "UTC"}, "us_equity")
     assert not router._compatible(meta, meta | {"timestamp_basis": "bar_end"}, "us_equity")
     assert router._compatible(meta, dict(meta), "us_equity")
+
+
+@pytest.mark.parametrize("code", ["local:AAPL.US", "LOCAL:AAPL.US"])
+def test_local_prefixed_symbol_is_resolved_and_coverage_uses_alias(tmp_path, monkeypatch, code):
+    import pandas as pd
+    from backtest.loaders import registry
+    from src.data_gateway.config import Config
+    from src.data_gateway.service import MarketDataGateway
+
+    class LocalLoader:
+        name = "local"
+
+        def is_available(self):
+            return True
+
+        def fetch(self, codes, start_date, end_date, interval="1D"):
+            idx = pd.to_datetime(["2099-01-01"])
+            idx.name = "trade_date"
+            return {item.split(":", 1)[-1]: pd.DataFrame({"close": [1.0]}, index=idx) for item in codes}
+
+    registry._ensure_registered()
+    monkeypatch.setitem(registry.LOADER_REGISTRY, "local", LocalLoader)
+    gateway = MarketDataGateway(Config(tmp_path))
+    try:
+        result = gateway.bars(codes=[code], start_date="2099-01-01", end_date="2099-01-02", source="auto")
+        assert result["ok"] and result["complete"]
+        data = result["data"]
+        assert "AAPL.US" in data and code not in data
+        assert data["_unresolved"] == []
+        assert "AAPL.US" in data["_provenance"]
+        assert "AAPL.US" in data["_coverage"] and code not in data["_coverage"]
+    finally:
+        gateway.close()
+
+
+def test_sparse_intraday_bars_are_not_rejected_as_wrong_interval():
+    sparse = bars("2026-11-12", 2, 30)
+    output, meta = router._normalize(
+        sparse, "600519.SH", "2026-11-12", "2026-11-12", "5m", {"source": "yahoo"}, "a_share"
+    )
+    assert len(output) == 2 and meta["coverage"] == "calendar_unavailable"
+    with pytest.raises(ValueError, match="different bar interval"):
+        router._normalize(
+            bars("2026-11-12", 4, 60), "600519.SH", "2026-11-12", "2026-11-12", "5m", {"source": "yahoo"}, "a_share"
+        )
+
+
+def test_plan_accepts_settled_eastern_session_during_utc_evening(monkeypatch):
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 23, 18, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(router, "datetime", FrozenDatetime)
+    plan = router.plan(["601398.SH"], "2026-12-23", "2026-12-23", "1D", "auto")
+    assert plan["parts"] == [("601398.SH", "2026-12-23", "2026-12-23")]
+    with pytest.raises(ValueError, match="settled"):
+        router.plan(["AAPL.US"], "2026-12-23", "2026-12-23", "1D", "auto")
+
+
+def test_describe_coverage_verifies_settled_eastern_session_during_utc_evening(monkeypatch):
+    import pandas as pd
+    from src.data_gateway import historical
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 23, 18, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(historical, "datetime", FrozenDatetime)
+    stamps = pd.date_range("2026-12-23 01:30", "2026-12-23 04:00", freq="5min", inclusive="left").append(
+        pd.date_range("2026-12-23 05:00", "2026-12-23 08:00", freq="5min", inclusive="left")
+    )
+    rows = [
+        {"trade_date": str(stamp), "open": 10.0, "high": 11.0, "low": 9.0, "close": 10.0, "volume": 5.0}
+        for stamp in stamps
+    ]
+    params = {"start_date": "2026-12-23", "end_date": "2026-12-23", "interval": "5m"}
+    result = historical.describe_coverage(rows, params, "hk_equity", {"source": "yahoo"})
+    assert result["status"] == "verified" and result["coverage_verified"]

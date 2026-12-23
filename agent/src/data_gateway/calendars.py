@@ -1,9 +1,10 @@
 """Bounded exchange-session validation; no retained calendar/minute cache."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from importlib import import_module
 import json
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 _POLICY = json.loads(Path(__file__).with_name("calendars.json").read_text())
 
@@ -78,6 +79,43 @@ def intraday_source_clock(source):
 def intraday_source_names():
     """Return every source with an ``intraday_sources`` row, daily-only ones included."""
     return set(_POLICY["intraday_sources"])
+
+
+def settled(market, end_date, *, now=None):
+    """Whether the exchange session for end_date has closed.
+
+    Args:
+        market: Declared market identity.
+        end_date: Inclusive local session date.
+        now: Optional aware UTC instant for deterministic callers.
+
+    Returns:
+        True when end_date precedes the exchange's local date or its session
+        has closed; False for future dates and open sessions.
+    """
+    now = now or datetime.now(timezone.utc)
+    zone = _POLICY["exchange_timezones"]["markets"].get(market, "UTC")
+    local_today = now.astimezone(ZoneInfo(zone)).date()
+    if end_date < local_today:
+        return True
+    if end_date > local_today:
+        return False
+    if market in _POLICY["markets"]:
+        try:
+            found = schedule(market, str(end_date), str(end_date))
+        except Exception:
+            return False
+        if found is not None:
+            _, _, frame = found
+            if frame.empty:
+                return True
+            close = frame["close"].iloc[-1]
+            if hasattr(close, "to_pydatetime"):
+                close = close.to_pydatetime()
+            if close.tzinfo is None:
+                close = close.replace(tzinfo=ZoneInfo(zone))
+            return now >= close
+    return False
 
 
 def schedule(market, start, end):
@@ -156,7 +194,7 @@ def validate(rows, market, start, end, interval, provenance, *, prepared=None):
         minutes = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1H": 60}.get(interval)
         semantics = {**_POLICY["legacy_intraday_sources"].get(provenance.get("source"), {}), **provenance}
         zone, basis = semantics.get("timezone"), semantics.get("timestamp_basis")
-        if minutes is None or not zone or zone == "source_timezone_unverified" or basis != "bar_open":
+        if minutes is None or not zone or zone in {"source_timezone_unverified", "exchange"} or basis != "bar_open":
             return rows, {**meta, "coverage": "source_timestamp_semantics_unverified"}
         expected_values = []
         close_points = set()

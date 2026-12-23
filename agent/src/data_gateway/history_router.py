@@ -120,14 +120,18 @@ def plan(codes, start_date, end_date, interval, source):
     if not isinstance(start_date, str) or not isinstance(end_date, str):
         raise ValueError("start_date and end_date are required ISO dates")
     start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
-    if start > end or end >= datetime.now(timezone.utc).date():
+    if start > end:
         raise ValueError("Request settled dates in an ordered range")
     if interval not in INTERVALS:
         raise ValueError("Unsupported historical interval")
+    from .calendars import settled
+
     parts, routes = [], {}
     upper_rows = 0
     for code in codes:
         market = market_for(code)
+        if not settled(market, end, now=datetime.now(timezone.utc)):
+            raise ValueError("Request settled dates in an ordered range")
         sources = candidates(code, interval, source)
         if not sources:
             raise ValueError(f"No registered compatible route for {code} at {interval}")
@@ -255,8 +259,11 @@ def _normalize(rows, symbol, start, end, interval, provenance, market):
         raise ValueError("Source returned duplicated or unordered timestamps")
     step = INTERVAL_MINUTES.get(interval)
     differences = [(b - a).total_seconds() for a, b in zip(stamps, stamps[1:])]
-    if step and step < 1440 and differences and (min(differences) < step * 60 or min(differences) > step * 60 * 1.5):
-        raise ValueError("Source returned a different bar interval")
+    if step and step < 1440 and differences:
+        if min(differences) < step * 60:
+            raise ValueError("Source returned a different bar interval")
+        if len(differences) >= 3 and sorted(differences)[len(differences) // 2] > step * 60 * 1.5:
+            raise ValueError("Source returned a different bar interval")
     verified = False
     coverage = "source_rows_only_calendar_unverified"
     if market == "crypto" and step:
