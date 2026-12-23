@@ -155,7 +155,7 @@ def _provider_readiness() -> Tuple[bool, str]:
     """
     try:
         from src.config.accessor import get_env_config
-        from src.providers.registry import provider_env_names
+        from src.providers.registry import get_provider_capabilities
         from src.providers.settings import _sync_provider_env
     except Exception as exc:  # noqa: BLE001 — degrade to not-ready, never crash the probe
         logger.warning("readiness: provider config import failed: %r", exc)
@@ -182,11 +182,43 @@ def _provider_readiness() -> Tuple[bool, str]:
         return True, "ready"
 
     _sync_provider_env()
-    key_env, _base_env = provider_env_names(provider, model)
+    caps = get_provider_capabilities(provider, model)
+    if caps.name == "custom":
+        try:
+            from src.providers.custom_profiles import active_provider_credentials
+
+            active = active_provider_credentials()
+        except Exception as exc:  # noqa: BLE001 — missing vault key means not ready
+            logger.warning("readiness: custom provider credential check failed: %r", exc)
+            return False, "LLM provider credential not configured"
+        if not active or not str(active.get("api_key") or "").strip():
+            return False, "LLM provider credential not configured"
+        return True, "ready"
+    if caps.backend == "claude_cli":
+        try:
+            from src.providers.claude_cli import get_claude_cli_auth_status
+
+            authenticated, _status = get_claude_cli_auth_status()
+        except Exception as exc:  # noqa: BLE001 — treat unknown login state as not-ready
+            logger.warning("readiness: Claude CLI login check failed: %r", exc)
+            return False, "provider login status unavailable"
+        if not authenticated:
+            return False, "provider login not found"
+        return True, "ready"
+    if caps.backend == "copilot":
+        try:
+            from src.providers.copilot_auth import get_copilot_auth_status
+
+            authenticated, _status = get_copilot_auth_status()
+        except Exception as exc:  # noqa: BLE001 — treat unknown login state as not-ready
+            logger.warning("readiness: Copilot login check failed: %r", exc)
+            return False, "provider login status unavailable"
+        if not authenticated:
+            return False, "provider login not found"
+        return True, "ready"
     # key_env is None for keyless local providers (e.g. Ollama).
-    if key_env is not None:
-        has_key = bool(os.getenv(key_env, "") or os.getenv("OPENAI_API_KEY", ""))  # noqa: env-gate — readiness credential probe
-        if not has_key:
+    if caps.api_key_env is not None:
+        if not os.getenv(caps.api_key_env, ""):
             return False, "LLM provider credential not configured"
     return True, "ready"
 
