@@ -162,7 +162,7 @@ class LegacyPythonTool(BaseTool):
                 env = {'PATH': os.defpath, 'HOME': str(isolated), 'TMPDIR': str(isolated),
                        'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1', 'VECLIB_MAXIMUM_THREADS': '1'}
                 try:
-                    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
                     out_fd = os.open(isolated / '.stdout', flags, 0o600)
                     try:
                         err_fd = os.open(isolated / '.stderr', flags, 0o600)

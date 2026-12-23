@@ -1,6 +1,7 @@
 """S1 review regressions for the daily paper ledger core."""
 
 from decimal import Decimal
+import json
 
 import pytest
 
@@ -76,6 +77,95 @@ def test_corporate_action_waits_for_missing_fractional_bar():
         assert ledger.cash(aid, "USD") == Decimal("1005.00")
         assert ledger.connection.execute("SELECT count(*) FROM requests WHERE kind='corporate'").fetchone()[0] == 1
         assert not ledger.connection.execute("SELECT * FROM fractional_cash").fetchall()
+
+
+def test_fractional_corporate_wait_escalates_after_manual_wait_sessions():
+    day = "2026-12-01"
+    sessions = (
+        "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04",
+        "2026-12-07", "2026-12-08", "2026-12-09",
+    )
+    series = {
+        "AAPL.US": {"2026-11-30": (20, 20, 20, 20)},
+        "SPY.US": {
+            "2026-11-30": (100, 100, 100, 100),
+            **{label: (100, 100, 100, 100) for label in sessions},
+        },
+    }
+    with Ledger.open(":memory:") as ledger:
+        prices = _prices(ledger, series)
+        aid = ledger.create("A", "USD", 1000, _time("2026-11-30T22:00"), request_id="create")
+        with ledger.transaction() as db:
+            db.execute("INSERT INTO symbols VALUES('AAPL.US','us','USD',NULL,0)")
+            db.execute(
+                """INSERT INTO positions(account_id,symbol,market,currency,qty,avg_cost,available_qty)
+                   VALUES(?,'AAPL.US','us','USD',1,'20',1)""",
+                (aid,),
+            )
+            db.execute("INSERT INTO corporate_events VALUES('AAPL.US',?,'1.5','0','fixture','')", (day,))
+        opening = timestamp(session("us", _date(day)).opens)
+        assert settle(ledger, prices, aid, _time("2026-12-01T22:00")).reason == "not_ready"
+        assert ledger.account(aid)["cursor_utc"] == opening
+        assert settle(ledger, prices, aid, _time("2026-12-08T22:00")).reason == "not_ready"
+        assert ledger.account(aid)["cursor_utc"] == opening
+        assert not ledger.connection.execute(
+            "SELECT * FROM events WHERE code='fractional_cash_unpriced'"
+        ).fetchall()
+        assert settle(ledger, prices, aid, _time("2026-12-09T22:00")).status == "settled"
+        assert ledger.connection.execute("SELECT qty FROM positions").fetchone()[0] == 1
+        assert ledger.connection.execute(
+            "SELECT count(*) FROM requests WHERE kind='corporate'"
+        ).fetchone()[0] == 1
+        warning = ledger.connection.execute(
+            "SELECT kind,detail FROM events WHERE code='fractional_cash_unpriced'"
+        ).fetchone()
+        assert warning is not None and warning["kind"] == "warning"
+        detail = json.loads(warning["detail"])
+        assert detail["symbol"] == "AAPL.US" and detail["date"] == day
+        assert detail["price_source"] == "previous_close"
+        assert ledger.cash(aid, "USD") == Decimal("1010.00")
+        assert not ledger.connection.execute("SELECT * FROM fractional_cash").fetchall()
+
+
+def test_corporate_pre_pass_rejects_before_applying_any_event():
+    day = "2026-12-01"
+    series = {
+        "AAPL.US": {"2026-11-30": (20, 20, 20, 20), day: (10, 10, 10, 10)},
+        "MSFT.US": {"2026-11-30": (20, 20, 20, 20)},
+        "SPY.US": {
+            "2026-11-30": (100, 100, 100, 100),
+            day: (100, 100, 100, 100),
+        },
+    }
+    with Ledger.open(":memory:") as ledger:
+        prices = _prices(ledger, series)
+        aid = ledger.create("A", "USD", 1000, _time("2026-11-30T22:00"), request_id="create")
+        with ledger.transaction() as db:
+            for symbol in ("AAPL.US", "MSFT.US"):
+                db.execute("INSERT INTO symbols VALUES(?,'us','USD',NULL,0)", (symbol,))
+            db.execute(
+                """INSERT INTO positions(account_id,symbol,market,currency,qty,avg_cost,available_qty)
+                   VALUES(?,'AAPL.US','us','USD',10,'20',10),
+                         (?,'MSFT.US','us','USD',1,'20',1)""",
+                (aid, aid),
+            )
+            db.execute("INSERT INTO corporate_events VALUES('AAPL.US',?,'2','0','fixture','')", (day,))
+            db.execute("INSERT INTO corporate_events VALUES('MSFT.US',?,'1.5','0','fixture','')", (day,))
+        pending = settle(ledger, prices, aid, _time("2026-12-01T22:00"))
+        assert pending.status == "pending_settlement"
+        assert pending.reason == "not_ready"
+        positions = {
+            row["symbol"]: row["qty"]
+            for row in ledger.connection.execute("SELECT symbol,qty FROM positions")
+        }
+        assert positions == {"AAPL.US": 10, "MSFT.US": 1}
+        assert not ledger.connection.execute(
+            "SELECT * FROM requests WHERE kind='corporate'"
+        ).fetchall()
+        assert not ledger.connection.execute("SELECT * FROM fractional_cash").fetchall()
+        assert not ledger.connection.execute(
+            "SELECT * FROM events WHERE kind='corporate'"
+        ).fetchall()
 
 
 @pytest.mark.parametrize(

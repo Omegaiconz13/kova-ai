@@ -128,6 +128,29 @@ def test_zero_derived_claim_accepts_negative_result_within_tolerance():
     assert checked.unverified_count == 0
 
 
+def test_markdown_arithmetic_unsigned_zero_and_sign_mismatch():
+    from src.desk.figures import _Figure
+    from src.desk.markdown import _arithmetic
+
+    evidence = {"E1": _row("E1", {"low": 100, "high": 99.96})}
+    rounded = verify_markdown("99.96 USD {E1:high} / 100.00 USD {E1:low} - 1 = 0.0%", evidence)
+    assert rounded.derived_count == 1
+    assert rounded.unverified_count == 0
+    claim = _Figure(Decimal("0.1"), Decimal("0.5"), "%", 0, 0)
+    left = _Figure(Decimal("99.96"), Decimal("0"), "usd", 0, 0)
+    right = _Figure(Decimal("100"), Decimal("0"), "usd", 0, 0)
+    assert _arithmetic(claim, left, right, "change") is None
+
+
+def test_script_execution_tolerates_missing_o_nofollow(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
+    _, result = _run_script(tmp_path, 'print("ok")\n')
+    assert result["status"] == "ok", result
+    assert result["stdout"].strip() == "ok"
+
+
 @pytest.mark.parametrize("text", [
     "in H1 2025",
     "in Q3 2025",

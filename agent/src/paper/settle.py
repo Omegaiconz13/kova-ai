@@ -187,6 +187,10 @@ def settle(
     return Settlement(datetime.fromisoformat(ledger.account(account_id)["cursor_utc"]), "retry_later")
 
 
+def _within_manual_wait(market, day, as_of):
+    return elapsed_sessions(market, day, as_of, MANUAL_WAIT_SESSIONS + 1) <= MANUAL_WAIT_SESSIONS
+
+
 def _process(ledger, account, markets, timeline, data, cursor, as_of, partial, deadline, targets, intraday=None):
     db = ledger.connection
     account_id = account["id"]
@@ -215,8 +219,12 @@ def _process(ledger, account, markets, timeline, data, cursor, as_of, partial, d
             except ValueError as error:
                 if str(error) != "fractional_close_required":
                     raise
-                pending = Settlement(instant, "pending_settlement", market, "not_ready")
-                break
+                if _within_manual_wait(market, current.day, as_of):
+                    pending = Settlement(instant, "pending_settlement", market, "not_ready")
+                    break
+                progress |= corporate.apply(
+                    ledger, account, current, market, data, allow_unpriced_fractional=True
+                )
         personal = None
         if phase == "open" and current.day in targets and availability != "closed":
             if availability == "not_ready":
@@ -293,10 +301,7 @@ def _process(ledger, account, markets, timeline, data, cursor, as_of, partial, d
             series = data.get(order["symbol"], {})
             reason, decision = _evaluate(db, order, series, current, phase, as_of, availability, probe)
             if reason == "not_ready":
-                if (
-                    elapsed_sessions(market, current.day, as_of, MANUAL_WAIT_SESSIONS + 1)
-                    <= MANUAL_WAIT_SESSIONS
-                ):
+                if _within_manual_wait(market, current.day, as_of):
                     pending = Settlement(instant, "pending_settlement", market, "not_ready")
                     break
                 reason = "no_data"

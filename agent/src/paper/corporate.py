@@ -11,7 +11,7 @@ from .calendar import local_day
 from .fees import decimal, money
 from .fill import price_tick
 from .ledger import encode, timestamp
-from .prices import Bar, instrument_from_row
+from .prices import Bar, instrument_from_row, previous_close
 
 
 def yahoo_history(symbol, market, start, end, now):
@@ -76,7 +76,7 @@ def yahoo_history(symbol, market, start, end, now):
     return bars, actions
 
 
-def apply(ledger, account, current, market, data):
+def apply(ledger, account, current, market, data, *, allow_unpriced_fractional=False):
     """Book only the shares held before this opening, once per ex-date.
 
     Args:
@@ -85,6 +85,8 @@ def apply(ledger, account, current, market, data):
         current: Exchange session.
         market: Paper market.
         data: Raw daily bars.
+        allow_unpriced_fractional: Value fractional cash at the previous close when the
+            ex-date bar is still missing after the manual wait; emits a warning event.
 
     Returns:
         True when a corporate event was processed.
@@ -117,13 +119,14 @@ def apply(ledger, account, current, market, data):
         if ratio <= 0 or cash < 0:
             raise ValueError("invalid_corporate_action")
         if any(p["qty"] * ratio != int(p["qty"] * ratio) for p in positions):
-            if not data.get(symbol, {}).get(current.day):
+            if not allow_unpriced_fractional and not data.get(symbol, {}).get(current.day):
                 raise ValueError("fractional_close_required")
         pending.append((action, key, positions, orders, ratio, cash))
     changed = False
     for action, key, positions, orders, ratio, cash in pending:
         symbol = action["symbol"]
         dividend = Decimal(0)
+        unpriced = False
         for p in positions:
             n = p["qty"] * ratio
             dividend += p["qty"] * cash
@@ -131,17 +134,33 @@ def apply(ledger, account, current, market, data):
                 # Fractional cash belongs to the close, never to the opening basket.
                 bar = data.get(symbol, {}).get(current.day)
                 if not bar:
-                    raise ValueError("fractional_close_required")
-                db.execute(
-                    "INSERT INTO fractional_cash VALUES(?,?,?,?,?)",
-                    (
-                        aid,
-                        symbol,
-                        current.day.isoformat(),
-                        str(money((n - int(n)) * bar.close)),
-                        action["currency"],
-                    ),
-                )
+                    if not allow_unpriced_fractional:
+                        raise ValueError("fractional_close_required")
+                    bar = previous_close(data.get(symbol, {}), current.day)
+                    if not unpriced:
+                        ledger.event(
+                            aid,
+                            current.opens,
+                            "warning",
+                            "fractional_cash_unpriced",
+                            {
+                                "symbol": symbol,
+                                "date": current.day.isoformat(),
+                                "price_source": "previous_close" if bar else "unavailable",
+                            },
+                        )
+                        unpriced = True
+                if bar:
+                    db.execute(
+                        "INSERT INTO fractional_cash VALUES(?,?,?,?,?)",
+                        (
+                            aid,
+                            symbol,
+                            current.day.isoformat(),
+                            str(money((n - int(n)) * bar.close)),
+                            action["currency"],
+                        ),
+                    )
             where = (aid, symbol, p["lot_gap_date"])
             if int(n):
                 sellable = int(p["available_qty"] * ratio)

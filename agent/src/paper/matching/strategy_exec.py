@@ -87,9 +87,9 @@ from .strategy_api import StrategyContext, StrategyContractError, StrategyExecut
 from .strategy_process import start_strategy_process
 
 __all__ = [
-    "DEFAULT_DAY_TIMEOUT_SECONDS", "StrategyContext", "StrategyContractError", "StrategyOrder",
-    "StrategyOrderError", "StrategyPathError", "StrategyProcessError", "run_strategy_path",
-    "strategy_universe",
+    "DEFAULT_DAY_TIMEOUT_SECONDS", "StrategyContext", "StrategyContractError", "StrategyIsolationError",
+    "StrategyOrder", "StrategyOrderError", "StrategyPathError", "StrategyProcessError",
+    "run_strategy_path", "strategy_universe",
 ]
 
 logger = logging.getLogger(__name__)
@@ -112,6 +112,10 @@ class StrategyPathError(ValueError):
 
 class StrategyProcessError(RuntimeError):
     """The execution child died or broke the protocol (a crash, not a strategy exception)."""
+
+
+class StrategyIsolationError(RuntimeError):
+    """The execution child did not report OS-level isolation."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,6 +411,10 @@ def _execute_days(
             raise _StrategyDayFailure(msg[1], msg[2])
         if msg is _EOF or msg[0] != "ready":
             raise _StrategyDayFailure(days[0], StrategyProcessError.__name__)
+        # The reader records the launcher status before queueing "ready", so
+        # reading here is race-free and rejects an unjailed child before any day.
+        if getattr(parent_conn, "isolation", None) != "isolated":
+            raise _StrategyDayFailure(days[0], StrategyIsolationError.__name__)
         def provide_orders(day: str, state: AccountState) -> tuple[StrategyOrder, ...]:
             frames = {symbol: item.frame.loc[item.frame.index < pd.Timestamp(day)].copy()
                       for symbol, item in market_data.data.items()}

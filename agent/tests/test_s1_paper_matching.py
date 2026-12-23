@@ -68,17 +68,34 @@ def test_declared_universe_keeps_last_plain_literal_binding() -> None:
 
 
 class _FakeConnection:
-    def __init__(self) -> None:
+    def __init__(self, isolation: str | None = "isolated", *, set_on_recv: bool = False) -> None:
         self.closed = False
+        self._reported = isolation
+        self.isolation = None if set_on_recv else isolation
+        self._set_on_recv = set_on_recv
 
     def poll(self, timeout: float) -> bool:
         return True
 
     def recv(self):
+        if self._set_on_recv:
+            self.isolation = self._reported
+            self._set_on_recv = False
         return ("ready",)
 
     def close(self) -> None:
         self.closed = True
+
+
+class _ExitedProcess:
+    def poll(self):
+        return 0
+
+    def kill(self) -> None:
+        raise AssertionError("an exited child must not be killed")
+
+    def wait(self, timeout=None):
+        return 0
 
 
 class _HangingProcess:
@@ -106,6 +123,43 @@ def test_execute_days_closes_connection_when_wait_times_out(monkeypatch) -> None
         day_timeout=1.0, ctx_symbols=(), run_loop=lambda **kwargs: sentinel)
     assert result is sentinel
     assert process.killed
+    assert connection.closed
+
+
+def test_execute_days_reads_isolation_after_ready(monkeypatch) -> None:
+    connection = _FakeConnection("isolated", set_on_recv=True)
+    process = _ExitedProcess()
+    monkeypatch.setattr(
+        strategy_exec, "start_strategy_process", lambda payload, **kwargs: (process, connection))
+    sentinel = object()
+    result = strategy_exec._execute_days(
+        market_data=None, days=("2026-02-05",), path=Path("strategy.py"), source="",
+        day_timeout=1.0, ctx_symbols=(), run_loop=lambda **kwargs: sentinel)
+    assert result is sentinel
+    assert connection.isolation == "isolated"
+    assert connection.closed
+
+
+@pytest.mark.parametrize("reported", ["none", None], ids=["none-status", "missing-status"])
+def test_execute_days_fails_without_isolated_status(monkeypatch, reported) -> None:
+    connection = _FakeConnection(reported)
+    process = _ExitedProcess()
+    monkeypatch.setattr(
+        strategy_exec, "start_strategy_process", lambda payload, **kwargs: (process, connection))
+    called = False
+
+    def run_loop(**kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("run_loop must not start without isolation")
+
+    with pytest.raises(strategy_exec._StrategyDayFailure) as excinfo:
+        strategy_exec._execute_days(
+            market_data=None, days=("2026-02-05",), path=Path("strategy.py"), source="",
+            day_timeout=1.0, ctx_symbols=(), run_loop=run_loop)
+    assert excinfo.value.day == "2026-02-05"
+    assert excinfo.value.class_name == strategy_exec.StrategyIsolationError.__name__
+    assert not called
     assert connection.closed
 
 
