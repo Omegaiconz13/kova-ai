@@ -1062,9 +1062,11 @@ def register_runs_routes(
 
             # Status from state.json or artifacts
             status_val = "unknown"
-            state_file = load_json_file(d / "state.json")
-            if state_file:
-                status_val = str(state_file.get("status") or "unknown").lower()
+            state_path = d / "state.json"
+            if state_path.exists():
+                state_file = load_json_file(state_path)
+                if isinstance(state_file, dict):
+                    status_val = str(state_file.get("status") or "unknown").lower()
             elif (d / "artifacts" / "equity.csv").exists():
                 status_val = "success"
             elif (d / "review_report.json").exists():
