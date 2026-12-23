@@ -19,6 +19,73 @@ def test_gateway_routes_use_host_auth():
         assert client.get("/data/subscriptions").status_code == 401
 
 
+def test_bar_requests_reject_unknown_intervals_and_local_symbols():
+    import pytest
+    from src.data_gateway.api import BarsRequest, ScanRequest
+
+    for model in (BarsRequest, ScanRequest):
+        with pytest.raises(ValueError):
+            model(codes=["AAPL.US"], start_date="2026-01-02", end_date="2026-01-03", interval="2m")
+        with pytest.raises(ValueError):
+            model(codes=["LOCAL:AAPL.US"], start_date="2026-01-02", end_date="2026-01-03")
+        assert model(codes=["AAPL.US"], start_date="2026-01-02", end_date="2026-01-03", interval="1m").interval == "1m"
+
+
+def test_stream_route_validates_before_response_and_defers_subscription(monkeypatch, tmp_path):
+    import asyncio
+    from dataclasses import replace
+    from types import SimpleNamespace
+    import pytest
+    from src.data_gateway import api
+    from src.data_gateway.config import Config
+    from src.data_gateway.streams import StreamHub, Topic
+
+    created = []
+
+    class RecordingHub(StreamHub):
+        def __init__(self, gateway):
+            super().__init__(gateway)
+            created.append(self)
+
+    async def no_feed(*args):
+        await asyncio.Future()
+
+    config = replace(Config(tmp_path), stream_clients=1)
+    monkeypatch.setattr(api, "StreamHub", RecordingHub)
+    monkeypatch.setattr(api, "get_gateway", lambda: SimpleNamespace(config=config))
+    app = FastAPI()
+    register_gateway_routes(app, lambda: None)
+    endpoint = next(route.endpoint for route in app.routes if getattr(route, "path", None) == "/data/stream")
+
+    async def disconnected():
+        return False
+
+    request = SimpleNamespace(is_disconnected=disconnected)
+
+    async def run():
+        response = await endpoint(request, topics="crypto:BTC-USDT")
+        hub = created[0]
+        hub.crypto_feed = no_feed
+        hub.snapshot_feed = no_feed
+        assert hub.status()["clients"] == 0 and not hub.channels
+        chunk = await anext(response.body_iterator)
+        assert "retry:" in chunk
+        assert hub.status()["clients"] == 1 and hub.channels
+        await response.body_iterator.aclose()
+        assert hub.status()["clients"] == 0 and not hub.channels
+
+        listener = hub.subscribe([Topic.parse("crypto:ETH-USDT")])
+        try:
+            with pytest.raises(HTTPException) as exc:
+                await endpoint(request, topics="crypto:BTC-USDT")
+            assert exc.value.status_code == 422
+        finally:
+            await hub.unsubscribe(listener)
+            await hub.close()
+
+    asyncio.run(run())
+
+
 def test_http_wraps_gateway_and_preserves_stale_status(monkeypatch):
     class Gateway:
         def options_chain(self, ticker, expiration, **kwargs):

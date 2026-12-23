@@ -216,6 +216,80 @@ def test_connection_logging_does_not_retain_the_connection_after_close():
     assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
 
 
+def test_stream_subscribes_only_when_iteration_starts_and_releases_on_close(tmp_path):
+    async def run():
+        async def feed(*args):
+            await asyncio.Future()
+
+        hub = StreamHub(SimpleNamespace(config=Config(tmp_path)), crypto_feed=feed, snapshot_feed=no_snapshot)
+
+        async def connected():
+            return False
+
+        stream = hub.stream([Topic.parse("crypto:BTC-USDT")], connected)
+        assert hub.status()["clients"] == 0 and not hub.channels
+        assert "retry:" in await anext(stream)
+        assert hub.status()["clients"] == 1 and hub.channels
+        await stream.aclose()
+        assert hub.status()["clients"] == 0 and not hub.channels
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_intraday_bar_snapshot_keeps_full_bar_list_instead_of_sampled_envelope(tmp_path):
+    from datetime import date
+    from src.market_data import cap_rows
+
+    rows = [
+        {"trade_date": f"2026-01-15T{9 + i // 60:02d}:{i % 60:02d}:00", "close": 100 + i}
+        for i in range(150)
+    ]
+
+    class Gateway:
+        config = Config(tmp_path)
+
+        def bars(self, **params):
+            return {"ok": True, "data": {"AAPL.US": cap_rows(rows, params["max_rows"])}, "gateway": {}}
+
+    hub = StreamHub(Gateway())
+    value = hub._bar_snapshot(Topic.parse("bars:AAPL.US:5m"), date(2026, 1, 16), 2)
+    assert isinstance(value["data"]["AAPL.US"], list)
+    assert len(value["data"]["AAPL.US"]) == 150
+
+
+@pytest.mark.parametrize("interval", ["1m", "5m"])
+def test_intraday_bar_stream_uses_previous_session_on_market_holiday(tmp_path, monkeypatch, interval):
+    from datetime import datetime as real_datetime, timezone
+
+    class HolidayMonday(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime(2026, 1, 19, 15, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr("src.data_gateway.streams.datetime", HolidayMonday)
+    calls = []
+
+    class Gateway:
+        config = replace(Config(tmp_path), stream_poll=0.02, ttl=0.02)
+
+        def bars(self, **params):
+            calls.append(params)
+            if params["start_date"] <= "2026-01-16":
+                return {"ok": True, "data": {"AAPL.US": [{"trade_date": "2026-01-16", "close": 100}]}, "gateway": {}}
+            return {"ok": False, "error": "no data", "retry_after_seconds": 1}
+
+    async def run():
+        hub = StreamHub(Gateway())
+        listener = hub.subscribe([Topic.parse(f"bars:AAPL.US:{interval}")])
+        first = (await asyncio.wait_for(listener.take(), 1))[0]
+        assert first["event"] == "snapshot"
+        assert calls[0]["start_date"] <= "2026-01-16"
+        await hub.close()
+
+    asyncio.run(run())
+
+
 def test_aborted_real_socket_releases_connection_without_cyclic_gc():
     import gc
     import weakref

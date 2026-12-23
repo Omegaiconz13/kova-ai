@@ -179,7 +179,10 @@ class ScanQueue:
                 # batch must not freeze unrelated ready symbols for that cooldown.
                 # A completely unavailable batch still backs off the whole scanner;
                 # the shared source pacer and bounded background lane also remain.
-                delay = self.gateway.config.scan_spacing if successes else min(300, retry_after)
+                if job["state"] == "cancelled":
+                    delay = 0
+                else:
+                    delay = self.gateway.config.scan_spacing if successes else min(300, retry_after)
                 del value, successes, items
                 waiting = time.monotonic()
                 self.condition.wait(timeout=delay)

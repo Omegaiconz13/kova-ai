@@ -212,7 +212,7 @@ class StreamHub:
         # Remaining topics wait as cancellable tasks, not blocked OS threads.
         self.acquisitions = asyncio.Semaphore(2)
 
-    def subscribe(self, topics):
+    def validate(self, topics):
         topics = tuple(dict.fromkeys(topics))
         if not topics or len(topics) > 8:
             raise ValueError("Subscribe to between one and eight topics per connection")
@@ -220,6 +220,10 @@ class StreamHub:
             raise ValueError("Subscriber capacity reached")
         if len(set(self.channels) | {t.key for t in topics}) > self.config.stream_topics:
             raise ValueError("Topic capacity reached")
+        return topics
+
+    def subscribe(self, topics):
+        topics = self.validate(topics)
         listener = Listener(topics)
         self.listeners.add(listener)
         for topic in topics:
@@ -287,12 +291,13 @@ class StreamHub:
     def _bar_snapshot(self, topic, today, days):
         from backtest.loaders.base import resample_bars, source_interval
 
+        intraday = topic.interval in {"1m", "5m", "15m", "30m", "1H", "4H"}
         value = self.gateway.bars(
             codes=[topic.symbol],
             start_date=(today - timedelta(days=days)).isoformat(),
             end_date=today.isoformat(),
             interval=source_interval(topic.interval),
-            max_rows=100,
+            max_rows=0 if intraday else 100,
         )
         if value.get("ok") and topic.interval in {"1W", "1M"}:
             import pandas as pd
@@ -317,7 +322,10 @@ class StreamHub:
                     return
                 if topic.kind == "bars":
                     today = datetime.now(timezone.utc).date()
-                    days = 2 if topic.interval in {"1m", "5m", "15m", "30m", "1H", "4H"} else 40
+                    if topic.interval in {"1m", "5m", "15m", "30m", "1H", "4H"}:
+                        days = 4 if topic.interval == "1m" else 7
+                    else:
+                        days = 40
                     value = await self._acquire(
                         self._bar_snapshot,
                         topic,
@@ -430,6 +438,15 @@ class StreamHub:
         self.closed = True
         for listener in list(self.listeners):
             await self.unsubscribe(listener)
+
+    async def stream(self, topics, disconnected):
+        """Subscribe only when iteration begins; release on close."""
+        from contextlib import aclosing
+
+        listener = self.subscribe(topics)
+        async with aclosing(self.events(listener, disconnected)) as events:
+            async for chunk in events:
+                yield chunk
 
     async def events(self, listener, disconnected):
         """Send conflated state and heartbeats; always release abandoned subscriptions."""

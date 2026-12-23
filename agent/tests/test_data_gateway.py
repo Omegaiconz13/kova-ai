@@ -285,3 +285,25 @@ def test_partial_result_is_not_retained_as_a_fresh_complete_request(tmp_path):
         assert second["gateway"]["cache"] == "miss"
     finally:
         gateway.close()
+
+
+def test_uppercase_local_prefix_is_not_cached(tmp_path):
+    calls = []
+
+    def provider(**kwargs):
+        calls.append(kwargs)
+        return {"ok": True, "complete": True, "data": {"AAPL.US": [{"close": 1.0}]}}
+
+    gateway = MarketDataGateway(Config(tmp_path), {"bars": {"test": provider}})
+    try:
+        params = {
+            "codes": ["LOCAL:AAPL.US"],
+            "start_date": "2026-11-12",
+            "end_date": "2026-11-12",
+            "source": "auto",
+        }
+        assert gateway.bars(**params)["ok"]
+        assert gateway.bars(**params)["ok"]
+        assert len(calls) == 2
+    finally:
+        gateway.close()
