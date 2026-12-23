@@ -12,6 +12,7 @@ The spec, built by ``src.tools.sandbox``, lists what may be touched; everything 
 * ``read_dir``: directories whose tree may be listed but not read (the ancestors of a hidden path).
 * ``write``: directories granted every filesystem right.
 * ``dev``: literal device files whose existing files may also be written (``/dev/null``).
+  ``/dev/pts`` is never granted, so no pty can be allocated inside the sandbox.
 * ``net``: false refuses every TCP bind and connect, which needs Landlock ABI 4 (Linux 6.7).
 * ``env``: variables set for the command (``TMPDIR`` when /tmp could not be granted).
 

@@ -7,6 +7,9 @@ Backends: Seatbelt (``sandbox-exec``) on macOS; on Linux bubblewrap (``bwrap``),
 when bwrap cannot run. A container usually cannot give bwrap its namespaces (Docker's default
 seccomp profile refuses them), while Landlock needs no privilege at all: the command starts
 through ``landlock_exec.py``, which restricts itself and then execs it.
+
+A sandboxed command has no pseudo-terminal: ``/dev/pts`` is neither mounted nor writable, so
+pty allocation (for example ``script``) fails inside the sandbox.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ _PROBE_TIMEOUT_SECONDS = 10
 SHARED_TMP = Path("/tmp")
 
 #: Device files a sandboxed command may write; never the whole /dev tree or a directory.
+#: /dev/ptmx alone does not give a pty: /dev/pts is not writable, so no pty inside the sandbox.
 DEVICE_FILES = (
     "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom",
     "/dev/tty", "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/ptmx",
