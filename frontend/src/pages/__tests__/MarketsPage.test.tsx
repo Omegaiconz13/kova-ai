@@ -195,6 +195,7 @@ vi.mock("@/lib/velaKovaProvider", () => ({
       return providerMock.getBars(...args);
     }
   },
+  dropFormingBars: (bars: Array<{ closed?: boolean }>) => bars.filter((bar) => bar.closed !== false),
   getKovaStatus: () => null,
 }));
 
@@ -309,6 +310,28 @@ describe("MarketsPage replay", () => {
 
     await waitFor(() => expect(providerMock.getBars).toHaveBeenCalledTimes(2));
     expect(providerMock.getBars).toHaveBeenLastCalledWith("ETHUSDT", "15", { limit: 500 });
+  });
+
+  it("excludes the forming bar from replay history and backtests", async () => {
+    const bars = makeBars(60);
+    const formingTime = bars[bars.length - 1]!.time;
+    const closedBars = bars.map((bar, index) =>
+      index === bars.length - 1
+        ? { ...bar, open: 1, high: 1, low: 1, close: 1, closed: false }
+        : { ...bar, closed: true },
+    );
+    providerMock.getBars.mockImplementation(async () => {
+      chartMock.state.bars = closedBars;
+      return closedBars;
+    });
+    await openReplay();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run backtest" }));
+    await screen.findByText(/Backtest complete/);
+    const markers = chartMock.calls.drawReplayMarkers[chartMock.calls.drawReplayMarkers.length - 1] ?? [];
+    expect(markers.length).toBeGreaterThan(0);
+    expect(markers.every((marker) => marker.time !== formingTime)).toBe(true);
+    expect(Math.max(...markers.map((marker) => marker.time))).toBeLessThan(formingTime);
   });
 
   it("keeps backtest markers across the 250 ms replay sync tick", async () => {

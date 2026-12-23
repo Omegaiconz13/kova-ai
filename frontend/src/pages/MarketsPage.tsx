@@ -22,6 +22,7 @@ import { symbolIconUrl } from "@/lib/velaKovaIcons";
 import {
   KOVA_STATUS_EVENT,
   KovaMarketProvider,
+  dropFormingBars,
   getKovaStatus,
   type KovaMarketStatus,
 } from "@/lib/velaKovaProvider";
@@ -439,7 +440,7 @@ export function MarketsPage() {
       if (replayBarsKeyRef.current === key && replayBarsRef.current.length) return;
       const seq = ++loadSeq;
       try {
-        const bars = await replayProvider.getBars(activeSymbol, activeTf, { limit: 500 });
+        const bars = dropFormingBars(await replayProvider.getBars(activeSymbol, activeTf, { limit: 500 }));
         if (cancelled || seq !== loadSeq) return;
         replayBarsRef.current = bars.map((bar) => ({
           time: bar.time,
@@ -978,7 +979,7 @@ export function MarketsPage() {
         const chart = chartRef.current;
         const activeSymbol = bareSymbol(chart?.getSymbol() ?? "") || bareSymbol(symbol) || "BTCUSDT";
         const activeTf = chart?.getTimeframe() || activeTimeframe || "60";
-        const fetched = await replayProvider.getBars(activeSymbol, activeTf, { limit: 500 });
+        const fetched = dropFormingBars(await replayProvider.getBars(activeSymbol, activeTf, { limit: 500 }));
         bars = fetched.map((bar) => ({
           time: bar.time,
           open: bar.open,

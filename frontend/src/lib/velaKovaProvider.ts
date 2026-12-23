@@ -90,9 +90,19 @@ function strictNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export function toVelaBars(payload: FeedEnvelope): OHLCV[] {
+export type VelaBar = OHLCV & { closed?: boolean };
+
+export function isFormingBar(bar: OHLCV): boolean {
+  return (bar as VelaBar).closed === false;
+}
+
+export function dropFormingBars<T extends OHLCV>(bars: T[]): T[] {
+  return bars.filter((bar) => !isFormingBar(bar));
+}
+
+export function toVelaBars(payload: FeedEnvelope): VelaBar[] {
   const rows = Array.isArray(payload.bars) ? payload.bars : [];
-  const byTime = new Map<number, OHLCV>();
+  const byTime = new Map<number, VelaBar>();
   for (const raw of rows) {
     if (!raw || typeof raw !== "object") continue;
     const row = raw as Record<string, unknown>;
@@ -106,7 +116,9 @@ export function toVelaBars(payload: FeedEnvelope): OHLCV[] {
     if (open == null || high == null || low == null || close == null) continue;
     if (open <= 0 || high <= 0 || low <= 0 || close <= 0) continue;
     const volume = strictNumber(row.volume);
-    byTime.set(time, { time, open, high, low, close, volume: volume != null && volume >= 0 ? volume : 0 });
+    const bar: VelaBar = { time, open, high, low, close, volume: volume != null && volume >= 0 ? volume : 0 };
+    if (typeof row.closed === "boolean") bar.closed = row.closed;
+    byTime.set(time, bar);
   }
   return [...byTime.values()].sort((a, b) => a.time - b.time);
 }
@@ -208,9 +220,19 @@ export function streamPlan(ticker: string, timeframe: string): StreamPlan | null
   return null;
 }
 
-function barFromParts(time: number, open: number, high: number, low: number, close: number, volume: number): OHLCV | null {
+function barFromParts(
+  time: number,
+  open: number,
+  high: number,
+  low: number,
+  close: number,
+  volume: number,
+  closed?: boolean,
+): VelaBar | null {
   if (![time, open, high, low, close].every((value) => Number.isFinite(value))) return null;
-  return { time, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 };
+  const bar: VelaBar = { time, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 };
+  if (closed !== undefined) bar.closed = closed;
+  return bar;
 }
 
 export class KovaMarketProvider implements DataProvider {
@@ -438,7 +460,8 @@ export class KovaMarketProvider implements DataProvider {
               const message = JSON.parse(String(event.data)) as { k?: Record<string, unknown> };
               const k = message.k;
               if (!k) return;
-              const bar = barFromParts(numeric(k.t), numeric(k.o), numeric(k.h), numeric(k.l), numeric(k.c), numeric(k.v));
+              const closed = typeof k.x === "boolean" ? k.x : undefined;
+              const bar = barFromParts(numeric(k.t), numeric(k.o), numeric(k.h), numeric(k.l), numeric(k.c), numeric(k.v), closed);
               if (bar) onBar(bar);
             } catch {
               /* ignore malformed frame */
@@ -455,7 +478,8 @@ export class KovaMarketProvider implements DataProvider {
               const message = JSON.parse(String(event.data)) as { topic?: string; data?: Array<Record<string, unknown>> };
               if (!message.topic?.startsWith("kline.") || !Array.isArray(message.data)) return;
               for (const item of message.data) {
-                const bar = barFromParts(numeric(item.start), numeric(item.open), numeric(item.high), numeric(item.low), numeric(item.close), numeric(item.volume));
+                const closed = typeof item.confirm === "boolean" ? item.confirm : undefined;
+                const bar = barFromParts(numeric(item.start), numeric(item.open), numeric(item.high), numeric(item.low), numeric(item.close), numeric(item.volume), closed);
                 if (bar) onBar(bar);
               }
             } catch {
@@ -474,7 +498,8 @@ export class KovaMarketProvider implements DataProvider {
               if (!Array.isArray(message.data)) return;
               for (const item of message.data) {
                 if (!Array.isArray(item) || item.length < 6) continue;
-                const bar = barFromParts(numeric(item[0]), numeric(item[1]), numeric(item[2]), numeric(item[3]), numeric(item[4]), numeric(item[5]));
+                const closed = item.length > 8 ? item[8] === "1" : undefined;
+                const bar = barFromParts(numeric(item[0]), numeric(item[1]), numeric(item[2]), numeric(item[3]), numeric(item[4]), numeric(item[5]), closed);
                 if (bar) onBar(bar);
               }
             } catch {
@@ -492,7 +517,9 @@ export class KovaMarketProvider implements DataProvider {
               const message = JSON.parse(String(event.data)) as { channel?: string; data?: Record<string, unknown> };
               if (message.channel !== "candle" || !message.data) return;
               const d = message.data;
-              const bar = barFromParts(numeric(d.t), numeric(d.o), numeric(d.h), numeric(d.l), numeric(d.c), numeric(d.v));
+              const closeTime = numeric(d.T);
+              const closed = closeTime > 0 ? closeTime <= Date.now() : undefined;
+              const bar = barFromParts(numeric(d.t), numeric(d.o), numeric(d.h), numeric(d.l), numeric(d.c), numeric(d.v), closed);
               if (bar) onBar(bar);
             } catch {
               /* ignore malformed frame */

@@ -3,7 +3,7 @@ import { setApiAuthKey } from "@/lib/apiAuth";
 import { formatTimeframeLabel, loadAiChartBars } from "@/lib/chartAi";
 import { cryptoIconUrl, lseIconUrl, symbolIconUrl } from "@/lib/velaKovaIcons";
 import { DataUnavailableError } from "@luxalgo/vela";
-import { KOVA_STATUS_EVENT, KovaMarketProvider, getKovaStatus, notifyKovaStatus, resetStreamHealth, streamPlan, toVelaBars } from "@/lib/velaKovaProvider";
+import { KOVA_STATUS_EVENT, KovaMarketProvider, dropFormingBars, getKovaStatus, isFormingBar, notifyKovaStatus, resetStreamHealth, streamPlan, toVelaBars } from "@/lib/velaKovaProvider";
 
 vi.mock("@luxalgo/vela", () => ({
   DataUnavailableError: class DataUnavailableError extends Error {
@@ -385,6 +385,20 @@ describe("toVelaBars", () => {
     expect(toVelaBars({})).toEqual([]);
     expect(toVelaBars({ bars: "nope" as unknown as Array<Record<string, unknown>> })).toEqual([]);
   });
+
+  it("preserves the backend closed flag and drops forming bars on demand", () => {
+    const bars = toVelaBars({
+      bars: [
+        { time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10, closed: true },
+        { time: 1_700_003_600_000, open: 1.5, high: 2, low: 1, close: 1.8, volume: 5, closed: false },
+      ],
+    });
+    expect(bars.map((bar) => bar.closed)).toEqual([true, false]);
+    expect(isFormingBar(bars[0]!)).toBe(false);
+    expect(isFormingBar(bars[1]!)).toBe(true);
+    expect(dropFormingBars(bars)).toEqual([bars[0]]);
+    expect(dropFormingBars(toVelaBars({ bars: [{ time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5 }] }))).toHaveLength(1);
+  });
 });
 
 describe("streamPlan edge cases", () => {
@@ -681,6 +695,50 @@ describe("KovaMarketProvider live subscription", () => {
     sockets[0]!.open();
     sockets[0]!.emit({ k: { t: 1_700_000_000_000, o: "100", h: "101", l: "99", c: "100.5", v: "5" } });
     expect(bars).toEqual([{ time: 1_700_000_000_000, close: 100.5 }]);
+    unsubscribe();
+  });
+
+  it("carries the forming/closed flag on streamed kline frames", () => {
+    class OpenSocket {
+      static OPEN = 1;
+      readyState = 0;
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      onmessage: ((event: { data: string }) => void) | null = null;
+      constructor(public url: string) {}
+      close() {
+        this.readyState = 3;
+      }
+      send() {}
+      open() {
+        this.readyState = 1;
+        this.onopen?.();
+      }
+      emit(payload: unknown) {
+        this.onmessage?.({ data: JSON.stringify(payload) });
+      }
+    }
+    const sockets: OpenSocket[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class extends OpenSocket {
+        constructor(url: string) {
+          super(url);
+          sockets.push(this);
+        }
+      },
+    );
+    const provider = new KovaMarketProvider();
+    const bars: Array<{ time: number; closed?: boolean }> = [];
+    const unsubscribe = provider.subscribe("BTCUSDT", "60", (bar) => bars.push({ time: bar.time, closed: (bar as { closed?: boolean }).closed }));
+    sockets[0]!.open();
+    sockets[0]!.emit({ k: { t: 1_700_000_000_000, o: "100", h: "101", l: "99", c: "100.5", v: "5", x: false } });
+    sockets[0]!.emit({ k: { t: 1_700_000_000_000, o: "100", h: "101", l: "99", c: "100.6", v: "6", x: true } });
+    expect(bars).toEqual([
+      { time: 1_700_000_000_000, closed: false },
+      { time: 1_700_000_000_000, closed: true },
+    ]);
     unsubscribe();
   });
 });
