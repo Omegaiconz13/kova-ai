@@ -37,13 +37,11 @@ _PROBE_TIMEOUT_SECONDS = 10
 #: /tmp is a symlink to /private/tmp on macOS).
 SHARED_TMP = Path("/tmp")
 
-#: Device files a sandboxed command may write; never the whole /dev tree.
+#: Device files a sandboxed command may write; never the whole /dev tree or a directory.
 DEVICE_FILES = (
     "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom",
     "/dev/tty", "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/ptmx",
 )
-#: Device directories a sandboxed command may write; only /dev/pts for pty allocation.
-DEVICE_DIRS = ("/dev/pts",)
 
 
 class SandboxUnavailableError(RuntimeError):
@@ -279,9 +277,8 @@ def build_landlock_spec(*, hidden: set[Path], writable: list[Path], network: boo
         granted.append(str(tmp))
     granted += [path for path in ("/dev/shm",) if Path(path).is_dir()]
     devices = [path for path in DEVICE_FILES if Path(path).exists()]
-    devices += [path for path in DEVICE_DIRS if Path(path).is_dir()]
     return {"read": read, "read_dir": read_dir, "write": list(dict.fromkeys(granted)),
-            "dev": list(dict.fromkeys(devices)), "net": network, "env": env}
+            "dev": devices, "net": network, "env": env}
 
 
 @dataclass(frozen=True)
@@ -520,8 +517,8 @@ class SandboxSettings:
         """The Landlock ruleset for one command, matching what Seatbelt allows.
 
         Everything is readable except the runtime root's credential paths; the workspace, /tmp
-        and /dev/shm (semaphores) are writable; the standard device files and /dev/pts under
-        /dev may be written for pty allocation; the network follows ``network``. Landlock can only grant, so when a credential path lies inside /tmp
+        and /dev/shm (semaphores) are writable; the standard device files under /dev may be
+        written; the network follows ``network``. Landlock can only grant, so when a credential path lies inside /tmp
         (a runtime root there), /tmp is not granted and the command's TMPDIR moves into the
         workspace instead.
 

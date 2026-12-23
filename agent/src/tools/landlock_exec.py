@@ -11,8 +11,7 @@ The spec, built by ``src.tools.sandbox``, lists what may be touched; everything 
 * ``read``: paths granted read and execute (a directory's whole tree).
 * ``read_dir``: directories whose tree may be listed but not read (the ancestors of a hidden path).
 * ``write``: directories granted every filesystem right.
-* ``dev``: literal device files whose existing files may also be written (``/dev/null``);
-  the ``/dev/pts`` directory is the only directory accepted for pty allocation.
+* ``dev``: literal device files whose existing files may also be written (``/dev/null``).
 * ``net``: false refuses every TCP bind and connect, which needs Landlock ABI 4 (Linux 6.7).
 * ``env``: variables set for the command (``TMPDIR`` when /tmp could not be granted).
 
@@ -36,8 +35,6 @@ REFER, TRUNCATE, IOCTL_DEV = 1 << 13, 1 << 14, 1 << 15
 _NET_BIND_TCP, _NET_CONNECT_TCP = 1 << 0, 1 << 1
 #: Rights Landlock accepts on a path that is not a directory.
 _FILE_RIGHTS = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | IOCTL_DEV
-#: Directories allowed in the spec's ``dev`` list: only the pty slave tree.
-_DEVICE_DIRECTORIES = frozenset({"/dev/pts"})
 EXIT_REFUSED = 125
 
 
@@ -81,7 +78,7 @@ def _add(libc, ruleset, path, access, *, required, files_only=False):
     try:
         if not os.path.isdir(f"/proc/self/fd/{fd}"):
             access &= _FILE_RIGHTS
-        elif files_only and os.path.normpath(path) not in _DEVICE_DIRECTORIES:
+        elif files_only:
             return
         rule = _PathBeneath(access, fd)
         if libc.syscall(_ADD_RULE, ruleset, _RULE_PATH_BENEATH, ctypes.byref(rule), 0) != 0 and required:
@@ -130,7 +127,7 @@ def main(argv):
     for path in spec.get("read_dir", ()):
         _add(libc, ruleset, path, READ_DIR, required=False)
     for path in spec.get("dev", ()):
-        _add(libc, ruleset, path, (EXECUTE | READ_FILE | READ_DIR | WRITE_FILE | TRUNCATE | IOCTL_DEV) & rights,
+        _add(libc, ruleset, path, (EXECUTE | READ_FILE | WRITE_FILE | TRUNCATE | IOCTL_DEV) & rights,
              required=False, files_only=True)
     for path in spec.get("write", ()):
         _add(libc, ruleset, path, rights, required=True)

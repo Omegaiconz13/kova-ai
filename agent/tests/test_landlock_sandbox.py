@@ -218,9 +218,8 @@ def test_landlock_dev_grants_are_literal_device_files_only(tmp_path, linux):
     assert "/dev" not in spec["dev"]
     assert "/dev/null" in spec["dev"]
     assert "/dev/ptmx" in spec["dev"]
-    assert "/dev/pts" in spec["dev"]
-    assert Path("/dev/pts").is_dir()
-    assert all(not Path(path).is_dir() for path in spec["dev"] if path != "/dev/pts")
+    assert "/dev/pts" not in spec["dev"]
+    assert all(not Path(path).is_dir() for path in spec["dev"])
 
 
 def test_launcher_refuses_to_grant_write_beneath_a_dev_directory(tmp_path):
@@ -232,7 +231,7 @@ def test_launcher_refuses_to_grant_write_beneath_a_dev_directory(tmp_path):
             calls.append(args)
             return 0
 
-    for path in (str(tmp_path), "/dev"):
+    for path in (str(tmp_path), "/dev", "/dev/pts"):
         module["_add"](_FakeLibc(), 1, path, 0xFFFF, required=False, files_only=True)
     assert calls == [], "a directory in dev must never receive recursive write rights"
 
@@ -240,22 +239,6 @@ def test_launcher_refuses_to_grant_write_beneath_a_dev_directory(tmp_path):
     target.write_text("")
     module["_add"](_FakeLibc(), 1, str(target), 0xFFFF, required=False, files_only=True)
     assert len(calls) == 1, "a literal device file is still granted"
-
-
-@pytest.mark.skipif(not Path("/dev/pts").is_dir(), reason="/dev/pts is not present")
-def test_launcher_allows_only_dev_pts_as_a_device_directory():
-    module = runpy.run_path(str(LANDLOCK_EXEC))
-    calls: list[tuple] = []
-
-    class _FakeLibc:
-        def syscall(self, *args):
-            calls.append(args)
-            return 0
-
-    module["_add"](_FakeLibc(), 1, "/dev", 0xFFFF, required=False, files_only=True)
-    assert calls == [], "/dev itself stays refused"
-    module["_add"](_FakeLibc(), 1, "/dev/pts", 0xFFFF, required=False, files_only=True)
-    assert len(calls) == 1, "/dev/pts is the one directory allowed for pty allocation"
 
 
 def test_landlock_path_rule_is_packed_without_launcher_warnings():
