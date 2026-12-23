@@ -75,6 +75,15 @@ def _install_fake_popen(monkeypatch: pytest.MonkeyPatch, popen: _FakePopen) -> N
         "powershell -Command \"Get-Process python | Stop-Process -Force\"",
         "pkill -9 -f python",
         "killall python3",
+        "echo hi | pkill python",
+        "sh -c 'pkill python'",
+        "env pkill python",
+        "pkill -f '[p]ython'",
+        "kill $(pgrep python)",
+        "xargs pkill python",
+        "pgrep -f python | xargs kill -9",
+        "pkill -f 'py''thon'",
+        "for p in $(pgrep python); do kill -9 $p; done",
     ],
 )
 def test_rejects_broad_python_process_termination(

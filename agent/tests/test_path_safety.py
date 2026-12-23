@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from src.tools.path_utils import FileRoots
 from src.config.accessor import get_env_config
 
@@ -10,7 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from src.tools.path_utils import safe_document_path, safe_path, safe_run_dir, safe_run_id, safe_user_path
+from src.tools.path_utils import (
+    safe_document_path,
+    safe_path,
+    safe_run_dir,
+    safe_run_id,
+    safe_user_path,
+    session_workspace_for_run,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -195,3 +204,50 @@ class TestSafeRunId:
 
         with pytest.raises(ValueError, match="was not found"):
             safe_run_id("missing_run", roots=FileRoots.from_config(get_env_config().api))
+
+
+class TestSessionWorkspaceForRun:
+    def _roots(self, tmp_path: Path) -> tuple[FileRoots, Path]:
+        runtime = tmp_path / "runtime"
+        runtime.mkdir()
+        return FileRoots("", "", "", runtime, runtime / "swarm_runs", tmp_path, tmp_path), runtime
+
+    def test_declared_workspace_outside_sessions_root_is_ignored(self, tmp_path: Path):
+        roots, runtime = self._roots(tmp_path)
+        run = runtime / "runs" / "run1"
+        run.mkdir(parents=True)
+        victim = tmp_path / "victim" / "workspace"
+        victim.mkdir(parents=True)
+        (run / "req.json").write_text(
+            json.dumps({"context": {"session_id": "s1", "session_workspace": str(victim)}}),
+            encoding="utf-8",
+        )
+
+        assert session_workspace_for_run(run, roots=roots) == (
+            runtime / "sessions" / "s1" / "workspace"
+        ).resolve()
+
+    def test_declared_workspace_matching_session_workspace_is_accepted(self, tmp_path: Path):
+        roots, runtime = self._roots(tmp_path)
+        run = runtime / "runs" / "run1"
+        run.mkdir(parents=True)
+        workspace = runtime / "sessions" / "s1" / "workspace"
+        workspace.mkdir(parents=True)
+        (run / "req.json").write_text(
+            json.dumps({"context": {"session_id": "s1", "session_workspace": str(workspace)}}),
+            encoding="utf-8",
+        )
+
+        assert session_workspace_for_run(run, roots=roots) == workspace.resolve()
+
+    @pytest.mark.parametrize("session_id", ["../escape", "a/b", "..", ".", ""])
+    def test_invalid_session_id_is_rejected(self, tmp_path: Path, session_id: str):
+        roots, runtime = self._roots(tmp_path)
+        run = runtime / "runs" / "run1"
+        run.mkdir(parents=True)
+        (run / "req.json").write_text(
+            json.dumps({"context": {"session_id": session_id}}),
+            encoding="utf-8",
+        )
+
+        assert session_workspace_for_run(run, roots=roots) is None

@@ -147,3 +147,19 @@ def test_upload_handle_cannot_escape_allowed_roots(tool, tmp_path, monkeypatch, 
         result = json.loads(tool.execute(path=handle))
     assert result["ok"] is False
     chat_cls.assert_not_called()
+
+
+def test_oversized_image_is_rejected_before_reading(tool, tmp_path, monkeypatch):
+    from src.tools import image_vision_tool
+
+    big = tmp_path / "big.png"
+    with big.open("wb") as handle:
+        handle.truncate(image_vision_tool._MAX_IMAGE_BYTES + 1)
+
+    def fail_read_bytes(self):
+        raise AssertionError("oversized image must not be read into memory")
+
+    monkeypatch.setattr(Path, "read_bytes", fail_read_bytes)
+    result = json.loads(tool.execute(path=str(big)))
+    assert result["ok"] is False
+    assert "too large" in result["error"]

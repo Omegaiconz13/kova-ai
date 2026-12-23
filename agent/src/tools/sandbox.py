@@ -37,6 +37,12 @@ _PROBE_TIMEOUT_SECONDS = 10
 #: /tmp is a symlink to /private/tmp on macOS).
 SHARED_TMP = Path("/tmp")
 
+#: Device files a sandboxed command may write; never the whole /dev tree.
+DEVICE_FILES = (
+    "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom",
+    "/dev/tty", "/dev/stdin", "/dev/stdout", "/dev/stderr",
+)
+
 
 class SandboxUnavailableError(RuntimeError):
     """Raised when an enabled sandbox cannot be provided by this host."""
@@ -234,6 +240,10 @@ def enumerate_protected_runtime_paths(runtime_root: Path) -> tuple[Path, ...]:
         except (OSError, SyntaxError):
             continue
     protected.update(root.glob("*.json"))
+    protected.add(root / ".env")
+    protected.update(root.glob(".env*"))
+    agent_root = Path(__file__).resolve().parents[2]
+    protected.add(agent_root / ".env")
     return tuple(sorted(protected, key=lambda path: str(path)))
 
 
@@ -266,7 +276,8 @@ def build_landlock_spec(*, hidden: set[Path], writable: list[Path], network: boo
     else:
         granted.append(str(tmp))
     granted += [path for path in ("/dev/shm",) if Path(path).is_dir()]
-    return {"read": read, "read_dir": read_dir, "write": list(dict.fromkeys(granted)), "dev": ["/dev"],
+    devices = [path for path in DEVICE_FILES if Path(path).exists()]
+    return {"read": read, "read_dir": read_dir, "write": list(dict.fromkeys(granted)), "dev": devices,
             "net": network, "env": env}
 
 
@@ -506,8 +517,8 @@ class SandboxSettings:
         """The Landlock ruleset for one command, matching what Seatbelt allows.
 
         Everything is readable except the runtime root's credential paths; the workspace, /tmp
-        and /dev/shm (semaphores) are writable; files under /dev may be written; the network
-        follows ``network``. Landlock can only grant, so when a credential path lies inside /tmp
+        and /dev/shm (semaphores) are writable; the standard device files under /dev may be
+        written; the network follows ``network``. Landlock can only grant, so when a credential path lies inside /tmp
         (a runtime root there), /tmp is not granted and the command's TMPDIR moves into the
         workspace instead.
 

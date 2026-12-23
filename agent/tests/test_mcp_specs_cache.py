@@ -213,6 +213,25 @@ class TestMakeCacheKey:
         key = _make_cache_key("srv", config)
         assert all(secret not in str(part) for part in key)
 
+    def test_raw_env_secret_not_present_in_key(self):
+        """A stdio server env value must never appear as plaintext in the cache key."""
+        secret = "super-secret-env-value"
+        config = _make_server_config(env={"API_KEY": secret})
+        key = _make_cache_key("srv", config)
+        assert all(secret not in str(part) for part in key)
+
+    def test_raw_arg_secret_not_present_in_key(self):
+        """A stdio server argument must never appear as plaintext in the cache key."""
+        secret = "super-secret-arg-token"
+        config = _make_server_config(args=["--token", secret])
+        key = _make_cache_key("srv", config)
+        assert all(secret not in str(part) for part in key)
+
+    def test_env_in_different_insertion_order_produce_same_key(self):
+        config1 = _make_server_config(env={"A": "1", "B": "2"})
+        config2 = _make_server_config(env={"B": "2", "A": "1"})
+        assert _make_cache_key("srv", config1) == _make_cache_key("srv", config2)
+
     def test_different_transport_type_produces_different_key(self):
         """Same url on a different transport type must not share a cache entry."""
         config1 = _make_server_config(type_="sse", url="https://example.com/mcp")

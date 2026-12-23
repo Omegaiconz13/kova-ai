@@ -11,7 +11,7 @@ The spec, built by ``src.tools.sandbox``, lists what may be touched; everything 
 * ``read``: paths granted read and execute (a directory's whole tree).
 * ``read_dir``: directories whose tree may be listed but not read (the ancestors of a hidden path).
 * ``write``: directories granted every filesystem right.
-* ``dev``: paths whose existing files may also be written (``/dev`` for ``/dev/null``).
+* ``dev``: literal device files whose existing files may also be written (``/dev/null``).
 * ``net``: false refuses every TCP bind and connect, which needs Landlock ABI 4 (Linux 6.7).
 * ``env``: variables set for the command (``TMPDIR`` when /tmp could not be granted).
 
@@ -67,7 +67,7 @@ def _fs_rights(abi):
     return rights
 
 
-def _add(libc, ruleset, path, access, *, required):
+def _add(libc, ruleset, path, access, *, required, files_only=False):
     """Grant ``access`` beneath ``path``; a failed optional read grant only leaves it refused."""
     try:
         fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
@@ -78,6 +78,8 @@ def _add(libc, ruleset, path, access, *, required):
     try:
         if not os.path.isdir(f"/proc/self/fd/{fd}"):
             access &= _FILE_RIGHTS
+        elif files_only:
+            return
         rule = _PathBeneath(access, fd)
         if libc.syscall(_ADD_RULE, ruleset, _RULE_PATH_BENEATH, ctypes.byref(rule), 0) != 0 and required:
             _fail(f"cannot grant {path}: errno {ctypes.get_errno()}")
@@ -125,8 +127,8 @@ def main(argv):
     for path in spec.get("read_dir", ()):
         _add(libc, ruleset, path, READ_DIR, required=False)
     for path in spec.get("dev", ()):
-        _add(libc, ruleset, path, (EXECUTE | READ_FILE | READ_DIR | WRITE_FILE | TRUNCATE | IOCTL_DEV) & rights,
-             required=False)
+        _add(libc, ruleset, path, (EXECUTE | READ_FILE | WRITE_FILE | TRUNCATE | IOCTL_DEV) & rights,
+             required=False, files_only=True)
     for path in spec.get("write", ()):
         _add(libc, ruleset, path, rights, required=True)
     if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:

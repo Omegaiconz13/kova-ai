@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import socket
 from urllib.parse import urlsplit
 
 import requests
@@ -23,6 +24,29 @@ _MAX_LENGTH = 8000
 _CACHED_MARKER = "Warning: This is a cached snapshot"
 
 
+_INTERNAL_HOST_SUFFIXES = (
+    ".localhost", ".local", ".internal", ".home.arpa", ".lan",
+    ".intranet", ".corp", ".private", ".localdomain", ".arpa",
+)
+_INTERNAL_HOSTS = frozenset({"localhost", "metadata", "instance-data"})
+
+
+def _is_public_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Return whether an address is globally routable and not multicast."""
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return not (
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+        or address.is_unspecified
+        or not address.is_global
+    )
+
+
 def _url_allowed(url: str) -> tuple[bool, str]:
     """Return whether a URL is safe to forward to the remote reader service."""
     try:
@@ -38,24 +62,35 @@ def _url_allowed(url: str) -> tuple[bool, str]:
         return False, "target URL is not allowed"
 
     host = parsed.hostname.rstrip(".").lower()
-    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+    if not host or "%" in host:
+        return False, "target URL is not allowed"
+    if host in _INTERNAL_HOSTS or any(host.endswith(suffix) for suffix in _INTERNAL_HOST_SUFFIXES):
         return False, "target URL is not allowed"
 
     ip_host = host.split("%", 1)[0]
     try:
         ip = ipaddress.ip_address(ip_host)
     except ValueError:
+        try:
+            ip = ipaddress.IPv4Address(socket.inet_aton(ip_host))
+        except OSError:
+            ip = None
+    if ip is not None:
+        if not _is_public_address(ip):
+            return False, "target URL is not allowed"
         return True, ""
 
-    if (
-        ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_multicast
-        or ip.is_reserved
-        or ip.is_unspecified
-        or not ip.is_global
-    ):
+    try:
+        infos = socket.getaddrinfo(host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    except OSError:
+        return False, "target URL is not allowed"
+    addresses = []
+    for info in infos:
+        try:
+            addresses.append(ipaddress.ip_address(str(info[4][0]).split("%", 1)[0]))
+        except ValueError:
+            continue
+    if not addresses or any(not _is_public_address(address) for address in addresses):
         return False, "target URL is not allowed"
     return True, ""
 

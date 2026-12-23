@@ -14,7 +14,7 @@ from src.tools.backtest_tool import run_backtest
 from src.tools.edit_file_tool import EditFileTool
 from src.tools.read_file_tool import ReadFileTool
 from src.tools.write_file_tool import WriteFileTool
-from src.tools.path_utils import allowed_write_roots, resolve_safe_path
+from src.tools.path_utils import allowed_write_roots, resolve_safe_path, session_workspace_for_run
 
 
 def _body(raw: str) -> dict:
@@ -304,3 +304,114 @@ def test_relative_fallback_cannot_escape_through_symlink(tmp_path, monkeypatch):
     monkeypatch.setenv("VIBE_TRADING_ALLOWED_RUN_ROOTS", str(run_dir))
     with pytest.raises(ValueError):
         resolve_safe_path("../../allowed/link/out.txt", str(run_dir), [allowed], roots=FileRoots.from_config(get_env_config().api))
+
+
+def _runtime_roots(tmp_path: Path) -> tuple[FileRoots, Path]:
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    return FileRoots("", "", "", runtime, runtime / "swarm_runs", tmp_path, tmp_path), runtime
+
+
+def test_write_and_edit_refuse_runtime_records(tmp_path: Path) -> None:
+    roots, runtime = _runtime_roots(tmp_path)
+    run = runtime / "runs" / "run1"
+    run.mkdir(parents=True)
+    request = run / "req.json"
+    original = json.dumps({"context": {"session_id": "s1"}})
+    request.write_text(original, encoding="utf-8")
+
+    writer = WriteFileTool(roots=roots)
+    editor = EditFileTool(roots=roots)
+    for path in (
+        "req.json",
+        "state.json",
+        "thread.jsonl",
+        ".hidden",
+        "upstream/data.csv",
+        "artifacts/identity_evidence.json",
+    ):
+        body = _body(writer.execute(path=path, content="poison", run_dir=str(run)))
+        assert body["status"] == "error"
+        assert "runtime path" in body["error"]
+
+    edit_body = _body(editor.execute(path="req.json", old_text="s1", new_text="s2", run_dir=str(run)))
+    assert edit_body["status"] == "error"
+    assert "runtime path" in edit_body["error"]
+    assert request.read_text(encoding="utf-8") == original
+
+
+def test_declared_session_workspace_cannot_escape_sessions_root(tmp_path: Path) -> None:
+    roots, runtime = _runtime_roots(tmp_path)
+    run = runtime / "runs" / "run1"
+    run.mkdir(parents=True)
+    victim = tmp_path / "victim" / "workspace"
+    victim.mkdir(parents=True)
+    (victim / "secret.txt").write_text("TOP SECRET", encoding="utf-8")
+    (run / "req.json").write_text(
+        json.dumps({"context": {"session_id": "s1", "session_workspace": str(victim)}}),
+        encoding="utf-8",
+    )
+
+    write_body = _body(WriteFileTool(roots=roots).execute(path="req.json", content="{}", run_dir=str(run)))
+    assert write_body["status"] == "error"
+    read_body = _body(ReadFileTool(roots=roots).execute(path="secret.txt", run_dir=str(run)))
+    assert read_body["status"] == "error"
+    assert "TOP SECRET" not in json.dumps(read_body)
+    assert session_workspace_for_run(run, roots=roots) == (
+        runtime / "sessions" / "s1" / "workspace"
+    ).resolve()
+
+
+def test_read_file_does_not_create_session_workspace(tmp_path: Path) -> None:
+    roots, runtime = _runtime_roots(tmp_path)
+    run = runtime / "runs" / "run1"
+    run.mkdir(parents=True)
+    (run / "req.json").write_text(json.dumps({"context": {"session_id": "s1"}}), encoding="utf-8")
+
+    body = _body(ReadFileTool(roots=roots).execute(path="missing.txt", run_dir=str(run)))
+
+    assert body["status"] == "error"
+    assert not (runtime / "sessions" / "s1" / "workspace").exists()
+
+
+def test_write_and_edit_are_atomic_on_replace_failure(tmp_path: Path, monkeypatch) -> None:
+    roots, runtime = _runtime_roots(tmp_path)
+    run = runtime / "runs" / "run1"
+    run.mkdir(parents=True)
+    target = run / "notes.md"
+    target.write_text("original", encoding="utf-8")
+
+    def fail_replace(*_args, **_kwargs):
+        raise OSError("simulated replace failure")
+
+    monkeypatch.setattr("src.tools.path_utils.os.replace", fail_replace)
+    write_body = _body(WriteFileTool(roots=roots).execute(path="notes.md", content="new", run_dir=str(run)))
+    assert write_body["status"] == "error"
+    assert target.read_text(encoding="utf-8") == "original"
+    assert [p.name for p in run.iterdir() if p.name.endswith(".tmp")] == []
+
+    edit_body = _body(
+        EditFileTool(roots=roots).execute(
+            path="notes.md", old_text="original", new_text="changed", run_dir=str(run)
+        )
+    )
+    assert edit_body["status"] == "error"
+    assert target.read_text(encoding="utf-8") == "original"
+    assert [p.name for p in run.iterdir() if p.name.endswith(".tmp")] == []
+
+
+def test_edit_file_preserves_crlf_line_endings(tmp_path: Path) -> None:
+    roots, runtime = _runtime_roots(tmp_path)
+    run = runtime / "runs" / "run1"
+    run.mkdir(parents=True)
+    target = run / "notes.txt"
+    target.write_bytes(b"alpha\r\nbeta\r\n")
+
+    body = _body(
+        EditFileTool(roots=roots).execute(
+            path="notes.txt", old_text="beta", new_text="gamma", run_dir=str(run)
+        )
+    )
+
+    assert body["status"] == "ok"
+    assert target.read_bytes() == b"alpha\r\ngamma\r\n"

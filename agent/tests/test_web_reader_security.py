@@ -58,6 +58,13 @@ def test_read_url_allows_public_http_targets(monkeypatch: pytest.MonkeyPatch) ->
         )
 
     monkeypatch.setattr(web_reader_tool.requests, "get", fake_get)
+    monkeypatch.setattr(
+        web_reader_tool.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (web_reader_tool.socket.AF_INET, web_reader_tool.socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))
+        ],
+    )
 
     result = json.loads(web_reader_tool.read_url("https://example.com/docs?x=1"))
 
@@ -71,3 +78,82 @@ def test_read_url_allows_public_http_targets(monkeypatch: pytest.MonkeyPatch) ->
             "timeout": 30,
         }
     ]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://2130706433/",
+        "http://0x7f000001/",
+        "http://0177.0.0.1/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://metadata.google.internal/",
+        "http://service.internal/",
+        "http://instance-data/",
+    ],
+)
+def test_read_url_rejects_non_canonical_and_internal_hosts(
+    monkeypatch: pytest.MonkeyPatch, url: str,
+) -> None:
+    def fail_get(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("requests.get should not be called for blocked URLs")
+
+    monkeypatch.setattr(web_reader_tool.requests, "get", fail_get)
+    monkeypatch.setattr(
+        web_reader_tool.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: pytest.fail("internal hosts must not be resolved"),
+    )
+
+    result = json.loads(web_reader_tool.read_url(url))
+
+    assert result["status"] == "error"
+    assert "target URL is not allowed" in result["error"]
+
+
+@pytest.mark.parametrize(
+    ("host", "address"),
+    [
+        ("127.0.0.1.nip.io", "127.0.0.1"),
+        ("169.254.169.254.nip.io", "169.254.169.254"),
+        ("rebind.example", "10.0.0.5"),
+        ("mesh.example", "100.64.0.1"),
+    ],
+)
+def test_read_url_rejects_dns_names_resolving_to_non_public_addresses(
+    monkeypatch: pytest.MonkeyPatch, host: str, address: str,
+) -> None:
+    def fail_get(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("requests.get should not be called for blocked URLs")
+
+    monkeypatch.setattr(web_reader_tool.requests, "get", fail_get)
+    monkeypatch.setattr(
+        web_reader_tool.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (web_reader_tool.socket.AF_INET, web_reader_tool.socket.SOCK_STREAM, 6, "", (address, 0))
+        ],
+    )
+
+    result = json.loads(web_reader_tool.read_url(f"http://{host}/"))
+
+    assert result["status"] == "error"
+    assert "target URL is not allowed" in result["error"]
+
+
+def test_read_url_rejects_unresolvable_hostnames(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    def fail_get(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("requests.get should not be called for blocked URLs")
+
+    def raise_gaierror(*_args: object, **_kwargs: object) -> None:
+        raise socket.gaierror("not found")
+
+    monkeypatch.setattr(web_reader_tool.requests, "get", fail_get)
+    monkeypatch.setattr(web_reader_tool.socket, "getaddrinfo", raise_gaierror)
+
+    result = json.loads(web_reader_tool.read_url("http://unresolvable.example/"))
+
+    assert result["status"] == "error"
+    assert "target URL is not allowed" in result["error"]

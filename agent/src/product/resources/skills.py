@@ -51,6 +51,17 @@ USER_SKILLS_DIR = Path.home() / ".vibe-trading" / "skills" / "user"
 _IGNORED_RESOURCE_PARTS = {"__pycache__", ".DS_Store"}
 
 
+def _valid_skill_name(name: str) -> bool:
+    """Return whether ``name`` is a single safe skill directory name."""
+    if not isinstance(name, str) or not name or name != name.strip():
+        return False
+    if name.startswith(".") or ".." in name:
+        return False
+    if "/" in name or "\\" in name or "\x00" in name:
+        return False
+    return True
+
+
 @lru_cache(maxsize=1)
 def catalog_policy() -> Dict[str, Any]:
     """Read the shipped skill-catalog sizing policy.
@@ -215,12 +226,15 @@ class SkillsLoader:
             if skill.name == name:
                 return f'<skill name="{name}">\n{skill.body}\n</skill>'
 
-        if self._user_skills_dir:
-            skill = _load_skill_dir(self._user_skills_dir / name)
-            if skill:
-                if not any(existing.name == skill.name for existing in self.skills):
-                    self.skills.append(skill)
-                return f'<skill name="{name}">\n{skill.body}\n</skill>'
+        if self._user_skills_dir and _valid_skill_name(name):
+            base = Path(self._user_skills_dir).expanduser().resolve()
+            candidate = (base / name).resolve()
+            if candidate.parent == base:
+                skill = _load_skill_dir(candidate)
+                if skill:
+                    if not any(existing.name == skill.name for existing in self.skills):
+                        self.skills.append(skill)
+                    return f'<skill name="{name}">\n{skill.body}\n</skill>'
 
         available = ", ".join(s.name for s in self.skills)
         return f"Error: Unknown skill '{name}'. Available: {available}"
