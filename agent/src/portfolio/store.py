@@ -12,9 +12,16 @@ from src.config.paths import get_runtime_root
 
 
 def _derived_totals_are_complete(payload: dict[str, Any]) -> bool:
-    """Reject snapshots whose derived Binance total omitted an unpriced asset."""
+    """Reject snapshots whose derived Binance total omitted an unpriced asset.
+
+    Accounts with an independent broker-reported total (USD-M margin balance)
+    stay complete even when a quote is missing; legacy rows without the
+    marker keep the old derived-total rejection.
+    """
     for account in payload.get("accounts", []):
         if account.get("broker") != "binance":
+            continue
+        if account.get("reported_total") is True:
             continue
         unpriced_count = account.get("unpriced_position_count")
         if unpriced_count is not None:

@@ -416,6 +416,14 @@ def account_cash_usd(broker: str, account: dict[str, Any], rates: Rates) -> Deci
     nested_cash = _decimal(nested.get("cash"))
     if nested_cash > 0:
         return _to_usd(nested_cash, currency, rates)
+    if broker == "binance":
+        for key in ("wallet_balance", "available_balance"):
+            value = nested.get(key)
+            if value is not None:
+                return max(
+                    Decimal("0"),
+                    _to_usd(_decimal(value), currency, rates),
+                )
     return max(
         Decimal("0"),
         sum(

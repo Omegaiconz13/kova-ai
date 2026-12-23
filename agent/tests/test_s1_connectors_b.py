@@ -70,6 +70,48 @@ def test_okx_market_notional_sets_tgtccy_quote_and_limit_omits_it(monkeypatch) -
     assert "tgtCcy" not in fake.params
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"quantity": float("nan")},
+        {"quantity": "nan"},
+        {"quantity": float("inf")},
+        {"quantity": "-inf"},
+        {"quantity": 0},
+        {"quantity": -1},
+        {"notional": float("nan")},
+        {"notional": float("-inf")},
+        {"notional": 0},
+        {"notional": -100},
+    ],
+)
+def test_okx_place_order_rejects_bad_sizes(monkeypatch, kwargs) -> None:
+    fake = _FakeOkxTrade()
+    monkeypatch.setattr(ox, "_trade_client", lambda cfg: fake)
+    out = ox.place_order(
+        _okx_cfg(), symbol="BTC-USDT", side="buy", order_type="market", **kwargs
+    )
+    assert out["status"] == "error"
+    assert "finite positive" in out["error"]
+    assert fake.params == {}
+
+
+@pytest.mark.parametrize(
+    "limit_price",
+    [float("nan"), "nan", float("inf"), float("-inf"), "-inf", 0, -50000, "abc"],
+)
+def test_okx_limit_order_rejects_bad_limit_price(monkeypatch, limit_price) -> None:
+    fake = _FakeOkxTrade()
+    monkeypatch.setattr(ox, "_trade_client", lambda cfg: fake)
+    out = ox.place_order(
+        _okx_cfg(), symbol="BTC-USDT", side="sell", quantity=0.01,
+        order_type="limit", limit_price=limit_price,
+    )
+    assert out["status"] == "error"
+    assert "limit_price" in out["error"]
+    assert fake.params == {}
+
+
 # ---------------------------------------------------------------------------
 # 2. OKX positions: signed quantity / notional_usd / mark_price / position_side
 # ---------------------------------------------------------------------------
@@ -77,17 +119,17 @@ def test_okx_market_notional_sets_tgtccy_quote_and_limit_omits_it(monkeypatch) -
 
 def test_okx_short_position_is_signed_and_priced() -> None:
     row = ox._position_to_dict({
-        "instId": "BTC-USDT-SWAP", "posSide": "short", "pos": "2",
-        "avgPx": "51000", "markPx": "50000", "notionalUsd": "100000",
+        "instId": "BTC-USDT-SWAP", "posSide": "short", "pos": "1",
+        "avgPx": "51000", "markPx": "60000", "notionalUsd": "600",
         "upl": "-2000", "mgnMode": "cross", "lever": "10",
     })
     assert row["side"] == "short"
     assert row["position_side"] == "short"
-    assert row["quantity"] == -2.0
-    assert row["mark_price"] == 50000.0
-    assert row["notional_usd"] == -100000.0
-    assert row["market_value"] == -100000.0
-    assert _position_signed_market_value(row) == -100000.0
+    assert row["quantity"] == -1.0
+    assert row["mark_price"] == 60000.0
+    assert row["notional_usd"] == -600.0
+    assert row["market_value"] == -600.0
+    assert _position_signed_market_value(row) == -600.0
 
 
 def test_okx_net_position_keeps_sign_and_falls_back_to_contracts_times_mark() -> None:
@@ -98,6 +140,13 @@ def test_okx_net_position_keeps_sign_and_falls_back_to_contracts_times_mark() ->
     long_row = ox._position_to_dict({"instId": "ETH-USDT", "posSide": "long", "pos": "3", "markPx": "10"})
     assert long_row["quantity"] == 3.0
     assert long_row["notional_usd"] == 30.0
+    net_notional = ox._position_to_dict({
+        "instId": "BTC-USDT-SWAP", "posSide": "net", "pos": "1",
+        "markPx": "60000", "notionalUsd": "600",
+    })
+    assert net_notional["quantity"] == 1.0
+    assert net_notional["notional_usd"] == 600.0
+    assert net_notional["market_value"] == 600.0
 
 
 # ---------------------------------------------------------------------------
@@ -178,6 +227,39 @@ def test_shoonya_quote_and_intraday_history_resolve_token(monkeypatch) -> None:
     assert sh.get_quote("RELIANCE", config=cfg, token="999")["status"] == "ok"
     assert fake.quote_tokens[-1] == "999"
     assert fake.search_calls == []
+
+
+def test_shoonya_token_resolution_rejects_prefix_only_match(monkeypatch) -> None:
+    cfg = _sh_cfg()
+    prefix_only = _FakeShoonya(
+        search={"stat": "Ok", "values": [{"token": "1234", "tsym": "BAJAJ-AUTO-EQ"}]}
+    )
+    monkeypatch.setattr(sh, "_login", lambda cfg: prefix_only)
+    out = sh.get_quote("BAJAJ", config=cfg)
+    assert out["status"] == "error"
+    assert "not found" in out["error"]
+    assert prefix_only.quote_tokens == []
+
+    exact_eq = _FakeShoonya(
+        search={
+            "stat": "Ok",
+            "values": [
+                {"token": "1234", "tsym": "BAJAJ-AUTO-EQ"},
+                {"token": "5678", "tsym": "BAJAJ-EQ"},
+            ],
+        }
+    )
+    monkeypatch.setattr(sh, "_login", lambda cfg: exact_eq)
+    ok = sh.get_quote("BAJAJ", config=cfg)
+    assert ok["status"] == "ok"
+    assert exact_eq.quote_tokens == ["5678"]
+
+    exact_plain = _FakeShoonya(
+        search={"stat": "Ok", "values": [{"token": "9012", "tsym": "BAJAJ"}]}
+    )
+    monkeypatch.setattr(sh, "_login", lambda cfg: exact_plain)
+    assert sh.get_quote("BAJAJ", config=cfg)["status"] == "ok"
+    assert exact_plain.quote_tokens == ["9012"]
 
 
 # ---------------------------------------------------------------------------
@@ -504,12 +586,48 @@ def test_robinhood_extractor_rejects_inf() -> None:
 )
 def test_save_config_is_owner_only(monkeypatch, tmp_path, module, config) -> None:
     path = tmp_path / "config.json"
-    path.write_text("{}", encoding="utf-8")
-    path.chmod(0o644)
+    real_open = os.open
+    real_fchmod = os.fchmod
+    opened: list[tuple[int, int]] = []
+    fchmods: list[int] = []
+
+    def spy_open(file, flags, mode=0o777, *args, **kwargs):
+        opened.append((flags, mode))
+        return real_open(file, flags, mode, *args, **kwargs)
+
+    def spy_fchmod(fd, mode):
+        fchmods.append(mode)
+        return real_fchmod(fd, mode)
+
+    monkeypatch.setattr(os, "open", spy_open)
+    monkeypatch.setattr(os, "fchmod", spy_fchmod)
     monkeypatch.setattr(module, "config_path", lambda: path)
+
     saved = module.save_config(config)
     assert saved == path
     assert path.stat().st_mode & 0o777 == 0o600
+    create_calls = [
+        (flags, mode)
+        for flags, mode in opened
+        if flags & os.O_CREAT and flags & os.O_TRUNC
+    ]
+    assert create_calls, "save_config must create the file with os.open"
+    assert all(mode & 0o777 == 0o600 for _, mode in create_calls)
+    assert not fchmods or all(mode & 0o777 == 0o600 for mode in fchmods)
+
+    # Replacing a world-readable file must tighten it without a readable window.
+    path.chmod(0o644)
+    opened.clear()
+    fchmods.clear()
+    assert module.save_config(config) == path
+    assert path.stat().st_mode & 0o777 == 0o600
+    create_calls = [
+        (flags, mode)
+        for flags, mode in opened
+        if flags & os.O_CREAT and flags & os.O_TRUNC
+    ]
+    assert create_calls
+    assert all(mode & 0o777 == 0o600 for _, mode in create_calls)
 
 
 # ---------------------------------------------------------------------------

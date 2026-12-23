@@ -379,6 +379,7 @@ class PortfolioService:
 
         positions: list[dict[str, Any]] = []
         accounts: list[dict[str, Any]] = []
+        reported_totals: dict[str, bool] = {}
         for source in sources:
             result = results[source.id]
             if source.source_kind == "extraetf":
@@ -404,8 +405,12 @@ class PortfolioService:
                     broker,
                     result["account"],
                     rates,
-                    priced_total,
+                    Decimal("NaN"),
                 )
+                total_reported = not account_total.is_nan()
+                if not total_reported:
+                    account_total = priced_total
+                reported_totals[source.id] = total_reported
                 cash_total = max(
                     Decimal("0"),
                     min(account_total, account_cash_usd(broker, result["account"], rates)),
@@ -464,6 +469,7 @@ class PortfolioService:
                     "position_count": len(broker_positions),
                     "priced_position_count": priced_count,
                     "unpriced_position_count": len(broker_positions) - priced_count,
+                    "reported_total": total_reported,
                     "auth": auth_metadata(profile) if profile is not None else None,
                     "portfolio_compatibility": profile_compatibility(profile) if profile is not None else None,
                 }
@@ -471,7 +477,8 @@ class PortfolioService:
             positions.extend(broker_positions)
 
         total_usd = sum((_decimal(row.get("total_usd")) for row in accounts), Decimal("0"))
-        # Binance derives its account total from priced positions. Other
+        # Binance derives its account total from priced positions unless the
+        # payload reports an independent total (USD-M margin_balance). Other
         # connectors report an independent broker account total, so an
         # unpriced position there does not make the account total incomplete.
         complete = all(
@@ -479,6 +486,7 @@ class PortfolioService:
             and not (
                 row.get("broker") == "binance"
                 and int(row.get("unpriced_position_count") or 0) > 0
+                and not row.get("reported_total")
             )
             for row in accounts
         )
@@ -526,7 +534,7 @@ class PortfolioService:
                 reverse=True,
             ),
             "combined_holdings": self._combine_holdings(positions),
-            "warnings": self._warnings(accounts, positions, fx_stale),
+            "warnings": self._warnings(accounts, positions, fx_stale, reported_totals),
         }
         self.store.save_snapshot(payload)
         return payload
@@ -1228,13 +1236,20 @@ class PortfolioService:
                        "Frankfurter v1 reference rates").validated()
 
     @staticmethod
-    def _warnings(accounts: list[dict[str, Any]], positions: list[dict[str, Any]], fx_stale: bool) -> list[str]:
+    def _warnings(
+        accounts: list[dict[str, Any]],
+        positions: list[dict[str, Any]],
+        fx_stale: bool,
+        reported_totals: dict[str, bool] | None = None,
+    ) -> list[str]:
         """Describe every reason this snapshot must be read with caution.
 
         Args:
             accounts: The per-source account rows of this snapshot.
             positions: The valued positions that were actually aggregated.
             fx_stale: Whether cached FX rates were used instead of fresh ones.
+            reported_totals: Whether each source reported an independent total
+                instead of deriving it from priced positions.
 
         Returns:
             English warning strings, safe to render verbatim in any UI.
@@ -1269,10 +1284,13 @@ class PortfolioService:
                 "No price available for these positions: "
                 + ", ".join(unpriced[:20])
             )
+        reported = reported_totals or {}
         incomplete_unpriced = [
             f"{row['broker']}:{row['symbol']}"
             for row in positions
-            if row.get("broker") == "binance" and not row.get("priced")
+            if row.get("broker") == "binance"
+            and not row.get("priced")
+            and not reported.get(str(row.get("source_id")), False)
         ]
         if incomplete_unpriced:
             warnings.append(

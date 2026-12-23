@@ -484,6 +484,20 @@ def place_order(
                 cfg, "limit order must be sized with quantity (base size)", symbol=clean_symbol, side=clean_side
             )
 
+    if has_qty:
+        if _positive_finite_number(quantity) is None:
+            return _order_error(
+                cfg, "quantity must be a finite positive number", symbol=clean_symbol, side=clean_side
+            )
+    elif _positive_finite_number(notional) is None:
+        return _order_error(
+            cfg, "notional must be a finite positive number", symbol=clean_symbol, side=clean_side
+        )
+    if limit_price is not None and _positive_finite_number(limit_price) is None:
+        return _order_error(
+            cfg, "limit_price must be a finite positive number", symbol=clean_symbol, side=clean_side
+        )
+
     missing = _missing_fields(cfg)
     if missing:
         return _order_error(
@@ -776,6 +790,11 @@ def _float_or_none(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return parsed if math.isfinite(parsed) else None
+
+
+def _positive_finite_number(value: Any) -> float | None:
+    parsed = _float_or_none(value)
+    return parsed if parsed is not None and parsed > 0 else None
 
 
 def _position_to_dict(item: Any) -> dict[str, Any]:

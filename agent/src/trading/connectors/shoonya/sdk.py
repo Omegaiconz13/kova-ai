@@ -711,12 +711,6 @@ def _resolve_token(
             resolved = str(row.get("token") or "").strip()
             if resolved:
                 return resolved, None
-    for row in rows:
-        tsym = str(row.get("tsym") or "").upper()
-        if tsym.startswith(symbol):
-            resolved = str(row.get("token") or "").strip()
-            if resolved:
-                return resolved, None
     return None, {
         "status": "error",
         "error": f"symbol {symbol!r} not found on {exchange}",

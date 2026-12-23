@@ -12,7 +12,12 @@ import pytest
 from src.portfolio import service as portfolio_service
 from src.portfolio.config import PortfolioSettingsStore, parse_settings
 from src.portfolio.fx import build_rates
-from src.portfolio.normalization import account_total_usd, normalize_position, value_position
+from src.portfolio.normalization import (
+    account_cash_usd,
+    account_total_usd,
+    normalize_position,
+    value_position,
+)
 from src.portfolio.service import PortfolioService
 from src.portfolio.store import PortfolioStore
 from src.shadow_account.models import ShadowProfile, ShadowRule
@@ -128,6 +133,48 @@ def test_scanner_rejects_unparseable_conditions(condition) -> None:
     )
 
     assert matches == []
+
+
+def _scanner_symbols(condition: dict[str, object]) -> list[str]:
+    profile = _profile({"market": "us", "prior_5d_return": condition})
+    frame = _bars([10, 10.2, 10.4, 10.5, 10.7, 11.4], [100, 100, 100, 100, 100, 180])
+    matches = scan_today_signals(
+        profile, target_date="2026-04-06", price_frames={"AAPL.US": frame}
+    )
+    return [match["symbol"] for match in matches]
+
+
+def test_scanner_dict_threshold_min_only() -> None:
+    assert _scanner_symbols({"min": 0.10}) == ["AAPL.US"]
+    assert _scanner_symbols({"min": 0.20}) == []
+
+
+def test_scanner_dict_threshold_max_only() -> None:
+    assert _scanner_symbols({"max": 0.20}) == ["AAPL.US"]
+    assert _scanner_symbols({"max": 0.10}) == []
+
+
+def test_scanner_dict_threshold_both_bounds() -> None:
+    assert _scanner_symbols({"min": 0.10, "max": 0.20}) == ["AAPL.US"]
+    assert _scanner_symbols({"min": 0.15, "max": 0.20}) == []
+    assert _scanner_symbols({"min": 0.10, "max": 0.12}) == []
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        {"min": "abc"},
+        {"max": "abc"},
+        {"min": None},
+        {"max": None},
+        {"min": 0.05, "max": "abc"},
+        {},
+    ],
+)
+def test_scanner_dict_threshold_unparseable_or_missing_bounds_fail_closed(
+    condition,
+) -> None:
+    assert _scanner_symbols(condition) == []
 
 
 # Finding 2: volume/amount aliases must not create duplicate volume columns.
@@ -444,22 +491,22 @@ def test_okx_swap_short_uses_signed_notional_and_pnl() -> None:
         {
             "symbol": "BTC-USDT-SWAP",
             "position_side": "short",
-            "quantity": -2,
+            "quantity": 1,
             "mark_price": 60000,
-            "notional_usd": -120000,
+            "notional_usd": -600,
             "average_cost": 62000,
             "unrealized_pnl": 4000,
         },
     )
 
-    assert row["quantity"] == -2.0
+    assert row["quantity"] == -1.0
     assert row["market_price"] == 60000.0
     assert row["quote_symbol"] == "BTC-USDT-SWAP"
 
     valued = value_position(row, rates=RATES)
     assert valued["priced"] is True
-    assert valued["market_value_usd"] == -120000.0
-    assert valued["market_value_cny"] == -864000.0
+    assert valued["market_value_usd"] == -600.0
+    assert valued["market_value_cny"] == -4320.0
     assert valued["unrealized_pnl_usd"] == 4000.0
     assert "source_market_value_usd" not in valued
 
@@ -490,14 +537,14 @@ def test_okx_swap_long_uses_notional_usd() -> None:
             "position_side": "long",
             "quantity": 1,
             "mark_price": 60000,
-            "notional_usd": 60000,
+            "notional_usd": 600,
             "average_cost": 59000,
             "unrealized_pnl": 1000,
         },
     )
 
     valued = value_position(row, rates=RATES)
-    assert valued["market_value_usd"] == 60000.0
+    assert valued["market_value_usd"] == 600.0
     assert valued["unrealized_pnl_usd"] == 1000.0
 
 
@@ -622,6 +669,20 @@ def test_binance_usdm_normalization_and_total() -> None:
     assert account_total_usd("binance", account, RATES, Decimal("600")) == Decimal("1050.0")
 
 
+def test_binance_usdm_cash_uses_wallet_balance() -> None:
+    account = {
+        "source": "binance-usdm",
+        "market_type": "usdm",
+        "account": {
+            "wallet_balance": 1000.0,
+            "margin_balance": 1050.0,
+            "available_balance": 700.0,
+            "total_unrealized_pnl": 50.0,
+        },
+    }
+    assert account_cash_usd("binance", account, RATES) == Decimal("1000.0")
+
+
 def test_binance_usdm_quote_symbol_and_margin_balance_total(tmp_path) -> None:
     quoted: list[str] = []
     account_payload = {
@@ -667,3 +728,52 @@ def test_binance_usdm_quote_symbol_and_margin_balance_total(tmp_path) -> None:
     assert quoted == ["BTC-USDT"]
     assert snapshot["positions"][0]["market_value_usd"] == 600.0
     assert snapshot["accounts"][0]["total_usd"] == 1050.0
+    assert snapshot["accounts"][0]["cash_usd"] == 1000.0
+    assert snapshot["valuation"]["cash_usd"] == 1000.0
+    assert snapshot["valuation"]["unpriced_or_other_usd"] == 0.0
+
+
+def test_binance_usdm_unpriced_quote_keeps_snapshot_complete(tmp_path) -> None:
+    account_payload = {
+        "status": "ok",
+        "source": "binance-usdm",
+        "market_type": "usdm",
+        "account": {
+            "wallet_balance": 1000.0,
+            "margin_balance": 1050.0,
+            "available_balance": 700.0,
+            "total_unrealized_pnl": 50.0,
+        },
+    }
+    positions_payload = {
+        "status": "ok",
+        "source": "binance-usdm",
+        "market_type": "usdm",
+        "positions": [
+            {
+                "symbol": "BTC-USDT-PERP",
+                "quantity": 0.01,
+                "entry_price": 60000.0,
+                "unrealized_pnl": 20.0,
+            }
+        ],
+    }
+
+    service = _service(
+        tmp_path,
+        "binance-usdm",
+        "binance-live-sdk-readonly",
+        account=account_payload,
+        positions=positions_payload,
+        quote=lambda *args, **kwargs: {},
+    )
+
+    snapshot = service.refresh()
+
+    assert snapshot["positions"][0]["priced"] is False
+    assert snapshot["accounts"][0]["unpriced_position_count"] == 1
+    assert snapshot["complete"] is True
+    assert not any("holdings are excluded" in warning for warning in snapshot["warnings"])
+    assert service.latest()["complete"] is True
+    assert service.store.latest(complete_only=True) is not None
+    assert [row["id"] for row in service.history()] == [snapshot["snapshot_id"]]
