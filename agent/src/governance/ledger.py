@@ -34,17 +34,12 @@ the source of the tamper-evidence guarantee — :func:`verify_chain` would
 still catch a fork or a corrupted tail even if the lock were bypassed.
 
 **Refuse-to-extend-a-broken-chain.** :func:`append_record` verifies the
-ENTIRE existing chain (not just its last line) before appending, and raises
+existing chain (not just its last line) before appending, and raises
 :class:`LedgerCorruptionError` rather than silently building a valid-looking
-suffix on top of an already-tampered history. This is O(n) per append,
-trading write latency for the strongest available guarantee; the live-action
-ledger this backs is low-volume by construction (one record per
-order/mandate/breach/halt event, not per market tick — the same volume
-argument ``TraceWriter`` makes for "one fsync per record is acceptable"), so
-this is judged an acceptable cost rather than a premature optimization
-target. A future change under real volume pressure could memoize the tail
-state in a small companion file; deliberately not built here without a
-demonstrated need for it.
+suffix on top of an already-tampered history. Sealed segments are verified
+once per file state and cached by their stat signature, so a changed, added,
+or removed segment is re-verified while the active file is still verified on
+every append; append cost tracks the active file rather than the whole ledger.
 """
 
 from __future__ import annotations
@@ -54,6 +49,7 @@ import json
 import logging
 import os
 import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Iterator, Mapping
@@ -346,6 +342,65 @@ def _walk_chain(
     return ChainVerificationResult(ok=True, record_count=count, first_break=None), expected_seq - 1, expected_prev
 
 
+_sealed_verification_lock = threading.Lock()
+# Active path -> (sealed segment stats signature, verification result, seq, hash)
+_sealed_verification_cache: dict[
+    Path,
+    tuple[
+        tuple[tuple[str, int, int, int, int], ...],
+        ChainVerificationResult,
+        int,
+        str,
+    ],
+] = {}
+
+
+def _sealed_segments_signature(
+    segments: Iterable[Path],
+) -> tuple[tuple[str, int, int, int, int], ...] | None:
+    """Return a stat signature for sealed segments, or None if unstattable."""
+    signature: list[tuple[str, int, int, int, int]] = []
+    for segment in segments:
+        try:
+            stat = segment.stat()
+        except OSError:
+            return None
+        signature.append(
+            (
+                segment.name,
+                stat.st_size,
+                stat.st_mtime_ns,
+                stat.st_ctime_ns,
+                stat.st_ino,
+            )
+        )
+    return tuple(signature)
+
+
+def _verify_sealed_segments(
+    path: Path,
+    segments: list[Path],
+) -> tuple[ChainVerificationResult, int, str]:
+    """Verify sealed segments, reusing the cached result when unchanged."""
+    cache_key = Path(os.path.abspath(path))
+    signature = _sealed_segments_signature(segments)
+    if signature is not None:
+        with _sealed_verification_lock:
+            cached = _sealed_verification_cache.get(cache_key)
+        if cached is not None and cached[0] == signature:
+            return cached[1], cached[2], cached[3]
+    result, last_seq, last_hash = _walk_chain(_iter_segment_lines(segments))
+    if result.ok and signature is not None:
+        with _sealed_verification_lock:
+            _sealed_verification_cache[cache_key] = (
+                signature,
+                result,
+                last_seq,
+                last_hash,
+            )
+    return result, last_seq, last_hash
+
+
 def _verify_archives_and_active(
     path: Path,
     active_bytes: bytes,
@@ -356,17 +411,22 @@ def _verify_archives_and_active(
     supplied by the caller so a locked writer/rotator can verify the exact
     bytes it read through its own handle (important on Windows, where a
     byte-range lock blocks a second handle from reading the locked region).
+    Unchanged sealed segments reuse their cached verification result; the
+    active bytes are always walked.
     """
     start_seq, start_prev = 1, GENESIS_PREV_HASH
     segments = archive_segments(path)
     if segments:
-        archive_result, archive_last_seq, archive_last_hash = _walk_chain(
-            _iter_segment_lines(segments)
+        archive_result, archive_last_seq, archive_last_hash = (
+            _verify_sealed_segments(path, segments)
         )
         if not archive_result.ok:
             return archive_result, archive_last_seq, archive_last_hash
         start_seq = archive_last_seq + 1
         start_prev = archive_last_hash
+    else:
+        with _sealed_verification_lock:
+            _sealed_verification_cache.pop(Path(os.path.abspath(path)), None)
     return _walk_chain(
         _iter_parsed_lines(active_bytes.split(b"\n")),
         start_seq=start_seq,
@@ -456,11 +516,11 @@ def append_record(
 ) -> dict[str, Any]:
     """Append one hash-chained record to a JSONL ledger, durably.
 
-    Reads and verifies the ledger's ENTIRE existing chain under an exclusive
-    advisory lock (see module docstring for the O(n)-per-append rationale),
-    computes this record's ``seq``/``prev_record_hash``/``record_hash``,
-    appends it as one JSON line, flushes, and (by default) fsyncs before
-    releasing the lock.
+    Reads and verifies the ledger's existing chain under an exclusive
+    advisory lock (sealed segments are cached per file state; the active file
+    is verified every time), computes this record's
+    ``seq``/``prev_record_hash``/``record_hash``, appends it as one JSON line,
+    flushes, and (by default) fsyncs before releasing the lock.
 
     Args:
         path: Ledger JSONL file path. Parent directory is created (mode
