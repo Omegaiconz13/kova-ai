@@ -468,12 +468,13 @@ def register_session_actions(app: FastAPI, host) -> None:
         """Cancel the in-flight agent loop for this session."""
         host._validate_path_param(session_id, "session_id")
         svc = session_service(host)
+        cancelled = svc.cancel_current(session_id)
+        # A stop keeps the messages queued behind it; say which are waiting.
         try:
-            cancelled = svc.cancel_current(session_id)
-            # A stop keeps the messages queued behind it; say which are waiting.
             pending = svc.list_pending_inputs(session_id)
-        except PendingInputCorruptError as exc:
-            raise HTTPException(status_code=409, detail=PENDING_INPUT_CORRUPT_DETAIL) from exc
+        except PendingInputCorruptError:
+            logger.warning("Pending inputs for session %s were corrupt after cancel", session_id)
+            pending = []
         body: Dict[str, Any] = {"status": "cancelled" if cancelled else "no_active_loop"}
         if pending:
             body["pending_inputs"] = pending

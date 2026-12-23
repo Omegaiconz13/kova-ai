@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -417,7 +419,6 @@ def test_corrupt_pending_queue_routes_return_conflict(tmp_path: Path, monkeypatc
         ("DELETE", f"/sessions/{sid}/pending-inputs/missing12345", {}),
         ("PUT", f"/sessions/{sid}/project", {"json": {"project_id": None}}),
         ("POST", f"/sessions/{sid}/compact", {}),
-        ("POST", f"/sessions/{sid}/cancel", {}),
     ]
     for method, url, kwargs in checks:
         queue_path.write_text("{not json", encoding="utf-8")
@@ -435,6 +436,72 @@ def test_corrupt_pending_queue_routes_return_conflict(tmp_path: Path, monkeypatc
         service._inflight.discard(sid)
     assert not queue_path.exists()
     assert (tmp_path / "sessions" / sid / f"{PENDING_INPUTS_FILENAME}.corrupt").exists()
+
+
+# K11-P3-M6: a corrupt pending queue must not turn a successful cancel into a 409.
+def test_cancel_succeeds_when_pending_queue_is_corrupt(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+    import api_server
+
+    service = _service(tmp_path, monkeypatch)
+    monkeypatch.setattr(api_server, "_get_session_service", lambda: service)
+    session = service.create_session(title="cancel corrupt queue")
+    sid = session.session_id
+    queue_path = tmp_path / "sessions" / sid / PENDING_INPUTS_FILENAME
+    queue_path.write_text("{not json", encoding="utf-8")
+    client = TestClient(api_server.app, client=("127.0.0.1", 50000))
+    cancelled = []
+    service._active_loops[sid] = SimpleNamespace(cancel=lambda: cancelled.append(True))
+    try:
+        response = client.post(f"/sessions/{sid}/cancel")
+    finally:
+        service._active_loops.pop(sid, None)
+
+    assert cancelled == [True]
+    assert response.status_code == 200, response.text
+    assert response.json() == {"status": "cancelled"}
+    assert not queue_path.exists()
+    assert (tmp_path / "sessions" / sid / f"{PENDING_INPUTS_FILENAME}.corrupt").exists()
+
+
+# K11-P3-L3: a staged copy left by a failed rmtree is reaped by the next store.
+def test_stale_trash_copy_is_reaped_on_next_store_init(tmp_path: Path, monkeypatch) -> None:
+    store = SessionStore(tmp_path / "sessions")
+    session = store.create_session(Session(title="trash"))
+    real_rmtree = shutil.rmtree
+
+    def fail_staged(path, *args, **kwargs):
+        if ".trash" in Path(path).parts:
+            raise OSError("device busy")
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", fail_staged)
+    assert store.delete_session(session.session_id, before_destroy=lambda: None) is True
+    monkeypatch.setattr(shutil, "rmtree", real_rmtree)
+    trash = tmp_path / "sessions" / ".trash"
+    (leftover,) = list(trash.iterdir())
+    assert leftover.name.startswith(session.session_id)
+
+    old = time.time() - 120
+    os.utime(leftover, (old, old))
+    SessionStore(tmp_path / "sessions")
+    assert list(trash.iterdir()) == []
+
+
+def test_recent_trash_copy_from_live_process_is_kept(tmp_path: Path) -> None:
+    SessionStore(tmp_path / "sessions")
+    trash = tmp_path / "sessions" / ".trash"
+    trash.mkdir()
+    staged = trash / f"abc-{os.getpid()}-deadbeef"
+    staged.mkdir()
+    (staged / "session.json").write_text("{}", encoding="utf-8")
+    dead = trash / "def-99999999-deadbeef"
+    dead.mkdir()
+
+    SessionStore(tmp_path / "sessions")
+
+    assert staged.exists()
+    assert not dead.exists()
 
 
 # K11-AF5: a deleted session must not be resurrected by migration or a full thread read.

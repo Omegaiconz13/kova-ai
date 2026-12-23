@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import tempfile
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,9 +19,36 @@ from src.session.thread import THREAD_FILENAME, ThreadLog, mark_thread_deleted
 
 logger = logging.getLogger(__name__)
 
+#: Staged deletions younger than this stay while their owning process is alive.
+_TRASH_GRACE_SECONDS = 30.0
+
 
 class SessionDeleteError(RuntimeError):
     """Raised when an existing session directory cannot be removed."""
+
+
+def _trash_owner_alive(name: str) -> bool:
+    """Whether a staged ``<session>-<pid>-<uuid>`` name belongs to a live process."""
+    parts = name.rsplit("-", 2)
+    if len(parts) != 3:
+        return False
+    try:
+        pid = int(parts[1])
+    except ValueError:
+        return False
+    if pid <= 0:
+        return False
+    if os.name != "posix":
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 class SessionStore:
@@ -33,6 +62,28 @@ class SessionStore:
         """Initialize session storage."""
         self.base_dir = base_dir
         self.base_dir.mkdir(parents=True, exist_ok=True)
+        self._sweep_trash()
+
+    def _sweep_trash(self) -> None:
+        """Remove staged deletions left behind by failed or interrupted deletes."""
+        trash = self.base_dir / ".trash"
+        if not trash.is_dir():
+            return
+        now = time.time()
+        for entry in trash.iterdir():
+            try:
+                age = now - entry.stat().st_mtime
+            except OSError:
+                continue
+            if age < _TRASH_GRACE_SECONDS and _trash_owner_alive(entry.name):
+                continue
+            try:
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
+            except OSError as exc:
+                logger.warning("Could not remove staged session directory %s: %s", entry, exc)
 
     def _session_dir(self, session_id: str) -> Path:
         return self.base_dir / session_id
@@ -148,7 +199,7 @@ class SessionStore:
         session_dir = self._session_dir(session_id)
         if not session_dir.exists():
             return False
-        import shutil
+        self._sweep_trash()
 
         if before_destroy is None:
             try:
