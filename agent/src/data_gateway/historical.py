@@ -158,7 +158,7 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
             continue
         if alias in provenance:
             coverage[alias] = describe_coverage(
-                combined[alias], params, market, provenance.get(alias, {}), calendar_schedules
+                combined[alias], params, market, provenance.get(alias, {}), calendar_schedules, code=alias
             )
             diagnostics[code] = []
             continue
@@ -318,7 +318,7 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                     diagnostics[code].append({"source": source, "reason": reason})
                     continue
                 coverage[alias] = describe_coverage(
-                    result[alias], params, market, provenance.get(alias, {}), calendar_schedules
+                    result[alias], params, market, provenance.get(alias, {}), calendar_schedules, code=alias
                 )
                 # Preserve normalization/caliber warnings from the existing layer.
                 for key, value in result.items():
@@ -376,7 +376,7 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
     }
 
 
-def describe_coverage(value, params, market, provenance=None, schedules=None):
+def describe_coverage(value, params, market, provenance=None, schedules=None, code=None):
     """Expose observed bounds without claiming that a nonempty frame is complete.
 
     Settled unsampled exchange bars use the same calendar check as downloads.
@@ -403,38 +403,49 @@ def describe_coverage(value, params, market, provenance=None, schedules=None):
                 result.update(status="partial", reason="Source starts after the requested continuous-market interval")
         except (ValueError, TypeError):
             pass
-    from .calendars import settled
+    from .calendars import CalendarCoverageError, exchange_today, schedule, settled, validate, venue_for
 
-    if (
-        market != "crypto"
-        and not result["sampled"]
-        and settled(market, date.fromisoformat(params["end_date"]), now=datetime.now(timezone.utc))
-    ):
-        from .calendars import schedule, validate, CalendarCoverageError
-
+    if market != "crypto" and not result["sampled"]:
+        venue = venue_for(market, code)
         schedules = schedules if schedules is not None else {}
-        key = (market, params["start_date"], params["end_date"])
-        try:
+        key = (market, venue, params["start_date"], params["end_date"])
+        now = datetime.now(timezone.utc)
+        end = date.fromisoformat(params["end_date"])
+        today = exchange_today(market, now=now, venue=venue)
+        settled_now = end < today
+        if end == today:
             if key not in schedules:
-                schedules[key] = schedule(*key)
-            if schedules[key] is not None:
-                kept, meta = validate(
-                    rows,
-                    market,
-                    params["start_date"],
-                    params["end_date"],
-                    interval,
-                    provenance or {},
-                    prepared=schedules[key],
-                )
-                result.update(meta)
-                if meta["coverage_verified"]:
-                    result.update(status="verified", reason="Exact exchange session grid verified")
-                    if len(kept) != len(rows):
-                        result.update(
-                            status="partial",
-                            reason="Source contains non-bar close points; normalized history excludes and reports them",
-                        )
-        except CalendarCoverageError as exc:
-            result.update(status="partial", coverage_verified=False, reason=str(exc))
+                try:
+                    schedules[key] = schedule(market, params["start_date"], params["end_date"], venue=venue)
+                except Exception:
+                    schedules[key] = None
+            settled_now = settled(market, end, now=now, prepared=schedules[key], venue=venue)
+        if settled_now:
+            try:
+                if key not in schedules:
+                    try:
+                        schedules[key] = schedule(market, params["start_date"], params["end_date"], venue=venue)
+                    except Exception:
+                        schedules[key] = None
+                if schedules[key] is not None:
+                    kept, meta = validate(
+                        rows,
+                        market,
+                        params["start_date"],
+                        params["end_date"],
+                        interval,
+                        provenance or {},
+                        prepared=schedules[key],
+                        venue=venue,
+                    )
+                    result.update(meta)
+                    if meta["coverage_verified"]:
+                        result.update(status="verified", reason="Exact exchange session grid verified")
+                        if len(kept) != len(rows):
+                            result.update(
+                                status="partial",
+                                reason="Source contains non-bar close points; normalized history excludes and reports them",
+                            )
+            except CalendarCoverageError as exc:
+                result.update(status="partial", coverage_verified=False, reason=str(exc))
     return result

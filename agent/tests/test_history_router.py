@@ -397,12 +397,19 @@ def test_local_prefixed_symbol_is_resolved_and_coverage_uses_alias(tmp_path, mon
 def test_sparse_intraday_bars_are_not_rejected_as_wrong_interval():
     sparse = bars("2026-11-12", 2, 30)
     output, meta = router._normalize(
-        sparse, "600519.SH", "2026-11-12", "2026-11-12", "5m", {"source": "yahoo"}, "a_share"
+        sparse, "VIC.VN", "2026-11-12", "2026-11-12", "5m", {"source": "yahoo"}, "vietnam_equity"
     )
     assert len(output) == 2 and meta["coverage"] == "calendar_unavailable"
     with pytest.raises(ValueError, match="different bar interval"):
         router._normalize(
-            bars("2026-11-12", 4, 60), "600519.SH", "2026-11-12", "2026-11-12", "5m", {"source": "yahoo"}, "a_share"
+            bars("2026-11-12", 4, 60), "VIC.VN", "2026-11-12", "2026-11-12", "5m", {"source": "yahoo"}, "vietnam_equity"
+        )
+
+
+def test_sparse_intraday_bars_for_calendared_market_fail_grid_verification():
+    with pytest.raises(ValueError, match="calendar grid mismatch"):
+        router._normalize(
+            bars("2026-11-12", 2, 30), "600519.SH", "2026-11-12", "2026-11-12", "5m", {"source": "yahoo"}, "a_share"
         )
 
 
@@ -439,3 +446,62 @@ def test_describe_coverage_verifies_settled_eastern_session_during_utc_evening(m
     params = {"start_date": "2026-12-23", "end_date": "2026-12-23", "interval": "5m"}
     result = historical.describe_coverage(rows, params, "hk_equity", {"source": "yahoo"})
     assert result["status"] == "verified" and result["coverage_verified"]
+
+
+def test_plan_builds_one_calendar_frame_per_market_for_a_today_ending_request(monkeypatch):
+    import pandas as pd
+    from src.data_gateway import calendars
+
+    calls = []
+    now = datetime.now(timezone.utc)
+    today = calendars.exchange_today("us_equity", now=now)
+
+    def fake_schedule(market, start, end, venue=None):
+        calls.append((market, venue))
+        index = pd.DatetimeIndex([pd.Timestamp(end)])
+        close = pd.Timestamp(now) + pd.Timedelta(hours=1)
+        frame = pd.DataFrame(
+            {"open": close - pd.Timedelta(hours=6), "close": close}, index=index
+        )
+        return "XNYS", "UTC", frame
+
+    monkeypatch.setattr(calendars, "schedule", fake_schedule)
+    with pytest.raises(ValueError, match="settled"):
+        router.plan(["AAPL.US", "MSFT.US", "NVDA.US"], str(today), str(today), "1D", "auto")
+    assert calls == [("us_equity", None)]
+
+    calls.clear()
+    router.plan(["AAPL.US", "MSFT.US"], "2020-01-02", "2020-01-03", "1D", "auto")
+    assert calls == []
+
+
+def test_describe_coverage_reuses_the_prepared_schedule_for_a_settled_today_request(monkeypatch):
+    from src.data_gateway import calendars, historical
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 23, 8, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(historical, "datetime", FrozenDatetime)
+    calls = []
+    real_schedule = calendars.schedule
+
+    def counting_schedule(*args, **kwargs):
+        calls.append((args, kwargs))
+        return real_schedule(*args, **kwargs)
+
+    monkeypatch.setattr(calendars, "schedule", counting_schedule)
+    rows = [
+        {"trade_date": "2026-12-23", "open": 10.0, "high": 11.0, "low": 9.0, "close": 10.0, "volume": 5.0}
+    ]
+    params = {"start_date": "2026-12-23", "end_date": "2026-12-23", "interval": "1D"}
+    schedules = {}
+    result = historical.describe_coverage(rows, params, "a_share", {}, schedules, code="600519.SH")
+    assert result["status"] == "verified" and result["coverage_verified"] is True
+    assert len(calls) == 1 and calls[0][0][0] == "a_share"
+
+    calls.clear()
+    second = historical.describe_coverage(rows, params, "a_share", {}, schedules, code="000001.SZ")
+    assert second["status"] == "verified"
+    assert calls == []

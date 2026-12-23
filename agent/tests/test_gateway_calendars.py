@@ -129,3 +129,44 @@ def test_exchange_clock_sentinel_stays_unverified_instead_of_raising():
     )
     assert kept == value and not meta["coverage_verified"]
     assert meta["coverage"] == "source_timestamp_semantics_unverified"
+
+
+@pytest.mark.parametrize(
+    ("market", "venue", "name"),
+    [
+        ("a_share", None, "XSHG"),
+        ("india_equity", None, "XBOM"),
+        ("kr_equity", None, "XKRX"),
+        ("br_equity", None, "BVMF"),
+        ("taiwan_equity", None, "XTAI"),
+        ("ar_equity", None, "XBUE"),
+        ("europe_equity", "DE", "XETR"),
+        ("futures", "CME", "CMES"),
+    ],
+)
+def test_declared_calendars_cover_markets_beyond_the_original_five(market, venue, name):
+    from src.data_gateway.calendars import schedule
+
+    found = schedule(market, "2026-11-12", "2026-11-12", venue=venue)
+    assert found is not None and found[0] == name and len(found[2]) == 1
+
+
+def test_settled_uses_exchange_close_for_a_share_and_venue_scoped_europe():
+    from datetime import date, datetime, timezone
+    from src.data_gateway.calendars import schedule, settled
+
+    after_close = datetime(2026, 12, 23, 8, 0, tzinfo=timezone.utc)  # 16:00 CST, XSHG closed 15:00
+    before_close = datetime(2026, 12, 23, 6, 0, tzinfo=timezone.utc)  # 14:00 CST
+    assert settled("a_share", date(2026, 12, 23), now=after_close) is True
+    frame = schedule("a_share", "2026-12-23", "2026-12-23")
+    assert settled("a_share", date(2026, 12, 23), now=before_close, prepared=frame) is False
+
+    # XETR closes 16:30 UTC on 2026-12-23 (winter CET).
+    assert settled(
+        "europe_equity", date(2026, 12, 23), now=datetime(2026, 12, 23, 18, 0, tzinfo=timezone.utc), venue="DE"
+    ) is True
+    europe = schedule("europe_equity", "2026-12-23", "2026-12-23", venue="DE")
+    assert settled(
+        "europe_equity", date(2026, 12, 23), now=datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc),
+        prepared=europe, venue="DE",
+    ) is False
