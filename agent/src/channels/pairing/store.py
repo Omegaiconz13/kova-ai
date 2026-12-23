@@ -51,10 +51,31 @@ def _load() -> dict[str, Any]:
         logger.warning("Corrupted pairing store, resetting")
         return {"approved": {}, "pending": {}}
 
+    if not isinstance(data, dict):
+        logger.warning("Corrupted pairing store (not an object), resetting")
+        return {"approved": {}, "pending": {}}
+
+    approved = data.get("approved", {})
+    if not isinstance(approved, dict):
+        logger.warning("Corrupted pairing store (approved), resetting")
+        approved = {}
+    pending = data.get("pending", {})
+    if not isinstance(pending, dict):
+        logger.warning("Corrupted pairing store (pending), resetting")
+        pending = {}
+
     # Convert approved lists to str sets for O(1) lookup.
-    for channel, users in data.get("approved", {}).items():
-        data["approved"][channel] = {str(u) for u in users}
-    return data
+    clean_approved: dict[str, set[str]] = {}
+    for channel, users in approved.items():
+        if isinstance(users, (list, tuple, set)):
+            clean_approved[str(channel)] = {str(u) for u in users}
+        else:
+            logger.warning("Corrupted pairing store (approved[%s]), resetting", channel)
+            clean_approved[str(channel)] = set()
+    clean_pending = {
+        str(code): info for code, info in pending.items() if isinstance(info, dict)
+    }
+    return {"approved": clean_approved, "pending": clean_pending}
 
 
 def _save(data: dict[str, Any]) -> None:
@@ -72,7 +93,11 @@ def _gc_pending(data: dict[str, Any]) -> None:
     """Remove expired pending entries in-place."""
     now = time.time()
     pending: dict[str, Any] = data.get("pending", {})
-    expired = [code for code, info in pending.items() if info.get("expires_at", 0) < now]
+    expired = [
+        code
+        for code, info in pending.items()
+        if not isinstance(info, dict) or info.get("expires_at", 0) < now
+    ]
     for code in expired:
         del pending[code]
 
@@ -89,12 +114,23 @@ def generate_code(
     with _LOCK:
         data = _load()
         _gc_pending(data)
+        pending = data.setdefault("pending", {})
+        normalized_sender = str(sender_id)
+        existing_codes = [
+            code
+            for code, info in pending.items()
+            if isinstance(info, dict)
+            and info.get("channel") == channel
+            and str(info.get("sender_id")) == normalized_sender
+        ]
+        if existing_codes:
+            return existing_codes[-1]
         raw = "".join(secrets.choice(_ALPHABET) for _ in range(_CODE_LENGTH))
         code = f"{raw[:4]}-{raw[4:]}"
 
-        data.setdefault("pending", {})[code] = {
+        pending[code] = {
             "channel": channel,
-            "sender_id": str(sender_id),
+            "sender_id": normalized_sender,
             "created_at": time.time(),
             "expires_at": time.time() + ttl,
         }

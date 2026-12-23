@@ -929,3 +929,282 @@ def test_napcat_non_string_file_field_does_not_drop_message(
     assert path.parent == tmp_path
     assert path.suffix == ".jpg"
     assert path.read_bytes() == b"image"
+
+
+# --------------------------------------------------------------------------- #
+# Findings 18-23: runtime sessions/errors, dedupe, pairing, progress, loopback
+# --------------------------------------------------------------------------- #
+
+
+def test_runtime_recreates_stale_session_mapping(tmp_path: Path) -> None:
+    from src.channels.runtime import ChannelRuntime
+    from src.session.models import Session
+
+    class _Service:
+        def __init__(self) -> None:
+            self.sessions: dict[str, Any] = {"existing": object()}
+            self.created: list[dict[str, Any]] = []
+
+        def get_session(self, session_id: str) -> Any:
+            return self.sessions.get(session_id)
+
+        def create_session(self, **kwargs: Any) -> Session:
+            session = Session(session_id="fresh", **kwargs)
+            self.sessions["fresh"] = session
+            self.created.append(kwargs)
+            return session
+
+    map_path = tmp_path / "sessions.json"
+    map_path.write_text(json.dumps({"telegram:123": "deleted-id"}), encoding="utf-8")
+    service = _Service()
+    runtime = ChannelRuntime(
+        bus=MessageBus(),
+        session_service=service,
+        manager=None,
+        session_map_path=map_path,
+    )
+    runtime._session_map = runtime._load_session_map()
+    msg = InboundMessage(channel="telegram", chat_id="123", sender_id="u", content="hi")
+
+    assert runtime._session_for(msg) == "fresh"
+    assert len(service.created) == 1
+    assert json.loads(map_path.read_text(encoding="utf-8")) == {
+        "telegram:123": "fresh"
+    }
+
+    map_path.write_text(json.dumps({"telegram:123": "existing"}), encoding="utf-8")
+    runtime._session_map = runtime._load_session_map()
+    assert runtime._session_for(msg) == "existing"
+    assert len(service.created) == 1
+
+
+def test_runtime_error_reply_scrubs_url_credentials_and_bounds(
+    tmp_path: Path,
+) -> None:
+    from src.channels.runtime import ChannelRuntime
+    from src.session.models import Session
+
+    class _Service:
+        def get_session(self, session_id: str) -> Any:
+            return object()
+
+        def create_session(self, **kwargs: Any) -> Session:
+            return Session(session_id="s", **kwargs)
+
+        async def send_message(self, session_id: str, content: str, **kwargs: Any) -> Any:
+            raise RuntimeError(
+                "boom https://user:secret@api.example.com/v1 " + "x" * 400
+            )
+
+    bus = MessageBus()
+    runtime = ChannelRuntime(
+        bus=bus,
+        session_service=_Service(),
+        manager=None,
+        session_map_path=tmp_path / "sessions.json",
+    )
+    msg = InboundMessage(channel="telegram", chat_id="123", sender_id="u", content="hi")
+
+    asyncio.run(runtime._handle_inbound(msg))
+
+    outbound = bus.outbound.get_nowait()
+    assert outbound.content.startswith("Channel runtime error: RuntimeError:")
+    assert "secret" not in outbound.content
+    assert "user:" not in outbound.content
+    assert len(outbound.content) <= len("Channel runtime error: ") + 200
+
+
+def test_manager_records_dedupe_fingerprint_only_after_send_succeeds() -> None:
+    class _FlakyChannel:
+        def __init__(self) -> None:
+            self.calls: list[OutboundMessage] = []
+
+        async def send(self, msg: OutboundMessage) -> None:
+            self.calls.append(msg)
+            if len(self.calls) == 1:
+                raise RuntimeError("transient send failure")
+
+    async def scenario() -> None:
+        bus = MessageBus()
+        manager = ChannelManager({"send_max_retries": 1}, bus)
+        channel = _FlakyChannel()
+        manager.channels["fake"] = channel  # type: ignore[assignment]
+        task = asyncio.create_task(manager._dispatch_outbound())
+        try:
+            for _ in range(2):
+                await bus.publish_outbound(
+                    OutboundMessage(
+                        channel="fake",
+                        chat_id="chat",
+                        content="same reply",
+                        metadata={"message_id": "m1"},
+                    )
+                )
+            for _ in range(200):
+                if len(channel.calls) >= 2:
+                    break
+                await asyncio.sleep(0.01)
+            assert len(channel.calls) == 2
+        finally:
+            task.cancel()
+            await task
+
+    asyncio.run(scenario())
+
+
+def test_manager_suppresses_duplicate_after_successful_send() -> None:
+    class _OkChannel:
+        def __init__(self) -> None:
+            self.calls: list[OutboundMessage] = []
+
+        async def send(self, msg: OutboundMessage) -> None:
+            self.calls.append(msg)
+
+    async def scenario() -> None:
+        bus = MessageBus()
+        manager = ChannelManager({"send_max_retries": 1}, bus)
+        channel = _OkChannel()
+        manager.channels["fake"] = channel  # type: ignore[assignment]
+        task = asyncio.create_task(manager._dispatch_outbound())
+        try:
+            for _ in range(2):
+                await bus.publish_outbound(
+                    OutboundMessage(
+                        channel="fake",
+                        chat_id="chat",
+                        content="same reply",
+                        metadata={"message_id": "m1"},
+                    )
+                )
+            for _ in range(200):
+                if len(channel.calls) >= 1:
+                    break
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.05)
+            assert len(channel.calls) == 1
+        finally:
+            task.cancel()
+            await task
+
+    asyncio.run(scenario())
+
+
+def test_pairing_store_survives_valid_json_non_object(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.channels.pairing import store as pairing_store
+
+    store_path = tmp_path / "pairing.json"
+    monkeypatch.setattr(pairing_store, "_store_path", lambda: store_path)
+
+    for payload in ("[]", '"text"', "42", '{"approved": [], "pending": []}', '{"pending": {"CODE": "bad"}}'):
+        store_path.write_text(payload, encoding="utf-8")
+        assert pairing_store.list_pending() == []
+        assert pairing_store.is_approved("signal", "u") is False
+
+
+def test_pairing_store_reuses_pending_code_per_sender(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.channels.pairing import store as pairing_store
+
+    store_path = tmp_path / "pairing.json"
+    monkeypatch.setattr(pairing_store, "_store_path", lambda: store_path)
+    saves = 0
+    original_save = pairing_store._save
+
+    def counting_save(data: dict[str, Any]) -> None:
+        nonlocal saves
+        saves += 1
+        original_save(data)
+
+    monkeypatch.setattr(pairing_store, "_save", counting_save)
+
+    first = pairing_store.generate_code("signal", "sender-1")
+    second = pairing_store.generate_code("signal", "sender-1")
+    other = pairing_store.generate_code("signal", "sender-2")
+
+    assert first == second
+    assert other != first
+    assert saves == 2
+    assert len(pairing_store.list_pending()) == 2
+
+
+def test_attempt_progress_coerces_null_iter_and_chars() -> None:
+    from src.channels.attempt_progress import AttemptProgress
+
+    class _Events:
+        def __init__(self) -> None:
+            self.items = [
+                SimpleNamespace(
+                    event_type="item.delta",
+                    data={
+                        "turn_id": "a",
+                        "kind": "reasoning.delta",
+                        "iter": None,
+                        "chars": None,
+                        "tail": "Hello",
+                        "cursor": 1,
+                    },
+                ),
+                SimpleNamespace(
+                    event_type="item.delta",
+                    data={
+                        "turn_id": "a",
+                        "kind": "reasoning.delta",
+                        "iter": 1,
+                        "chars": 5,
+                        "tail": "Hello",
+                        "cursor": 2,
+                    },
+                ),
+                SimpleNamespace(event_type="heartbeat", data={}),
+            ]
+
+        async def stream(self, session_id: str, *, cursor: int = 0, **kwargs: Any):
+            for item in self.items:
+                yield item
+
+    async def scenario() -> None:
+        bus = MessageBus()
+        msg = InboundMessage(
+            channel="feishu",
+            chat_id="c",
+            sender_id="u",
+            content="q",
+            metadata={"_wants_stream": True},
+        )
+        progress = AttemptProgress(bus, _Events(), msg, "s", "a")
+        await progress.poll()
+        sent = []
+        while bus.outbound_size:
+            sent.append(await bus.consume_outbound())
+        reasoning = "".join(m.content for m in sent if m.metadata.get("_reasoning_delta"))
+        assert reasoning == "Hello"
+
+    asyncio.run(scenario())
+
+
+def test_loopback_allowance_rejects_public_dns_resolving_to_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import socket
+
+    import src.channels.utils as channel_utils
+
+    def fake_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+
+    monkeypatch.setattr(channel_utils.socket, "getaddrinfo", fake_getaddrinfo)
+
+    ok, err = channel_utils.validate_url_target(
+        "http://public.example.com/x", allow_loopback=True
+    )
+    assert ok is False
+    assert "private" in err or "internal" in err
+    assert channel_utils.validate_url_target(
+        "http://127.0.0.1/x", allow_loopback=True
+    )[0] is True
+    assert channel_utils.validate_url_target(
+        "http://localhost/x", allow_loopback=True
+    )[0] is True
