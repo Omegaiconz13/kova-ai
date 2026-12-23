@@ -13,15 +13,19 @@ export type BarTimeMode = "local" | "exchange";
 
 const STORAGE_KEY = "vibe-trading.barTimeMode";
 const listeners = new Set<() => void>();
+let fallbackMode: BarTimeMode | null = null;
 
 const OFFSET_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
 
 export function getBarTimeMode(): BarTimeMode {
-  return safeGet(STORAGE_KEY) === "exchange" ? "exchange" : "local";
+  const stored = safeGet(STORAGE_KEY);
+  if (stored === "exchange" || stored === "local") return stored;
+  return fallbackMode ?? "local";
 }
 
 export function setBarTimeMode(mode: BarTimeMode): void {
   safeSet(STORAGE_KEY, mode);
+  fallbackMode = safeGet(STORAGE_KEY) === mode ? null : mode;
   listeners.forEach((listener) => listener());
 }
 

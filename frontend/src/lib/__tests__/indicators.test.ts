@@ -107,8 +107,7 @@ describe("calcMACD", () => {
   it("signal line exists after enough DIF values", () => {
     const { signal } = calcMACD(data);
     const firstSignal = signal.findIndex((v) => v !== null);
-    expect(firstSignal).toBeGreaterThanOrEqual(25);
-    expect(firstSignal).toBeLessThan(45);
+    expect(firstSignal).toBe(33);
   });
 
   it("histogram = dif - signal where both exist", () => {
@@ -149,6 +148,12 @@ describe("calcRSI", () => {
     const data = Array.from({ length: 20 }, (_, i) => 100 - i);
     const result = calcRSI(data, 14);
     expect(result[14]).toBe(0);
+  });
+
+  it("flat data gives RSI = 100", () => {
+    const result = calcRSI(new Array(20).fill(100), 14);
+    expect(result[14]).toBe(100);
+    expect(result[19]).toBe(100);
   });
 
   it("returns all null when data length < period+1", () => {
