@@ -17,6 +17,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Sequence
 
+from src.config.dotenv import _file_lock
 from src.config.loader import _read_config_file
 from src.config.paths import get_config_path
 
@@ -87,30 +88,31 @@ def update_channel_section(
                 "Point the runtime at ~/.vibe-trading/agent.json to persist "
                 "channel credentials."
             )
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with _file_lock(path):
+            payload: dict[str, Any] = {}
+            if path.exists():
+                try:
+                    payload = _read_config_file(path)
+                except (OSError, ValueError) as exc:
+                    raise ConfigNotWritableError(
+                        f"Agent config at {path} could not be read for update: {exc}"
+                    ) from exc
 
-        payload: dict[str, Any] = {}
-        if path.exists():
-            try:
-                payload = _read_config_file(path)
-            except (OSError, ValueError) as exc:
+            channels = payload.setdefault("channels", {})
+            if not isinstance(channels, dict):
+                raise ConfigNotWritableError("agent config 'channels' must be an object")
+            section = channels.setdefault(channel, {})
+            if not isinstance(section, dict):
                 raise ConfigNotWritableError(
-                    f"Agent config at {path} could not be read for update: {exc}"
-                ) from exc
+                    f"agent config 'channels.{channel}' must be an object"
+                )
 
-        channels = payload.setdefault("channels", {})
-        if not isinstance(channels, dict):
-            raise ConfigNotWritableError("agent config 'channels' must be an object")
-        section = channels.setdefault(channel, {})
-        if not isinstance(section, dict):
-            raise ConfigNotWritableError(
-                f"agent config 'channels.{channel}' must be an object"
-            )
+            section.update(updates)
+            for key in clears:
+                section.pop(key, None)
 
-        section.update(updates)
-        for key in clears:
-            section.pop(key, None)
-
-        _write_json_atomically(path, payload)
+            _write_json_atomically(path, payload)
     return path
 
 
