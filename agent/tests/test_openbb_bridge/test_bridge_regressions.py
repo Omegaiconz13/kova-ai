@@ -231,7 +231,9 @@ def test_route_internal_error_hides_raw_exception_and_logs_it(
     client = TestClient(app)
 
     with caplog.at_level(logging.ERROR, logger="openbb_bridge"):
-        response = client.post("/v1/query", json={"messages": []})
+        response = client.post(
+            "/v1/query", json={"messages": [{"role": "human", "content": "hi"}]}
+        )
 
     assert response.status_code == 200
     assert "secret-internal-detail" not in response.text
