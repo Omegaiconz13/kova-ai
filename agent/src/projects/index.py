@@ -14,32 +14,47 @@ import threading
 from pathlib import Path
 from typing import Any
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS projects (
+_TABLE_DDL = {
+    "projects": """CREATE TABLE IF NOT EXISTS projects (
     project_id TEXT PRIMARY KEY, name TEXT NOT NULL, question TEXT NOT NULL,
     status TEXT NOT NULL, updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS ideas (
+)""",
+    "ideas": """CREATE TABLE IF NOT EXISTS ideas (
     idea_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL,
     title TEXT NOT NULL, universe TEXT NOT NULL, stage TEXT NOT NULL,
     lifecycle TEXT, text TEXT NOT NULL, updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS notes (
+)""",
+    "notes": """CREATE TABLE IF NOT EXISTS notes (
     note_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, subject TEXT NOT NULL,
     universe TEXT NOT NULL, latest_revision INTEGER NOT NULL, idea_id TEXT,
     goal_id TEXT, session_id TEXT, run_id TEXT, content TEXT NOT NULL,
     created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS edges (
+)""",
+    "edges": """CREATE TABLE IF NOT EXISTS edges (
     edge_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL,
     src TEXT NOT NULL, dst TEXT NOT NULL, run_root TEXT, run_path TEXT,
     stale INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS idx_ideas_project ON ideas(project_id);
-CREATE INDEX IF NOT EXISTS idx_notes_project ON notes(project_id);
-CREATE INDEX IF NOT EXISTS idx_edges_run ON edges(run_root, run_path);
-CREATE INDEX IF NOT EXISTS idx_edges_dst ON edges(dst);
-"""
+)""",
+}
+_INDEX_STATEMENTS = (
+    "CREATE INDEX IF NOT EXISTS idx_ideas_project ON ideas(project_id)",
+    "CREATE INDEX IF NOT EXISTS idx_notes_project ON notes(project_id)",
+    "CREATE INDEX IF NOT EXISTS idx_edges_run ON edges(run_root, run_path)",
+    "CREATE INDEX IF NOT EXISTS idx_edges_dst ON edges(dst)",
+)
+_SCHEMA = "\n".join(
+    [
+        *(f"{ddl};" for ddl in _TABLE_DDL.values()),
+        *(f"{statement};" for statement in _INDEX_STATEMENTS),
+    ]
+)
+
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> list[tuple[Any, ...]]:
+    return [
+        (row["name"], row["type"], row["notnull"], row["dflt_value"], row["pk"])
+        for row in conn.execute(f"PRAGMA table_info({table})")
+    ]
 
 
 class ProjectIndex:
@@ -140,17 +155,26 @@ class ProjectIndex:
 
         The replacement runs in one transaction on this index's existing
         connection, so live readers never observe a closed or swapped database
-        and other processes see the new rows when the transaction commits.
+        and other processes see the new rows when the transaction commits. A
+        table whose live schema drifted from the current schema is dropped and
+        recreated inside the same transaction so the rebuild repairs it.
         """
         with source._lock:
-            snapshot = {
-                table: [tuple(row) for row in source._conn.execute(f"SELECT * FROM {table}")]
-                for table in self._TABLES
-            }
+            snapshot = {}
+            expected_schema = {}
+            for table in self._TABLES:
+                snapshot[table] = [
+                    tuple(row)
+                    for row in source._conn.execute(f"SELECT * FROM {table}")
+                ]
+                expected_schema[table] = _table_columns(source._conn, table)
         with self._lock:
             try:
                 self._conn.execute("BEGIN IMMEDIATE")
                 for table in self._TABLES:
+                    if _table_columns(self._conn, table) != expected_schema[table]:
+                        self._conn.execute(f"DROP TABLE IF EXISTS {table}")
+                        self._conn.execute(_TABLE_DDL[table])
                     self._conn.execute(f"DELETE FROM {table}")
                     rows = snapshot[table]
                     if rows:
@@ -158,6 +182,8 @@ class ProjectIndex:
                         self._conn.executemany(
                             f"INSERT INTO {table} VALUES ({placeholders})", rows
                         )
+                for statement in _INDEX_STATEMENTS:
+                    self._conn.execute(statement)
                 self._conn.commit()
             except BaseException:
                 self._conn.rollback()
