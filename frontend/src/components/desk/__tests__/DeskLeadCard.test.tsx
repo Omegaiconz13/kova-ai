@@ -83,6 +83,15 @@ it.each([true, false])("restarts unfinished Desk chat research with resume=%s", 
 });
 
 
+it("stops polling when the run completes without a lead projection", async () => {
+  vi.useFakeTimers();
+  const read = vi.spyOn(api, "getSwarmRun").mockResolvedValue({ status: "completed" });
+  await act(async () => { render(<DeskLeadCard runId={run.run_id} />, { wrapper: MemoryRouter }); });
+  expect(screen.getByText("Completed")).toBeVisible();
+  await act(async () => { vi.advanceTimersByTime(6000); });
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 it("hides unsupported actions on archived Desk chat history", async () => {
   vi.spyOn(api, "getSwarmRun").mockResolvedValue({ lead: { ...run, status: "failed" }, can_resume: false, can_retry: false });
   await act(async () => { render(<DeskLeadCard runId={run.run_id} />, { wrapper: MemoryRouter }); });

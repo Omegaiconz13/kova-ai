@@ -193,10 +193,9 @@ function Run({ id }: { id: string }) {
       await api.cancelSwarmRun(encodedId);
       if (isCurrent()) reload.current?.();
     } catch (error) {
-      if (isCurrent()) {
-        setCancelError(deskErrorKey(error));
-        setCancelling(false);
-      }
+      if (isCurrent()) setCancelError(deskErrorKey(error));
+    } finally {
+      if (isCurrent()) setCancelling(false);
     }
   }
 
