@@ -25,6 +25,43 @@ def _get_swarm_store():
     return SwarmStore(swarm_runs_root())
 
 
+def _read_events_with_lines(store, run_id: str, after_line: int):
+    """Read events from a line cursor, returning line-numbered events and the next cursor."""
+    from pydantic import ValidationError
+    from src.run_store.models import SwarmEvent
+
+    events_file = store.run_dir(run_id) / "events.jsonl"
+    try:
+        text = events_file.read_bytes()
+    except FileNotFoundError:
+        return [], after_line, 0
+    lines = text.splitlines()
+    tail_unterminated = bool(text) and not text.endswith(b"\n")
+    total_lines = len(lines) - 1 if tail_unterminated else len(lines)
+    events = []
+    next_line = after_line
+    for position, line in enumerate(lines[after_line:], start=after_line):
+        stripped = line.strip()
+        if not stripped:
+            next_line = position + 1
+            continue
+        try:
+            event = SwarmEvent.model_validate_json(stripped)
+        except ValidationError as exc:
+            if (
+                tail_unterminated
+                and position == len(lines) - 1
+                and all(error["type"] == "json_invalid" for error in exc.errors())
+            ):
+                break
+            raise
+        events.append((position + 1, event))
+        next_line = position + 1
+    if tail_unterminated and next_line >= len(lines):
+        total_lines = len(lines)
+    return events, next_line, total_lines
+
+
 # ---------------------------------------------------------------------------
 # Registration
 # ---------------------------------------------------------------------------
@@ -113,7 +150,7 @@ def register_swarm_routes(
                 "kind": "desk", "retry_source": run_id, "resume": resume}
 
     @app.get("/swarm/runs", dependencies=[Depends(require_auth)])
-    async def list_swarm_runs(limit: int = Query(20, ge=1, le=100)):
+    def list_swarm_runs(limit: int = Query(20, ge=1, le=100)):
         """List swarm runs newest first with projected status."""
         from src.desk.entry import desk_card_fields
 
@@ -140,7 +177,7 @@ def register_swarm_routes(
         return items
 
     @app.get("/swarm/runs/{run_id}", dependencies=[Depends(require_auth)])
-    async def get_swarm_run(run_id: str):
+    def get_swarm_run(run_id: str):
         """Return swarm run detail with projected run and task statuses."""
         _host_validate_path_param(run_id, "run_id")
         store = _get_swarm_store()
@@ -233,7 +270,7 @@ def register_swarm_routes(
         """SSE stream for a swarm run."""
         _host_validate_path_param(run_id, "run_id")
         store = _get_swarm_store()
-        if not store.load_run(run_id):
+        if not await asyncio.to_thread(store.load_run, run_id):
             raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
 
         async def event_stream():
@@ -243,23 +280,27 @@ def register_swarm_routes(
             while True:
                 if await request.is_disconnected():
                     break
-                run = store.load_run(run_id)
+                run = await asyncio.to_thread(store.load_run, run_id)
                 if not run:
                     yield 'event: done\ndata: {"status": "missing"}\n\n'
                     break
                 if run.kind == "desk":
-                    run = store.recover_desk_run(run_id) or run
-                reconciled, recovery = store.project_run(run)
+                    run = await asyncio.to_thread(store.recover_desk_run, run_id) or run
+                reconciled, recovery = await asyncio.to_thread(store.project_run, run)
+                events, next_idx, total_lines = await asyncio.to_thread(
+                    _read_events_with_lines, store, run_id, idx
+                )
                 if recovery is not None:
-                    journal = store.read_events(run_id)
-                    if all(evt.type != recovery.type for evt in journal):
-                        journal.append(recovery)
-                    events = journal[idx:]
-                else:
-                    events = store.read_events(run_id, after_index=idx)
-                for evt in events:
-                    idx += 1
-                    yield f"id: {idx}\nevent: {evt.type}\ndata: {json.dumps(evt.model_dump(), ensure_ascii=False)}\n\n"
+                    journal = await asyncio.to_thread(store.read_events, run_id)
+                    if (
+                        all(evt.type != recovery.type for evt in journal)
+                        and idx <= total_lines
+                    ):
+                        events.append((total_lines + 1, recovery))
+                        next_idx = total_lines + 1
+                for event_id, evt in events:
+                    yield f"id: {event_id}\nevent: {evt.type}\ndata: {json.dumps(evt.model_dump(), ensure_ascii=False)}\n\n"
+                idx = next_idx
                 if reconciled.status.value in ("completed", "failed", "cancelled"):
                     yield f'event: done\ndata: {{"status": "{reconciled.status.value}"}}\n\n'
                     break
