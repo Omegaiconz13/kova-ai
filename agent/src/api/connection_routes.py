@@ -115,10 +115,6 @@ def _connection_compatibility(profile_id: str) -> dict[str, Any]:
 
 
 def _connection_rows(store: ConnectionStore) -> list[dict[str, Any]]:
-    try:
-        return store.public_list()
-    except ValueError:
-        pass
     rows: list[dict[str, Any]] = []
     for raw in _raw_connection_rows(store):
         try:
@@ -126,7 +122,10 @@ def _connection_rows(store: ConnectionStore) -> list[dict[str, Any]]:
         except ValueError as exc:
             rows.append(_degraded_connection_row(raw, exc))
             continue
-        rows.append(_public_connection_row(store, connection))
+        try:
+            rows.append(_public_connection_row(store, connection))
+        except ValueError as exc:
+            rows.append(_degraded_connection_row(raw, exc))
     return rows
 
 

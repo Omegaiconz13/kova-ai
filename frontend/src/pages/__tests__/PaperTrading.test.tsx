@@ -1,7 +1,7 @@
 import { MemoryRouter, Routes, Route, useLocation } from "react-router";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PaperTrading } from "../PaperTrading";
-import { paperApi, personalApi, combineShadows } from "@/lib/api";
+import { paperApi, personalApi, combineShadows, request } from "@/lib/api";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -12,6 +12,7 @@ vi.mock("@/components/charts/MiniEquityChart", () => ({
   ),
 }));
 vi.mock("@/lib/api", () => ({
+  request: vi.fn(),
   combineShadows: vi.fn(),
   personalApi: { list: vi.fn(), execute: vi.fn() },
   paperApi: { list: vi.fn(), get: vi.fn(), write: vi.fn(), preview: vi.fn() },
@@ -36,6 +37,13 @@ const account = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(request).mockResolvedValue({
+    tasks: [],
+    total: 0,
+    allowed: true,
+    paper_allowed: true,
+    research: { executable: true },
+  });
   vi.mocked(paperApi.list).mockResolvedValue([account]);
   vi.mocked(paperApi.get).mockResolvedValue(account);
 });
