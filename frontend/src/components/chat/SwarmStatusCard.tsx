@@ -229,7 +229,7 @@ export const SwarmStatusCard = memo(function SwarmStatusCard({ status: originalS
     setResuming(true);
     setResumeError("");
     try {
-      const run = await api.retrySwarmRun(encodeURIComponent(status.runId), reuse);
+      const run = await api.retrySwarmRun(status.runId, reuse);
       try { localStorage.setItem(continuationKey, run.id); } catch { /* Storage may be unavailable. */ }
       setContinued(continuedRun(status, run.id));
     } catch (error) {

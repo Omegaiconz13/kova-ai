@@ -32,10 +32,14 @@ from src.config.accessor import get_env_config
 _DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
     "http://localhost:3000",
     "http://localhost:5173",
+    "http://localhost:5899",
     "http://localhost:8000",
+    "http://localhost:8899",
     "http://127.0.0.1:3000",
     "http://127.0.0.1:5173",
+    "http://127.0.0.1:5899",
     "http://127.0.0.1:8000",
+    "http://127.0.0.1:8899",
 )
 
 # Opt-in additive CORS origins. Unlike ``CORS_ORIGINS`` — which *replaces* the
@@ -132,6 +136,43 @@ def _host_without_port(host: str) -> str:
     return value
 
 
+def _normalize_hostname(host: str) -> str:
+    """Normalize a hostname for comparison, stripping IPv6 brackets."""
+    value = host.strip().lower().rstrip(".")
+    if value.startswith("[") and value.endswith("]"):
+        value = value[1:-1]
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        return value
+
+
+def _split_host_port(host: str) -> tuple[str, Optional[int]]:
+    """Split a Host header into a normalized hostname and optional port."""
+    value = host.strip()
+    if not value:
+        return "", None
+    if value.startswith("["):
+        end = value.find("]")
+        if end == -1:
+            return _normalize_hostname(value), None
+        hostname = value[1:end]
+        remainder = value[end + 1 :]
+        if remainder.startswith(":"):
+            try:
+                return _normalize_hostname(hostname), int(remainder[1:])
+            except ValueError:
+                return _normalize_hostname(hostname), None
+        return _normalize_hostname(hostname), None
+    if value.count(":") == 1:
+        hostname, port_text = value.rsplit(":", 1)
+        try:
+            return _normalize_hostname(hostname), int(port_text)
+        except ValueError:
+            return _normalize_hostname(hostname), None
+    return _normalize_hostname(value), None
+
+
 def _is_allowed_loopback_host(host: str) -> bool:
     """Return whether *host* is allowed for loopback-trusted API requests."""
     normalized = _host_without_port(host)
@@ -165,13 +206,25 @@ def _get_cors_origins() -> List[str]:
 # ============================================================================
 
 
+def _request_has_valid_api_key(request: Request, api_key: str) -> bool:
+    """Return whether the request carries a valid Bearer API key or SSE ticket."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and token.strip():
+        if _api_key_matches(token.strip(), api_key):
+            return True
+    ticket = request.query_params.get("ticket")
+    return bool(ticket and _peek_sse_ticket(ticket))
+
+
 async def _reject_untrusted_loopback_host(request: Request, call_next):
     """Block DNS-rebinding Host headers before loopback auth bypasses run."""
     if _is_local_client(request) and not _is_allowed_loopback_host(request.headers.get("host", "")):
-        return JSONResponse(
-            status_code=status.HTTP_403_FORBIDDEN,
-            content={"detail": "Untrusted local API host"},
-        )
+        api_key = _configured_api_key()
+        if not (api_key and _request_has_valid_api_key(request, api_key)):
+            return JSONResponse(
+                status_code=status.HTTP_403_FORBIDDEN,
+                content={"detail": "Untrusted local API host"},
+            )
     return await call_next(request)
 
 
@@ -342,11 +395,24 @@ def _consume_sse_ticket(ticket: str) -> bool:
     return expiry is not None and expiry > now
 
 
+def _peek_sse_ticket(ticket: str) -> bool:
+    """Return whether a ticket is currently valid without consuming it."""
+    if not ticket:
+        return False
+    now = time.monotonic()
+    with _sse_tickets_lock:
+        _sweep_expired_sse_tickets_locked(now)
+        expiry = _sse_tickets.get(ticket)
+    return expiry is not None and expiry > now
+
+
 # ============================================================================
 # API Key Authentication
 # ============================================================================
 
 _security = HTTPBearer(auto_error=False)
+
+_BOOT_API_KEY: Optional[str] = None
 
 
 def _get_api_key() -> str:
@@ -359,13 +425,23 @@ def _configured_api_key() -> str:
 
     Resolves the ``VIBE_TRADING_API_KEY`` alias server-side via
     :func:`get_env_config` so both ``API_AUTH_KEY`` and the legacy
-    alias produce the same key.
+    alias produce the same key. The ``api_server._API_KEY`` compatibility
+    attribute is honored only when it differs from the boot-time snapshot;
+    otherwise a revoked live key would keep authenticating from that stale
+    snapshot.
     """
-    return (
-        get_env_config().api.api_auth_key
-        or _host_attr("_API_KEY", _get_api_key())
-        or ""
-    )
+    live = get_env_config().api.api_auth_key
+    if live:
+        return live
+    host_value = _host_attr("_API_KEY", "")
+    if host_value and host_value != _BOOT_API_KEY:
+        return host_value
+    return ""
+
+
+def _api_key_matches(token: str, api_key: str) -> bool:
+    """Compare credentials in constant time, tolerating non-ASCII input."""
+    return hmac.compare_digest(token.encode("utf-8"), api_key.encode("utf-8"))
 
 
 def _auth_credential_from_header_or_query(
@@ -386,9 +462,10 @@ def _is_loopback_origin(origin: str) -> bool:
     """Return whether a browser Origin header names a loopback web UI."""
     try:
         parsed = urllib.parse.urlsplit(origin)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return False
+        _ = parsed.port
     except ValueError:
-        return False
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return False
     host = parsed.hostname.rstrip(".").lower()
     if host == "localhost":
@@ -403,23 +480,32 @@ def _origin_matches_request_host(origin: str, request: Request) -> bool:
     """Return whether *origin* is the same site serving this request."""
     try:
         parsed = urllib.parse.urlsplit(origin)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return False
+        origin_host = _normalize_hostname(parsed.hostname)
+        origin_port = parsed.port
     except ValueError:
         return False
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
 
-    origin_host = parsed.hostname.rstrip(".").lower()
-    origin_port = parsed.port
-    request_host = _host_without_port(request.headers.get("host", ""))
-    if origin_host != request_host:
+    request_host, request_port = _split_host_port(request.headers.get("host", ""))
+    if not request_host or origin_host != request_host:
         return False
 
     if origin_port is None:
         origin_port = 443 if parsed.scheme == "https" else 80
-    request_port = request.url.port
     if request_port is None:
         request_port = 443 if request.url.scheme == "https" else 80
     return origin_port == request_port
+
+
+def _is_trusted_origin(origin: str) -> bool:
+    """Return whether *origin* is in the configured CORS allow-list."""
+    normalized = origin.strip().rstrip("/").lower()
+    if not normalized:
+        return False
+    return normalized in {
+        candidate.strip().rstrip("/").lower() for candidate in _get_cors_origins()
+    }
 
 
 def _reject_cross_site_browser_request(request: Request) -> None:
@@ -429,7 +515,9 @@ def _reject_cross_site_browser_request(request: Request) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-site request denied")
 
     origin = request.headers.get("origin")
-    if origin and not (_is_loopback_origin(origin) or _origin_matches_request_host(origin, request)):
+    if origin and not (
+        _origin_matches_request_host(origin, request) or _is_trusted_origin(origin)
+    ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-site request denied")
 
 
@@ -443,7 +531,7 @@ def _require_shutdown_authorization(
     api_key = _configured_api_key()
     if api_key:
         token = _auth_credential_from_header_or_query(cred, None, allow_query=False)
-        if not token or not hmac.compare_digest(token, api_key):
+        if not token or not _api_key_matches(token, api_key):
             raise HTTPException(status_code=401, detail="Invalid or missing API key")
         return
     if not _is_local_client(request):
@@ -494,7 +582,7 @@ def _validate_api_auth(
     api_key = _configured_api_key()
     if api_key:
         token = _auth_credential_from_header_or_query(cred, query_api_key, allow_query=allow_query)
-        if not token or not hmac.compare_digest(token, api_key):
+        if not token or not _api_key_matches(token, api_key):
             raise HTTPException(status_code=401, detail="Invalid or missing API key")
         return Principal(subject=SHARED_KEY_SUBJECT, auth_method=AuthMethod.SHARED_KEY)
 
@@ -605,7 +693,7 @@ async def require_event_stream_auth(
     api_key = _configured_api_key()
     if api_key:
         token = cred.credentials if (cred and cred.credentials) else ""
-        if token and hmac.compare_digest(token, api_key):
+        if token and _api_key_matches(token, api_key):
             return
         if ticket and _consume_sse_ticket(ticket):
             return
@@ -645,7 +733,7 @@ async def require_settings_write_auth(
     api_key = _configured_api_key()
     if api_key:
         token = _auth_credential_from_header_or_query(cred, None, allow_query=False)
-        if not token or not hmac.compare_digest(token, api_key):
+        if not token or not _api_key_matches(token, api_key):
             raise HTTPException(status_code=401, detail="Invalid or missing API key")
         return
 
@@ -657,13 +745,18 @@ async def require_settings_write_auth(
 
 
 _LEGACY_LAZY_NAMES = {
-    "_API_KEY": _get_api_key,
     "_CORS_ORIGINS": _get_cors_origins,
     "_EXTRA_LOOPBACK_HOSTS": _get_extra_loopback_hosts,
 }
 
 
 def __getattr__(name: str):
+    if name == "_API_KEY":
+        global _BOOT_API_KEY
+        value = _get_api_key()
+        if _BOOT_API_KEY is None:
+            _BOOT_API_KEY = value
+        return value
     if name in _LEGACY_LAZY_NAMES:
         return _LEGACY_LAZY_NAMES[name]()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

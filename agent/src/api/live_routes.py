@@ -527,8 +527,9 @@ def _active_mandate_state(broker: str) -> Optional[ActiveMandateState]:
         delta = expires_dt - now
         expires_in = int(delta.total_seconds())
         expired = expires_in <= 0
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, OverflowError):
         logger.debug("could not parse expires_at for %s mandate", broker, exc_info=True)
+        expired = True
 
     return ActiveMandateState(
         broker=broker,
@@ -1011,29 +1012,32 @@ def register_live_routes(
         from src.trading.service import runner_requires_account
 
         account_ref = payload.account_ref.strip()
-        if runner_requires_account(payload.broker):
+        broker = payload.broker.strip().lower()
+        if not broker:
+            raise HTTPException(status_code=400, detail="broker must not be blank")
+        if runner_requires_account(broker):
             # A live broker whose login reaches several accounts trades only the
             # one the user picked here, checked against the broker's own list.
             if not account_ref:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"choose the {payload.broker} account this mandate may trade",
+                    detail=f"choose the {broker} account this mandate may trade",
                 )
             try:
-                choices = _host()._live_account_choices(payload.broker)
+                choices = _host()._live_account_choices(broker)
             except LiveRunnerUnavailable as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from exc
             except (RuntimeError, ValueError) as exc:
                 raise HTTPException(
                     status_code=503,
-                    detail=f"the {payload.broker} account list could not be read: {exc}",
+                    detail=f"the {broker} account list could not be read: {exc}",
                 ) from exc
             try:
                 choose_account(choices, account_ref, require_agentic=True)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        broker_ceilings = _host()._fetch_broker_ceilings(payload.broker, account_ref)
+        broker_ceilings = _host()._fetch_broker_ceilings(broker, account_ref)
 
         try:
             result = commit_mandate(
@@ -1041,7 +1045,7 @@ def register_live_routes(
                 ordinal=payload.selected_ordinal,
                 adjustments=payload.adjustments,
                 consent_ack=payload.consent_ack,
-                broker=payload.broker,
+                broker=broker,
                 account_ref=account_ref,
                 session_id=payload.session_id,
                 ceilings_ref=broker_ceilings,
@@ -1420,7 +1424,8 @@ def register_live_routes(
         except LiveRunnerUnavailable as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"could not construct runner: {exc}") from exc
+            logger.exception("could not construct live runner for %s", broker)
+            raise HTTPException(status_code=500, detail="could not construct runner") from exc
 
         task = asyncio.ensure_future(h._drive_runner(runner))
         tasks[broker] = task

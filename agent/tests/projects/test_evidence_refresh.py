@@ -98,7 +98,8 @@ class TestToolIdentity:
         assert tool.name == TOOL_NAME
         assert tool.is_readonly is False, "the refresh tool is a WRITE tool"
         assert tool.repeatable is True
-        assert {"manifest_path", "runs", "evidence_scope"} <= tool.parameters["properties"].keys()
+        assert {"manifest_path", "runs", "evidence_scope", "allow_empty"} <= tool.parameters["properties"].keys()
+        assert tool.parameters["properties"]["allow_empty"]["type"] == "boolean"
         assert tool.parameters.get("required", []) == ["action"]
 class TestEnvelopeOkPath:
     def test_manifest_object_form(self, runs_root: Path) -> None:
@@ -425,3 +426,38 @@ class TestRegistryDiscovery:
         payload = _strict_json_loads(result)
         assert payload["status"] == "ok"
         assert payload["rows"] > 0
+
+
+class TestEmptyRefreshOptIn:
+    def test_default_refresh_keeps_cache_and_reports_not_applied(
+        self, runs_root: Path
+    ) -> None:
+        run_dir = _write_run_fixture(runs_root)
+        populated = _strict_json_loads(
+            _tool().execute(
+                runs=[{"strategy_id": "alpha_zoo:kept", "run_dir": str(run_dir)}]
+            )
+        )
+        assert populated["applied"] is True
+        assert _store().row_count() > 0
+
+        payload = _strict_json_loads(_tool().execute(runs=[]))
+
+        assert payload["status"] == "ok"
+        assert payload["applied"] is False
+        assert payload["rows"] == 0
+        assert _store().row_count() > 0
+
+    def test_allow_empty_clears_cache(self, runs_root: Path) -> None:
+        run_dir = _write_run_fixture(runs_root)
+        _tool().execute(
+            runs=[{"strategy_id": "alpha_zoo:cleared", "run_dir": str(run_dir)}]
+        )
+        assert _store().row_count() > 0
+
+        payload = _strict_json_loads(_tool().execute(runs=[], allow_empty=True))
+
+        assert payload["status"] == "ok"
+        assert payload["applied"] is True
+        assert payload["rows"] == 0
+        assert _store().row_count() == 0

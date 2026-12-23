@@ -13,7 +13,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
-from typing import Deque, Dict, Optional, Tuple
+from typing import Any, Deque, Dict, Optional, Tuple
 
 from fastapi import (
     BackgroundTasks,
@@ -31,6 +31,16 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
+_READINESS_CACHE_TTL_S = 5.0
+_readiness_cache_lock = threading.Lock()
+_readiness_cache: Dict[str, Any] = {"expires_at": 0.0, "result": None}
+
+
+def _reset_readiness_cache() -> None:
+    """Clear the cached readiness result."""
+    with _readiness_cache_lock:
+        _readiness_cache["result"] = None
+        _readiness_cache["expires_at"] = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +165,7 @@ def _provider_readiness() -> Tuple[bool, str]:
     """
     try:
         from src.config.accessor import get_env_config
-        from src.providers.registry import provider_env_names
+        from src.providers.registry import get_provider_capabilities
         from src.providers.settings import _sync_provider_env
     except Exception as exc:  # noqa: BLE001 — degrade to not-ready, never crash the probe
         logger.warning("readiness: provider config import failed: %r", exc)
@@ -182,11 +192,59 @@ def _provider_readiness() -> Tuple[bool, str]:
         return True, "ready"
 
     _sync_provider_env()
-    key_env, _base_env = provider_env_names(provider, model)
+    caps = get_provider_capabilities(provider, model)
+    if caps.name == "custom":
+        try:
+            from src.providers.custom_profiles import active_provider_credentials
+
+            active = active_provider_credentials()
+        except Exception as exc:  # noqa: BLE001 — missing vault key means not ready
+            logger.warning("readiness: custom provider credential check failed: %r", exc)
+            return False, "LLM provider credential not configured"
+        if not active or not str(active.get("api_key") or "").strip():
+            return False, "LLM provider credential not configured"
+        return True, "ready"
+    if caps.backend == "claude_cli":
+        try:
+            from src.providers.claude_cli import get_claude_cli_auth_status
+
+            authenticated, _status = get_claude_cli_auth_status()
+        except Exception as exc:  # noqa: BLE001 — treat unknown login state as not-ready
+            logger.warning("readiness: Claude CLI login check failed: %r", exc)
+            return False, "provider login status unavailable"
+        if not authenticated:
+            return False, "provider login not found"
+        return True, "ready"
+    if caps.backend == "copilot":
+        try:
+            from src.providers.copilot_auth import get_copilot_auth_status
+
+            authenticated, _status = get_copilot_auth_status()
+        except Exception as exc:  # noqa: BLE001 — treat unknown login state as not-ready
+            logger.warning("readiness: Copilot login check failed: %r", exc)
+            return False, "provider login status unavailable"
+        if not authenticated:
+            return False, "provider login not found"
+        return True, "ready"
     # key_env is None for keyless local providers (e.g. Ollama).
-    if key_env is not None:
-        has_key = bool(os.getenv(key_env, "") or os.getenv("OPENAI_API_KEY", ""))  # noqa: env-gate — readiness credential probe
-        if not has_key:
+    if caps.api_key_env is not None:
+        if caps.backend == "anthropic":
+            from src.config.accessor import get_env_value
+
+            if not (
+                get_env_value("ANTHROPIC_API_KEY").strip()
+                or get_env_value("ANTHROPIC_AUTH_TOKEN").strip()
+            ):
+                return False, "LLM provider credential not configured"
+            return True, "ready"
+        from src.providers.settings import get_llm_credentials
+
+        try:
+            credentials = get_llm_credentials(provider, model)
+        except Exception as exc:  # noqa: BLE001 — treat unresolvable credentials as not-ready
+            logger.warning("readiness: credential resolution failed: %r", exc)
+            return False, "LLM provider credential not configured"
+        if not str(credentials.get("api_key") or "").strip():
             return False, "LLM provider credential not configured"
     return True, "ready"
 
@@ -264,6 +322,17 @@ def register_system_routes(
         """Backward-compatible alias for ``/live`` (legacy monitors)."""
         return _health_payload()
 
+    async def _readiness_result() -> Tuple[bool, str]:
+        with _readiness_cache_lock:
+            cached = _readiness_cache["result"]
+            if cached is not None and time.monotonic() < _readiness_cache["expires_at"]:
+                return cached
+        result = await asyncio.to_thread(_provider_readiness)
+        with _readiness_cache_lock:
+            _readiness_cache["result"] = result
+            _readiness_cache["expires_at"] = time.monotonic() + _READINESS_CACHE_TTL_S
+        return result
+
     @app.get("/ready")
     async def readiness_probe():
         """Readiness: the configured LLM provider looks usable.
@@ -272,7 +341,7 @@ def register_system_routes(
         provider/model/credential is not configured, so orchestrators can hold
         traffic until the agent can actually serve requests.
         """
-        ready, reason = _provider_readiness()
+        ready, reason = await _readiness_result()
         if not ready:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=reason)
         return {

@@ -44,7 +44,7 @@ def load_backtest_metrics(run_dir: Path) -> Optional[BacktestMetrics]:
                 if key in ("trade_count", "max_consecutive_loss")
                 else float(value)
             )
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             continue
     if "final_value" not in parsed:
         return None

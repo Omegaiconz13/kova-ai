@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import os
 import re
+import tempfile
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
@@ -359,6 +360,14 @@ class WecomChannel(BaseChannel):
         except Exception:
             self.logger.exception("Error processing message")
 
+    @staticmethod
+    def _write_unique_file(media_dir: Path, stem: str, ext: str, data: bytes) -> Path:
+        with tempfile.NamedTemporaryFile(
+            dir=media_dir, prefix=f"{stem[:32] or 'file'}_", suffix=ext, delete=False
+        ) as out:
+            out.write(data)
+            return Path(out.name)
+
     async def _download_and_save_media(
         self,
         file_url: str,
@@ -390,10 +399,12 @@ class WecomChannel(BaseChannel):
             media_dir = get_media_dir("wecom")
             if not filename:
                 filename = fname or f"{media_type}_{hash(file_url) % 100000}"
-            filename = _sanitize_filename(filename)
+            filename = _sanitize_filename(filename) or f"{media_type}_{hash(file_url) % 100000}"
 
-            file_path = media_dir / filename
-            await asyncio.to_thread(file_path.write_bytes, data)
+            stem, ext = os.path.splitext(filename)
+            file_path = await asyncio.to_thread(
+                self._write_unique_file, media_dir, stem, ext, data
+            )
             self.logger.debug("Downloaded %s to %s", media_type, file_path)
             return str(file_path)
 

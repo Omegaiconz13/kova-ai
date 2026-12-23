@@ -34,17 +34,14 @@ the source of the tamper-evidence guarantee — :func:`verify_chain` would
 still catch a fork or a corrupted tail even if the lock were bypassed.
 
 **Refuse-to-extend-a-broken-chain.** :func:`append_record` verifies the
-ENTIRE existing chain (not just its last line) before appending, and raises
+existing chain (not just its last line) before appending, and raises
 :class:`LedgerCorruptionError` rather than silently building a valid-looking
-suffix on top of an already-tampered history. This is O(n) per append,
-trading write latency for the strongest available guarantee; the live-action
-ledger this backs is low-volume by construction (one record per
-order/mandate/breach/halt event, not per market tick — the same volume
-argument ``TraceWriter`` makes for "one fsync per record is acceptable"), so
-this is judged an acceptable cost rather than a premature optimization
-target. A future change under real volume pressure could memoize the tail
-state in a small companion file; deliberately not built here without a
-demonstrated need for it.
+suffix on top of an already-tampered history. Sealed segments are verified
+once per file state and cached by their stat signature plus a head/tail content
+witness, so a changed, added, or removed segment is re-verified while the active
+file is still verified on every append; append cost tracks the active file
+rather than the whole ledger. On Windows, where ``st_ctime`` is creation time,
+the cache is skipped and sealed segments are verified every time.
 """
 
 from __future__ import annotations
@@ -54,6 +51,8 @@ import json
 import logging
 import os
 import re
+import threading
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Iterator, Mapping
@@ -222,22 +221,58 @@ class LedgerCorruptionError(RuntimeError):
         self.chain_break = chain_break
 
 
-def _iter_parsed_lines(lines: Iterable[str]) -> Iterator[tuple[int, dict[str, Any] | None, str | None]]:
+def _iter_parsed_lines(
+    lines: Iterable[str | bytes],
+) -> Iterator[tuple[int, dict[str, Any] | None, str | None]]:
     """Yield ``(index, parsed_record_or_None, parse_error_or_None)`` for non-blank lines.
 
-    Stops (does not yield further lines) after the first unparsable line —
-    content past a corrupted line is not trustworthy context for chain
+    Accepts decoded text lines or raw byte lines; a byte line that is not
+    valid UTF-8 is reported as a parse error at its index rather than raising
+    ``UnicodeDecodeError`` out of verification/append. A line whose JSON value
+    is not an object is reported the same way (the chain walk requires a
+    mapping). Stops (does not yield further lines) after the first unparsable
+    line — content past a corrupted line is not trustworthy context for chain
     verification.
     """
     for index, raw in enumerate(lines):
+        if isinstance(raw, bytes):
+            try:
+                raw = raw.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                yield index, None, f"invalid UTF-8: {exc}"
+                return
         line = raw.strip()
         if not line:
             continue
         try:
-            yield index, json.loads(line), None
+            parsed = json.loads(line)
         except json.JSONDecodeError as exc:
             yield index, None, str(exc)
             return
+        if not isinstance(parsed, dict):
+            yield index, None, f"expected JSON object, got {type(parsed).__name__}"
+            return
+        yield index, parsed, None
+
+
+def _iter_segment_lines(
+    segments: Iterable[Path],
+) -> Iterator[tuple[int, dict[str, Any] | None, str | None]]:
+    """Yield parsed lines from ``segments`` in order with one continuous index.
+
+    A malformed line (including invalid UTF-8) stops the walk at that point,
+    matching :func:`_iter_parsed_lines`.
+    """
+    offset = 0
+    for segment in segments:
+        if not segment.exists():
+            continue
+        lines = segment.read_bytes().split(b"\n")
+        for local_index, record, parse_error in _iter_parsed_lines(lines):
+            yield offset + local_index, record, parse_error
+            if parse_error is not None:
+                return
+        offset += len(lines)
 
 
 def _walk_chain(
@@ -273,7 +308,10 @@ def _walk_chain(
         if parse_error is not None:
             return _break(index, None, "malformed_json", parse_error), expected_seq - 1, expected_prev
 
-        assert record is not None  # parse_error is None iff record is not None
+        if not isinstance(record, Mapping):
+            detail = f"expected JSON object, got {type(record).__name__}"
+            return _break(index, None, "malformed_json", detail), expected_seq - 1, expected_prev
+
         missing = sorted(_CHAIN_FIELDS - record.keys())
         if missing:
             return (
@@ -307,6 +345,129 @@ def _walk_chain(
     return ChainVerificationResult(ok=True, record_count=count, first_break=None), expected_seq - 1, expected_prev
 
 
+_sealed_verification_lock = threading.Lock()
+_SEALED_WITNESS_BYTES = 64
+_IS_WINDOWS = os.name == "nt"
+# On Windows st_ctime is creation time, so a same-length in-place rewrite can
+# keep the stat signature; verify sealed segments every time there.
+_SEALED_CACHE_RELIABLE = not _IS_WINDOWS
+# Active path -> (sealed segment signature, verification result, seq, hash)
+_sealed_verification_cache: dict[
+    Path,
+    tuple[
+        tuple[tuple[str, int, int, int, int, bytes], ...],
+        ChainVerificationResult,
+        int,
+        str,
+    ],
+] = {}
+
+
+def _sealed_segment_witness(segment: Path) -> bytes | None:
+    """Hash the first and last bytes of a sealed segment, or None if unreadable."""
+    try:
+        with segment.open("rb") as handle:
+            head = handle.read(_SEALED_WITNESS_BYTES)
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            if size > _SEALED_WITNESS_BYTES:
+                handle.seek(size - _SEALED_WITNESS_BYTES)
+                tail = handle.read(_SEALED_WITNESS_BYTES)
+            else:
+                tail = b""
+    except OSError:
+        return None
+    return hashlib.sha256(head + b"\0" + tail).digest()
+
+
+def _sealed_segments_signature(
+    segments: Iterable[Path],
+) -> tuple[tuple[str, int, int, int, int, bytes], ...] | None:
+    """Return a stat plus content-witness signature, or None if unreadable."""
+    signature: list[tuple[str, int, int, int, int, bytes]] = []
+    for segment in segments:
+        try:
+            stat = segment.stat()
+        except OSError:
+            return None
+        witness = _sealed_segment_witness(segment)
+        if witness is None:
+            return None
+        signature.append(
+            (
+                segment.name,
+                stat.st_size,
+                stat.st_mtime_ns,
+                stat.st_ctime_ns,
+                stat.st_ino,
+                witness,
+            )
+        )
+    return tuple(signature)
+
+
+def _verify_sealed_segments(
+    path: Path,
+    segments: list[Path],
+) -> tuple[ChainVerificationResult, int, str]:
+    """Verify sealed segments, reusing the cached result when unchanged."""
+    cache_key = Path(os.path.abspath(path))
+    if _SEALED_CACHE_RELIABLE:
+        signature = _sealed_segments_signature(segments)
+    else:
+        signature = None
+        with _sealed_verification_lock:
+            _sealed_verification_cache.pop(cache_key, None)
+    if signature is not None:
+        with _sealed_verification_lock:
+            cached = _sealed_verification_cache.get(cache_key)
+        if cached is not None and cached[0] == signature:
+            return cached[1], cached[2], cached[3]
+    result, last_seq, last_hash = _walk_chain(_iter_segment_lines(segments))
+    if result.ok and signature is not None:
+        with _sealed_verification_lock:
+            _sealed_verification_cache[cache_key] = (
+                signature,
+                result,
+                last_seq,
+                last_hash,
+            )
+    return result, last_seq, last_hash
+
+
+def _verify_archives_and_active(
+    path: Path,
+    active_bytes: bytes,
+) -> tuple[ChainVerificationResult, int, str]:
+    """Verify sealed segments then ``active_bytes`` as one continuous chain.
+
+    Returns ``(result, last_seq, last_record_hash)``. The active content is
+    supplied by the caller so a locked writer/rotator can verify the exact
+    bytes it read through its own handle (important on Windows, where a
+    byte-range lock blocks a second handle from reading the locked region).
+    Unchanged sealed segments reuse their cached verification result; the
+    active bytes are always walked.
+    """
+    start_seq, start_prev = 1, GENESIS_PREV_HASH
+    segments = archive_segments(path)
+    if segments:
+        archive_result, archive_last_seq, archive_last_hash = (
+            _verify_sealed_segments(path, segments)
+        )
+        if not archive_result.ok:
+            return archive_result, archive_last_seq, archive_last_hash
+        start_seq = archive_last_seq + 1
+        start_prev = archive_last_hash
+    else:
+        with _sealed_verification_lock:
+            _sealed_verification_cache.pop(Path(os.path.abspath(path)), None)
+    return _walk_chain(
+        _iter_parsed_lines(active_bytes.split(b"\n")),
+        start_seq=start_seq,
+        start_prev_hash=start_prev,
+    )
+
+
 def verify_chain(path: Path) -> ChainVerificationResult:
     """Walk an on-disk ledger end to end, returning where (if anywhere) it broke.
 
@@ -320,7 +481,7 @@ def verify_chain(path: Path) -> ChainVerificationResult:
     if not path.exists():
         result, _, _ = _walk_chain(iter(()))
         return result
-    with path.open("r", encoding="utf-8") as handle:
+    with path.open("rb") as handle:
         result, _, _ = _walk_chain(_iter_parsed_lines(handle))
     return result
 
@@ -352,6 +513,20 @@ def _unlock(handle: BinaryIO) -> None:
         msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+def _handle_matches_path(handle: BinaryIO, path: Path) -> bool:
+    """Whether ``handle`` still refers to the file currently at ``path``.
+
+    A rotation can unlink and replace the active ledger while a writer waits
+    for the lock; comparing the open handle's inode against the path after
+    locking is what tells the writer to re-open instead of writing into the
+    sealed segment.
+    """
+    try:
+        return os.path.samestat(os.fstat(handle.fileno()), os.stat(path))
+    except OSError:
+        return False
+
+
 def _fsync_dir(directory: Path) -> None:
     """Fsync a directory so a new file's directory entry survives a crash."""
     try:
@@ -375,11 +550,11 @@ def append_record(
 ) -> dict[str, Any]:
     """Append one hash-chained record to a JSONL ledger, durably.
 
-    Reads and verifies the ledger's ENTIRE existing chain under an exclusive
-    advisory lock (see module docstring for the O(n)-per-append rationale),
-    computes this record's ``seq``/``prev_record_hash``/``record_hash``,
-    appends it as one JSON line, flushes, and (by default) fsyncs before
-    releasing the lock.
+    Reads and verifies the ledger's existing chain under an exclusive
+    advisory lock (sealed segments are cached per file state; the active file
+    is verified every time), computes this record's
+    ``seq``/``prev_record_hash``/``record_hash``, appends it as one JSON line,
+    flushes, and (by default) fsyncs before releasing the lock.
 
     Args:
         path: Ledger JSONL file path. Parent directory is created (mode
@@ -411,60 +586,57 @@ def append_record(
         raise ValueError(f"payload must not set reserved chain fields: {sorted(reserved_used)}")
 
     path.parent.mkdir(parents=True, exist_ok=True, mode=dir_mode)
-    created = not path.exists()
 
-    handle = open(path, "a+b")
-    try:
-        _lock_exclusive(handle)
+    while True:
+        created = not path.exists()
+        handle = open(path, "a+b")
         try:
-            handle.seek(0)
-            existing_text = handle.read().decode("utf-8")
-            # Sealed segments come first: after rotate_if_needed the active
-            # file starts partway through the chain, and walking it as if it
-            # began at genesis would report every rotated ledger as corrupt.
-            # Continuing from the newest segment is also what makes deleting a
-            # whole segment leave a detectable seam.
-            start_seq, start_prev = 1, GENESIS_PREV_HASH
-            segments = archive_segments(path)
-            if segments:
-                tail = _read_raw_records(segments[-1])
-                if tail:
-                    start_seq = int(tail[-1]["seq"]) + 1
-                    start_prev = str(tail[-1]["record_hash"])
+            _lock_exclusive(handle)
+            try:
+                if not _handle_matches_path(handle, path):
+                    # rotate_if_needed unlinked/replaced the active file while
+                    # this append waited for the lock; re-open the new active
+                    # file rather than writing into the sealed segment.
+                    continue
+                handle.seek(0)
+                existing_bytes = handle.read()
+                # Sealed segments come first: after rotate_if_needed the active
+                # file starts partway through the chain, and walking it as if it
+                # began at genesis would report every rotated ledger as corrupt.
+                # Verifying the sealed segments too is what makes tampering
+                # with or deleting an archive detectable at append time.
+                verification, last_seq, last_hash = _verify_archives_and_active(
+                    path, existing_bytes
+                )
+                if not verification.ok:
+                    assert verification.first_break is not None
+                    raise LedgerCorruptionError(verification.first_break)
 
-            verification, last_seq, last_hash = _walk_chain(
-                # JSONL records are separated by LF; Unicode line separators
-                # may occur inside a JSON string and are not record breaks.
-                _iter_parsed_lines(existing_text.split("\n")),
-                start_seq=start_seq,
-                start_prev_hash=start_prev,
-            )
-            if not verification.ok:
-                assert verification.first_break is not None
-                raise LedgerCorruptionError(verification.first_break)
+                seq = last_seq + 1
+                record_hash = compute_record_hash(seq, last_hash, payload)
+                full_record: dict[str, Any] = {
+                    **payload,
+                    "seq": seq,
+                    "prev_record_hash": last_hash,
+                    "record_hash": record_hash,
+                }
+                line = (json.dumps(full_record, ensure_ascii=False) + "\n").encode("utf-8")
+                if existing_bytes and not existing_bytes.endswith(b"\n"):
+                    line = b"\n" + line
 
-            seq = last_seq + 1
-            record_hash = compute_record_hash(seq, last_hash, payload)
-            full_record: dict[str, Any] = {
-                **payload,
-                "seq": seq,
-                "prev_record_hash": last_hash,
-                "record_hash": record_hash,
-            }
-            line = (json.dumps(full_record, ensure_ascii=False) + "\n").encode("utf-8")
-
-            handle.seek(0, os.SEEK_END)
-            handle.write(line)
-            handle.flush()
-            if fsync:
-                try:
-                    os.fsync(handle.fileno())
-                except OSError as exc:
-                    _warn_fsync_failure(exc, path)
+                handle.seek(0, os.SEEK_END)
+                handle.write(line)
+                handle.flush()
+                if fsync:
+                    try:
+                        os.fsync(handle.fileno())
+                    except OSError as exc:
+                        _warn_fsync_failure(exc, path)
+            finally:
+                _unlock(handle)
         finally:
-            _unlock(handle)
-    finally:
-        handle.close()
+            handle.close()
+        break
 
     if created and fsync:
         _fsync_dir(path.parent)
@@ -472,39 +644,32 @@ def append_record(
     return full_record
 
 
-def _read_raw_records(path: Path) -> list[dict[str, Any]]:
-    """Read every parseable JSON line from ``path`` in order.
+def _read_export_records(path: Path) -> list[dict[str, Any]]:
+    """Collect every parseable record across sealed segments and the active file.
 
-    Used by :func:`build_export` after :func:`verify_chain` has already
-    established (or reported) chain integrity — this is a plain re-read, not
-    itself a second verification pass.
+    Used by :func:`build_export` after :func:`verify_chain_with_archives` has
+    already established (or reported) chain integrity — this is a plain
+    re-read, not itself a second verification pass. Stops at the first
+    malformed line so the export does not silently paper over corruption.
     """
-    if not path.exists():
-        return []
     records: list[dict[str, Any]] = []
-    # Keep U+2028/U+2029 inside JSON string values; only LF terminates JSONL.
-    for line in path.read_text(encoding="utf-8").split("\n"):
-        stripped = line.strip()
-        if not stripped:
-            continue
-        try:
-            records.append(json.loads(stripped))
-        except json.JSONDecodeError:
-            # A malformed line is already surfaced by verify_chain's
-            # "malformed_json" break; stop collecting records past it so the
-            # export does not silently paper over the corruption.
+    for _, record, parse_error in _iter_all_segment_lines(path):
+        if parse_error is not None or record is None:
             break
+        records.append(record)
     return records
 
 
 def build_export(path: Path) -> dict[str, Any]:
     """Build a self-contained, offline-verifiable export of a chained ledger.
 
-    The export embeds every parsed record plus the verification outcome
-    computed while building it, and a hash over the envelope itself
-    (``export_hash``) so a COPY of this dict — with no access to the
-    original ledger file or path — can be independently re-verified end to
-    end via :func:`verify_export`.
+    Includes every sealed archive segment as well as the active file, so a
+    rotated ledger exports its whole history rather than just the tail. The
+    export embeds every parsed record plus the verification outcome computed
+    while building it, and a hash over the envelope itself (``export_hash``)
+    so a COPY of this dict — with no access to the original ledger file or
+    path — can be independently re-verified end to end via
+    :func:`verify_export`.
 
     Args:
         path: Ledger JSONL file path.
@@ -512,15 +677,25 @@ def build_export(path: Path) -> dict[str, Any]:
     Returns:
         A JSON-serializable export dict.
     """
-    verification = verify_chain(path)
-    records = _read_raw_records(path)
-    envelope = {"format": EXPORT_FORMAT, "source_path": str(path), "records": records}
+    verification = verify_chain_with_archives(path)
+    records = _read_export_records(path)
+    start_seq = 1
+    start_prev_hash = GENESIS_PREV_HASH
+    envelope = {
+        "format": EXPORT_FORMAT,
+        "source_path": str(path),
+        "records": records,
+        "start_seq": start_seq,
+        "start_prev_hash": start_prev_hash,
+    }
     export_hash = f"sha256:{_sha256_hex(_canonical_json(envelope))}"
     return {
         "format": EXPORT_FORMAT,
         "source_path": str(path),
         "record_count": len(records),
         "records": records,
+        "start_seq": start_seq,
+        "start_prev_hash": start_prev_hash,
         "verification": verification.to_dict(),
         "export_hash": export_hash,
     }
@@ -545,7 +720,12 @@ def export_chain_to_file(path: Path, dest: Path) -> Path:
     return dest
 
 
-def verify_export(export: Mapping[str, Any] | str | Path) -> ChainVerificationResult:
+def verify_export(
+    export: Mapping[str, Any] | str | Path,
+    *,
+    start_seq: int | None = None,
+    start_prev_hash: str | None = None,
+) -> ChainVerificationResult:
     """Re-verify a chain purely from an export — no source ledger file needed.
 
     First checks the export envelope itself (``export_hash``, recomputed the
@@ -557,6 +737,11 @@ def verify_export(export: Mapping[str, Any] | str | Path) -> ChainVerificationRe
     Args:
         export: A dict from :func:`build_export`, or a JSON string / file
             path to one.
+        start_seq: Sequence number the first embedded record must carry.
+            Defaults to the export's ``start_seq`` field, or 1 (genesis).
+        start_prev_hash: ``prev_record_hash`` the first embedded record must
+            carry. Defaults to the export's ``start_prev_hash`` field, or
+            :data:`GENESIS_PREV_HASH`.
 
     Returns:
         A :class:`ChainVerificationResult`. An envelope-level tamper reports
@@ -565,7 +750,10 @@ def verify_export(export: Mapping[str, Any] | str | Path) -> ChainVerificationRe
     if isinstance(export, Path):
         data: Mapping[str, Any] = json.loads(export.read_text(encoding="utf-8"))
     elif isinstance(export, str):
-        data = json.loads(export)
+        if export.lstrip().startswith("{"):
+            data = json.loads(export)
+        else:
+            data = json.loads(Path(export).read_text(encoding="utf-8"))
     else:
         data = export
 
@@ -575,6 +763,10 @@ def verify_export(export: Mapping[str, Any] | str | Path) -> ChainVerificationRe
         "source_path": data.get("source_path", ""),
         "records": records,
     }
+    if "start_seq" in data:
+        envelope["start_seq"] = data["start_seq"]
+    if "start_prev_hash" in data:
+        envelope["start_prev_hash"] = data["start_prev_hash"]
     expected_export_hash = f"sha256:{_sha256_hex(_canonical_json(envelope))}"
     if expected_export_hash != data.get("export_hash"):
         detail = f"expected export_hash={expected_export_hash!r}, found {data.get('export_hash')!r}"
@@ -584,8 +776,18 @@ def verify_export(export: Mapping[str, Any] | str | Path) -> ChainVerificationRe
             first_break=ChainBreak(index=-1, seq=None, reason="export_hash_mismatch", detail=detail),
         )
 
+    effective_start_seq = start_seq if start_seq is not None else data.get("start_seq", 1)
+    effective_start_prev = (
+        start_prev_hash
+        if start_prev_hash is not None
+        else data.get("start_prev_hash", GENESIS_PREV_HASH)
+    )
     source = ((index, record, None) for index, record in enumerate(records))
-    result, _, _ = _walk_chain(source)
+    result, _, _ = _walk_chain(
+        source,
+        start_seq=effective_start_seq,
+        start_prev_hash=effective_start_prev,
+    )
     return result
 
 
@@ -658,29 +860,91 @@ def rotate_if_needed(
     """
     if max_bytes <= 0:
         raise ValueError(f"max_bytes must be positive, got {max_bytes}")
-    if not path.exists() or path.stat().st_size < max_bytes:
+    if not path.exists():
         return None
 
-    # The whole history, not just the active file: after an earlier rotation
-    # the active file legitimately starts mid-chain (its first record carries
-    # the sealed segment's seq+1 and prev_record_hash), so a single-file walk
-    # reads that healthy continuation as a seq_gap and would refuse every
-    # rotation after the first.
-    result = verify_chain_with_archives(path)
-    if not result.ok:
-        raise LedgerCorruptionError(result.first_break)
+    while True:
+        try:
+            handle = open(path, "r+b")
+        except FileNotFoundError:
+            return None
+        try:
+            _lock_exclusive(handle)
+            try:
+                if not _handle_matches_path(handle, path):
+                    # The active file was rotated/replaced while this call
+                    # waited for the lock; re-open and re-stat the current file.
+                    continue
+                if path.stat().st_size < max_bytes:
+                    return None
 
-    segments = archive_segments(path)
-    counter = int(segments[-1].stem.rsplit(".", 1)[1]) + 1 if segments else 1
-    archive = path.with_name(f"{path.stem}.{counter:0{ARCHIVE_SUFFIX_WIDTH}d}{path.suffix}")
-    # link() fails atomically if the destination exists; rename() can replace
-    # a sealed segment on POSIX. A crash between link and unlink retains both
-    # copies and is detected as a duplicate sequence rather than losing data.
-    os.link(path, archive)
-    path.unlink()
-    if fsync:
-        _fsync_dir(path.parent)
-    return archive
+                # The whole history, not just the active file: after an earlier
+                # rotation the active file legitimately starts mid-chain (its
+                # first record carries the sealed segment's seq+1 and
+                # prev_record_hash), so a single-file walk reads that healthy
+                # continuation as a seq_gap and would refuse every rotation
+                # after the first.
+                handle.seek(0)
+                active_bytes = handle.read()
+                result, _, _ = _verify_archives_and_active(path, active_bytes)
+                if not result.ok:
+                    raise LedgerCorruptionError(result.first_break)
+
+                segments = archive_segments(path)
+                counter = int(segments[-1].stem.rsplit(".", 1)[1]) + 1 if segments else 1
+                archive = path.with_name(f"{path.stem}.{counter:0{ARCHIVE_SUFFIX_WIDTH}d}{path.suffix}")
+                if _IS_WINDOWS:
+                    # Windows cannot unlink or rename a file while this handle
+                    # is open. Write the sealed copy exclusively, then truncate
+                    # the still-locked active file in place; the next append
+                    # continues from the archive's last record.
+                    created = False
+                    truncated = False
+                    try:
+                        with open(archive, "xb") as archive_handle:
+                            created = True
+                            archive_handle.write(active_bytes)
+                            archive_handle.flush()
+                            if fsync:
+                                try:
+                                    os.fsync(archive_handle.fileno())
+                                except OSError as exc:
+                                    _warn_fsync_failure(exc, archive)
+                        handle.seek(0)
+                        handle.truncate(0)
+                        truncated = True
+                        handle.flush()
+                        if fsync:
+                            try:
+                                os.fsync(handle.fileno())
+                            except OSError as exc:
+                                _warn_fsync_failure(exc, path)
+                    except BaseException:
+                        if created and not truncated:
+                            with suppress(OSError):
+                                os.unlink(archive)
+                        raise
+                    if fsync:
+                        _fsync_dir(path.parent)
+                    return archive
+                # link() fails atomically if the destination exists; rename() can
+                # replace a sealed segment on POSIX. A crash between link and
+                # unlink retains both copies and is detected as a duplicate
+                # sequence rather than losing data.
+                os.link(path, archive)
+                try:
+                    os.unlink(path)
+                except BaseException:
+                    with suppress(OSError):
+                        os.unlink(archive)
+                    raise
+                if fsync:
+                    _fsync_dir(path.parent)
+                return archive
+            finally:
+                _unlock(handle)
+        finally:
+            handle.close()
 
 
 def _iter_all_segment_lines(
@@ -695,16 +959,7 @@ def _iter_all_segment_lines(
     an uncaught ``json.JSONDecodeError`` escaping to the caller, which a
     from-scratch ``json.loads`` loop over the concatenated lines used to do.
     """
-    offset = 0
-    for segment in [*archive_segments(path), path]:
-        if not segment.exists():
-            continue
-        lines = segment.read_text(encoding="utf-8").split("\n")
-        for local_index, record, parse_error in _iter_parsed_lines(lines):
-            yield offset + local_index, record, parse_error
-            if parse_error is not None:
-                return
-        offset += len(lines)
+    yield from _iter_segment_lines([*archive_segments(path), path])
 
 
 def verify_chain_with_archives(path: Path) -> ChainVerificationResult:

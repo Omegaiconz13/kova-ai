@@ -25,6 +25,12 @@ def serve(app: FastAPI, argv: list[str] | None, *, repo_root: Path) -> int:
         return int(exc.code) if isinstance(exc.code, int) else 2
 
     if not _is_loopback_bind_host(args.host) and not _configured_api_key():
+        if args.dev:
+            print(
+                f"[error] --dev refuses to bind to {args.host} without API_AUTH_KEY set. "
+                "Use --host 127.0.0.1 or configure API_AUTH_KEY."
+            )
+            return 2
         print(
             f"[warn] Binding to {args.host} without API_AUTH_KEY set. "
             f"Remote requests are rejected by the loopback peer-IP check, "
@@ -38,7 +44,7 @@ def serve(app: FastAPI, argv: list[str] | None, *, repo_root: Path) -> int:
     if args.dev and frontend_root.exists():
         print("[dev] Starting Vite dev server on :5173 ...")
         vite_proc = subprocess.Popen(
-            ["npx", "vite", "--host", "0.0.0.0"],
+            ["npx", "vite", "--host", "127.0.0.1"],
             cwd=str(frontend_root),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

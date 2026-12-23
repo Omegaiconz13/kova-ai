@@ -1,5 +1,6 @@
 """Reconstruct a chronological, single-source trading record for imitation."""
 
+import logging
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
@@ -12,6 +13,8 @@ from src.paper.fees import decimal
 from src.paper.prices import normalize
 from src.quantlib.personal import features
 from src.tools.trade_journal_parsers import parse_file, load_dataframe, _to_float
+
+logger = logging.getLogger(__name__)
 
 RULES = yaml.safe_load(Path(__file__).with_name("learning.yaml").read_text(encoding="utf-8"))
 
@@ -54,10 +57,20 @@ def journal(path: Path) -> list[dict]:
         if k.strip().lower()
         in {"fee", "commission", "fees", "platform fee", "手续费", "印花税", "佣金", "过户费"}
     ]
-    if not fee_cols or any(pd.isna(_to_float(v, float("nan"))) for k in fee_cols for v in raw[k]):
+    if not fee_cols or any(
+        not (pd.isna(v) or not str(v).strip()) and pd.isna(_to_float(v, float("nan")))
+        for k in fee_cols
+        for v in raw[k]
+    ):
         raise ValueError("explicit_fees_required")
     if len(records) != len(raw):
-        raise ValueError("unmapped_journal_rows")
+        logger.warning(
+            "journal %s: parsed %d of %d rows (%d unmapped)",
+            path.name,
+            len(records),
+            len(raw),
+            len(raw) - len(records),
+        )
     output = []
     for trade in records:
         symbol, market = normalize(trade.symbol)

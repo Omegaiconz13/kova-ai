@@ -31,11 +31,11 @@ export function SoftwareUpdateSettings() {
     setError("");
     try {
       await desktop!.installUpdate();
-      // Keep the button locked until this process exits or the user checks again.
     } catch {
       setError(t("updates.installFailed"));
-      setInstalling(false);
       setUpdate(null);
+    } finally {
+      setInstalling(false);
       setBusy(false);
     }
   }

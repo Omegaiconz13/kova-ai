@@ -605,12 +605,13 @@ def register_alpha_routes(
         # worker (after the 202 is returned). _value is a CPython
         # implementation detail but it's been stable since 3.0 and asyncio's
         # own ``locked()`` uses it.
+        request_dump = payload.model_dump()
         # A retry after a lost POST response must return the same task.
         if payload.request_id:
             with _JOBS_LOCK:
                 existing = ALPHA_BENCH_JOBS.get(payload.request_id)
                 if existing:
-                    if existing.get("_request") != payload.model_dump():
+                    if existing.get("_request") != request_dump:
                         raise HTTPException(status_code=409, detail="request_id already used for different parameters")
                     return {"status": "ok", "job_id": payload.request_id}
 
@@ -628,9 +629,15 @@ def register_alpha_routes(
         n_total = 1 if payload.alpha_id else len(get_default_registry().list(zoo=payload.zoo))
         job_id = payload.request_id or uuid.uuid4().hex
         with _JOBS_LOCK:
+            if payload.request_id:
+                existing = ALPHA_BENCH_JOBS.get(payload.request_id)
+                if existing:
+                    if existing.get("_request") != request_dump:
+                        raise HTTPException(status_code=409, detail="request_id already used for different parameters")
+                    return {"status": "ok", "job_id": payload.request_id}
             ALPHA_BENCH_JOBS[job_id] = {
                 "job_id": job_id,
-                "_request": payload.model_dump(),
+                "_request": request_dump,
                 "status": "queued",
                 "zoo": payload.zoo,
                 "universe": payload.universe,
@@ -705,12 +712,13 @@ def register_alpha_routes(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=f"invalid period: {exc}")
 
+        request_dump = payload.model_dump()
         # A retry after a lost POST response must return the same task.
         if payload.request_id:
             with _JOBS_LOCK:
                 existing = ALPHA_COMPARE_JOBS.get(payload.request_id)
                 if existing:
-                    if existing.get("_request") != payload.model_dump():
+                    if existing.get("_request") != request_dump:
                         raise HTTPException(status_code=409, detail="request_id already used for different parameters")
                     return {"status": "ok", "job_id": payload.request_id}
 
@@ -725,9 +733,15 @@ def register_alpha_routes(
 
         job_id = payload.request_id or uuid.uuid4().hex
         with _JOBS_LOCK:
+            if payload.request_id:
+                existing = ALPHA_COMPARE_JOBS.get(payload.request_id)
+                if existing:
+                    if existing.get("_request") != request_dump:
+                        raise HTTPException(status_code=409, detail="request_id already used for different parameters")
+                    return {"status": "ok", "job_id": payload.request_id}
             ALPHA_COMPARE_JOBS[job_id] = {
                 "job_id": job_id,
-                "_request": payload.model_dump(),
+                "_request": request_dump,
                 "status": "queued",
                 "alpha_ids": payload.alpha_ids,
                 "universe": payload.universe,

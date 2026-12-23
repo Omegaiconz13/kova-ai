@@ -92,7 +92,27 @@ def provider_diagnostics(*, policy: ToolPolicy) -> dict[str, Any]:
     caps = get_provider_capabilities(provider, model)
     key_env = caps.api_key_env
     base_url = snapshot.base_url
-    credential_source = key_env if key_env and snapshot.environment.get(key_env) else "OPENAI_API_KEY"
+    if snapshot.backend == "anthropic":
+        credential_source = (
+            "ANTHROPIC_API_KEY"
+            if environment.get("ANTHROPIC_API_KEY")
+            else "ANTHROPIC_AUTH_TOKEN"
+            if snapshot.auth_token
+            else None
+        )
+    elif caps.name == "copilot":
+        from src.providers.copilot_auth import TOKEN_ENV_NAMES, is_supported_token
+
+        credential_source = next(
+            (name for name in TOKEN_ENV_NAMES if is_supported_token(environment.get(name, "").strip())),
+            None,
+        )
+    elif key_env and environment.get(key_env):
+        credential_source = key_env
+    elif key_env and environment.get("OPENAI_API_KEY"):
+        credential_source = "OPENAI_API_KEY"
+    else:
+        credential_source = None
     proxy_names = [
         "HTTP_PROXY",
         "HTTPS_PROXY",

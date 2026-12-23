@@ -17,6 +17,7 @@ defect this spine is meant to prevent.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum
@@ -310,15 +311,16 @@ class Fund(Instrument):
                 "range 1800-2200"
             )
         if self.commitment is not None:
-            if float(self.commitment) < 0:
+            commitment = float(self.commitment)
+            if not math.isfinite(commitment) or commitment < 0:
                 raise ValueError(
-                    f"commitment must be non-negative (it is a size, not a signed "
-                    f"cash flow), got {self.commitment!r}"
+                    f"commitment must be non-negative and finite (it is a size, "
+                    f"not a signed cash flow), got {self.commitment!r}"
                 )
-            object.__setattr__(self, "commitment", float(self.commitment))
+            object.__setattr__(self, "commitment", commitment)
         if self.management_fee_rate is not None:
             rate = float(self.management_fee_rate)
-            if not 0.0 <= rate <= 1.0:
+            if not math.isfinite(rate) or not 0.0 <= rate <= 1.0:
                 raise ValueError(
                     f"management_fee_rate must be a decimal fraction in [0, 1] "
                     f"(0.02 means 2%), got {self.management_fee_rate!r}"
@@ -358,11 +360,15 @@ class Bond(Instrument):
         super().__post_init__()
         if self.face_value is not None:
             face = float(self.face_value)
-            if face <= 0:
-                raise ValueError(f"face_value must be positive, got {self.face_value!r}")
+            if not math.isfinite(face) or face <= 0:
+                raise ValueError(
+                    f"face_value must be positive and finite, got {self.face_value!r}"
+                )
             object.__setattr__(self, "face_value", face)
         if self.coupon_rate is not None:
             rate = float(self.coupon_rate)
+            if not math.isfinite(rate):
+                raise ValueError(f"coupon_rate must be finite, got {rate!r}")
             if rate < 0:
                 raise ValueError(f"coupon_rate cannot be negative, got {rate!r}")
             if rate > 1.0:

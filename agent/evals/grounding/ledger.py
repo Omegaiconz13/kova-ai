@@ -9,7 +9,7 @@ import json
 import re
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 from src.product.identity.authorization import extract_symbol_arguments
 from src.product.identity.constraints import ResolutionContext
@@ -45,6 +45,18 @@ _ACTIONABLE_MARKET_RE = re.compile(
     r".{1,40}(?:是否|有没有|已经|已)(?:在.{0,20})?上市)",
     re.IGNORECASE,
 )
+
+
+def _iter_strings(value: Any) -> Iterator[str]:
+    """Yield every string nested in a JSON-like value."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for item in value.values():
+            yield from _iter_strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _iter_strings(item)
 
 
 class GroundingLedger(
@@ -304,11 +316,17 @@ class GroundingLedger(
         """
         if len(self._session_symbols) >= _MAX_TRACKED_SYMBOLS:
             return
+        found: set[str] = set()
+        for text in _iter_strings(arguments):
+            found |= _scan_symbols(text)
+        found |= _scan_symbols(result)
         try:
-            rendered_arguments = json.dumps(arguments, ensure_ascii=False, default=str)
+            parsed_result = json.loads(result)
         except (TypeError, ValueError):
-            rendered_arguments = ""
-        found = _scan_symbols(rendered_arguments) | _scan_symbols(result)
+            parsed_result = None
+        if parsed_result is not None:
+            for text in _iter_strings(parsed_result):
+                found |= _scan_symbols(text)
         room = _MAX_TRACKED_SYMBOLS - len(self._session_symbols)
         self._session_symbols.update(sorted(found)[:room])
         self._session_symbol_roots.update(

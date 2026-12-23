@@ -51,6 +51,8 @@ def save_base64_data_url(data_url: str, output_dir: Path, *, max_bytes: int = 0)
         raise ValueError(f"unsupported data URL MIME type: {mime}")
 
     payload = match.group(3).strip()
+    if max_bytes and len(payload) > 4 * ((max_bytes + 2) // 3):
+        raise FileSizeExceeded(f"decoded media exceeds {max_bytes} bytes")
     try:
         decoded = base64.b64decode(payload, validate=True)
     except (binascii.Error, ValueError) as exc:

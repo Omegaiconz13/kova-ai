@@ -570,9 +570,8 @@ class NapcatChannel(BaseChannel):
             return None
 
         filename_hint = info.get("file")
-        if filename_hint:
-            name = safe_filename(filename_hint)
-        else:
+        name = safe_filename(filename_hint) if isinstance(filename_hint, str) and filename_hint.strip() else ""
+        if not name:
             name = f"{int(time.time() * 1000)}.jpg"
         path = self._media_root / name
         try:

@@ -315,15 +315,15 @@ def _markdown_to_telegram_html(text: str) -> str:
     return text
 
 
-def _split_telegram_markdown_html(content: str, max_html_len: int) -> list[str]:
-    """Split raw Telegram Markdown and return HTML chunks within Telegram's limit."""
-    chunks: list[str] = []
+def _split_telegram_markdown_html(content: str, max_html_len: int) -> list[tuple[str, str]]:
+    """Split raw Telegram Markdown and return (raw, html) chunks within Telegram's limit."""
+    chunks: list[tuple[str, str]] = []
     pending = _split_telegram_markdown(content, TELEGRAM_MAX_MESSAGE_LEN)
     while pending:
         chunk = pending.pop(0)
         html = _markdown_to_telegram_html(chunk)
         if len(html) <= max_html_len:
-            chunks.append(html)
+            chunks.append((chunk, html))
             continue
 
         # Markdown can expand when rendered as HTML (tags/entities). Re-split
@@ -331,11 +331,11 @@ def _split_telegram_markdown_html(content: str, max_html_len: int) -> list[str]:
         next_limit = max(1, int(len(chunk) * max_html_len / len(html)) - 8)
         next_limit = min(next_limit, len(chunk) - 1)
         if next_limit <= 0:
-            chunks.extend(split_message(html, max_html_len))
+            chunks.extend((part, part) for part in split_message(html, max_html_len))
             continue
         parts = _split_telegram_markdown(chunk, next_limit)
         if len(parts) == 1 and parts[0] == chunk:
-            chunks.extend(split_message(html, max_html_len))
+            chunks.extend((part, part) for part in split_message(html, max_html_len))
             continue
         pending = parts + pending
     return chunks
@@ -353,6 +353,8 @@ class _StreamBuf:
     message_id: int | None = None
     last_edit: float = 0.0
     stream_id: str | None = None
+    pending_delta: str | None = None
+    pending_meta: Any | None = None
 
 
 @dataclass
@@ -434,6 +436,7 @@ class TelegramChannel(BaseChannel):
     delivery_target_kind = "chat"
     delivery_target_placeholder = "Chat, group, or user ID"
     hot_reload_noop_keys = frozenset({"allow_from", "react_emoji"})
+    _MEDIA_GROUP_FLUSH_DELAY = 0.6
 
     def delivery_target_suggestions(self) -> list[dict[str, str]]:
         """Suggest numeric private chats already authorized in allow_from."""
@@ -529,8 +532,6 @@ class TelegramChannel(BaseChannel):
         if not self.config.token:
             self.logger.error("bot token not configured")
             return
-
-        self._running = True
 
         proxy = self.config.proxy or None
 
@@ -635,9 +636,13 @@ class TelegramChannel(BaseChannel):
                 error_callback=self._on_polling_error,
             )
 
-        # Keep running until stopped
-        while self._running:
-            await asyncio.sleep(1)
+        self._running = True
+        try:
+            # Keep running until stopped
+            while self._running:
+                await asyncio.sleep(1)
+        finally:
+            self._running = False
 
     async def stop(self) -> None:
         """Stop the Telegram bot."""
@@ -751,7 +756,7 @@ class TelegramChannel(BaseChannel):
         """Send a message through Telegram."""
         if not self._app:
             self.logger.warning("bot not running")
-            return
+            raise RuntimeError("Telegram bot not running")
 
         # Only stop typing indicator and remove reaction for final responses
         if not msg.metadata.get("_progress", False):
@@ -934,6 +939,11 @@ class TelegramChannel(BaseChannel):
     def _is_not_modified_error(exc: Exception) -> bool:
         return isinstance(exc, BadRequest) and "message is not modified" in str(exc).lower()
 
+    @staticmethod
+    def _stream_key(chat_id: str, meta: dict[str, Any]) -> str:
+        thread_id = meta.get("message_thread_id")
+        return f"{chat_id}:{thread_id}" if thread_id is not None else str(chat_id)
+
     async def send_delta(self, chat_id: str, delta: str, metadata: dict[str, Any] | None = None) -> None:
         """Progressive message editing: send on first delta, edit on subsequent ones."""
         if not self._app:
@@ -941,10 +951,13 @@ class TelegramChannel(BaseChannel):
         meta = metadata or {}
         int_chat_id = int(chat_id)
         stream_id = meta.get("_stream_id")
+        stream_key = self._stream_key(chat_id, meta)
 
         if meta.get("_stream_end"):
-            buf = self._stream_bufs.get(chat_id)
+            buf = self._stream_bufs.get(stream_key)
             if not buf or not buf.text:
+                if buf is not None:
+                    self._stream_bufs.pop(stream_key, None)
                 return
             if stream_id is not None and buf.stream_id is not None and buf.stream_id != stream_id:
                 return
@@ -979,7 +992,7 @@ class TelegramChannel(BaseChannel):
                             )
                         except Exception:
                             pass  # Preview stays if delete fails
-                    self._stream_bufs.pop(chat_id, None)
+                    self._stream_bufs.pop(stream_key, None)
                     return
 
             if not buf.message_id:
@@ -995,13 +1008,13 @@ class TelegramChannel(BaseChannel):
                             message_id=int(reply_to_message_id), allow_sending_without_reply=True
                         )
                 await self._send_text(int_chat_id, raw_text, reply_params, thread_kwargs)
-                self._stream_bufs.pop(chat_id, None)
+                self._stream_bufs.pop(stream_key, None)
                 return
 
             # Legacy path: edit existing streaming message with HTML
             html_chunks = _split_telegram_markdown_html(raw_text, TELEGRAM_HTML_MAX_LEN)
-            primary_html = html_chunks[0]
-            extra_html_chunks = html_chunks[1:]
+            primary_html = html_chunks[0][1]
+            extra_chunks = html_chunks[1:]
             try:
                 await self._call_with_retry(
                     self._app.bot.edit_message_text,
@@ -1014,7 +1027,7 @@ class TelegramChannel(BaseChannel):
                 # to avoid doubling connection demand during pool exhaustion.
                 if self._is_not_modified_error(e):
                     self.logger.debug("Final stream edit already applied for %s", chat_id)
-                    self._stream_bufs.pop(chat_id, None)
+                    self._stream_bufs.pop(stream_key, None)
                     return
                 self.logger.debug("Final stream edit failed (HTML), trying plain: %s", e)
                 # Fall back to raw markdown (not HTML) so users don't see raw tags.
@@ -1031,27 +1044,35 @@ class TelegramChannel(BaseChannel):
                     else:
                         self.logger.warning("Final stream edit failed: %s", e2)
                         raise  # Let ChannelManager handle retry
-            for extra_html_chunk in extra_html_chunks:
+            for extra_raw, extra_html in extra_chunks:
                 try:
                     await self._call_with_retry(
                         self._app.bot.send_message,
-                        chat_id=int_chat_id, text=extra_html_chunk,
+                        chat_id=int_chat_id, text=extra_html,
                         parse_mode="HTML",
                         **thread_kwargs,
                     )
                 except Exception:
                     # Fall back to _send_text which handles HTML→plain gracefully.
-                    await self._send_text(int_chat_id, extra_html_chunk)
-            self._stream_bufs.pop(chat_id, None)
+                    await self._send_text(
+                        int_chat_id, extra_raw, thread_kwargs=thread_kwargs
+                    )
+            self._stream_bufs.pop(stream_key, None)
             return
 
-        buf = self._stream_bufs.get(chat_id)
+        buf = self._stream_bufs.get(stream_key)
         if buf is None or (stream_id is not None and buf.stream_id is not None and buf.stream_id != stream_id):
             buf = _StreamBuf(stream_id=stream_id)
-            self._stream_bufs[chat_id] = buf
+            self._stream_bufs[stream_key] = buf
         elif buf.stream_id is None:
             buf.stream_id = stream_id
-        buf.text += delta
+        retry_same_delta = (
+            buf.pending_delta is not None
+            and buf.pending_meta is metadata
+            and buf.pending_delta == delta
+        )
+        if not retry_same_delta:
+            buf.text += delta
 
         if not buf.text.strip():
             return
@@ -1062,6 +1083,8 @@ class TelegramChannel(BaseChannel):
             thread_kwargs["message_thread_id"] = message_thread_id
         if buf.message_id is None:
             preview = _strip_md_block(buf.text)
+            buf.pending_delta = delta
+            buf.pending_meta = metadata
             try:
                 sent = await self._call_with_retry(
                     self._app.bot.send_message,
@@ -1070,15 +1093,23 @@ class TelegramChannel(BaseChannel):
                 )
                 buf.message_id = sent.message_id
                 buf.last_edit = now
+                buf.pending_delta = None
+                buf.pending_meta = None
             except Exception as e:
                 self.logger.warning("Stream initial send failed: %s", e)
                 raise  # Let ChannelManager handle retry
         elif (now - buf.last_edit) >= self.config.stream_edit_interval:
             if len(buf.text) > TELEGRAM_MAX_MESSAGE_LEN:
+                buf.pending_delta = delta
+                buf.pending_meta = metadata
                 await self._flush_stream_overflow(int_chat_id, buf, thread_kwargs)
                 buf.last_edit = now
+                buf.pending_delta = None
+                buf.pending_meta = None
                 return
             preview = _strip_md_block(buf.text)
+            buf.pending_delta = delta
+            buf.pending_meta = metadata
             try:
                 await self._call_with_retry(
                     self._app.bot.edit_message_text,
@@ -1086,9 +1117,13 @@ class TelegramChannel(BaseChannel):
                     text=preview,
                 )
                 buf.last_edit = now
+                buf.pending_delta = None
+                buf.pending_meta = None
             except Exception as e:
                 if self._is_not_modified_error(e):
                     buf.last_edit = now
+                    buf.pending_delta = None
+                    buf.pending_meta = None
                     return
                 self.logger.warning("Stream edit failed: %s", e)
                 raise  # Let ChannelManager handle retry
@@ -1557,10 +1592,13 @@ class TelegramChannel(BaseChannel):
 
     async def _flush_media_group(self, key: str) -> None:
         """Wait briefly, then forward buffered media-group as one turn."""
+        current = asyncio.current_task()
         try:
-            await asyncio.sleep(0.6)
+            await asyncio.sleep(self._MEDIA_GROUP_FLUSH_DELAY)
             if not (buf := self._media_group_buffers.pop(key, None)):
                 return
+            if self._media_group_tasks.get(key) is current:
+                self._media_group_tasks.pop(key, None)
             content = "\n".join(buf["contents"]) or "[empty message]"
             await self._handle_message(
                 sender_id=buf["sender_id"], chat_id=buf["chat_id"],
@@ -1569,7 +1607,8 @@ class TelegramChannel(BaseChannel):
                 session_key=buf.get("session_key"),
             )
         finally:
-            self._media_group_tasks.pop(key, None)
+            if self._media_group_tasks.get(key) is current:
+                self._media_group_tasks.pop(key, None)
 
     def _start_typing(self, chat_id: str) -> None:
         """Start sending 'typing...' indicator for a chat."""
@@ -1706,30 +1745,50 @@ class TelegramChannel(BaseChannel):
             return
         query = update.callback_query
         user = update.effective_user
-        chat_id = query.message.chat_id if query.message else None
+        message = query.message
+        chat_id = message.chat_id if message else None
         sender_id = self._sender_id(user)
         if not chat_id:
             self.logger.warning("Callback query without chat_id")
+            with suppress(Exception):
+                await query.answer()
             return
         if not self.is_allowed(sender_id):
+            with suppress(Exception):
+                await query.answer("You are not allowed to use this bot.")
             return
         button_label = query.data or ""
         await query.answer()
-        if query.message:
+        if message:
             with suppress(Exception):
-                await query.message.edit_reply_markup(reply_markup=None)
+                await message.edit_reply_markup(reply_markup=None)
         self.logger.debug("Inline button tap from %s: %s", sender_id, button_label)
+        chat = getattr(message, "chat", None)
+        metadata = {
+            "callback_query_id": query.id,
+            "button_label": button_label,
+            "user_id": user.id,
+            "username": user.username,
+            "first_name": user.first_name,
+            "is_callback": True,
+            "message_thread_id": getattr(message, "message_thread_id", None),
+            "is_forum": bool(getattr(chat, "is_forum", False)),
+        }
+        if message is not None:
+            self._remember_thread_context(message)
+            if getattr(message, "message_id", None) is not None:
+                metadata["message_id"] = message.message_id
+        session_key = self._derive_topic_session_key(message) if message is not None else None
         self._start_typing(str(chat_id))
-        await self._handle_message(
-            sender_id=sender_id,
-            chat_id=str(chat_id),
-            content=button_label,
-            metadata={
-                "callback_query_id": query.id,
-                "button_label": button_label,
-                "user_id": user.id,
-                "username": user.username,
-                "first_name": user.first_name,
-                "is_callback": True,
-            },
-        )
+        try:
+            await self._handle_message(
+                sender_id=sender_id,
+                chat_id=str(chat_id),
+                content=button_label,
+                metadata=metadata,
+                session_key=session_key,
+                is_dm=bool(chat is not None and getattr(chat, "type", None) == "private"),
+            )
+        except BaseException:
+            self._stop_typing(str(chat_id))
+            raise

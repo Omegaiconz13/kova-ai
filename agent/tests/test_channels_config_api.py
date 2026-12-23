@@ -981,10 +981,11 @@ def test_put_reload_failure_survives_a_wedged_stop(tmp_path: Path, monkeypatch) 
         "/channels/config/dingtalk", json={"config": {"client_id": "fallback-id"}}
     )
 
-    assert response.status_code == 200
-    assert response.json()["applied"] == "reset"
-    # A failed stop must not block the rebuild.
-    assert new_runtime.start_calls == [True]
+    # An incomplete stop must not orphan live adapters behind a fresh runtime.
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "reset_failed"
+    assert api_server._channel_runtime is runtime
+    assert new_runtime.start_calls == []
 
 
 def test_concurrent_puts_serialize_per_channel(tmp_path: Path, monkeypatch) -> None:
@@ -1485,6 +1486,7 @@ def _websocket_section(**overrides: Any) -> dict[str, Any]:
         "websocket_requires_token": True,
         "token_ttl_s": 300,
         "token_issue_path": "/issue",
+        "token_issue_secret": "issue-secret-value",
         "token": "s3cret-value",
     }
     section.update(overrides)

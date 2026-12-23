@@ -6,6 +6,13 @@ from typing import Any, Callable
 from src.channels.bus.events import InboundMessage, OutboundMessage
 
 
+def _coerce_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 class AttemptProgress:
     """Poll durable session item events with an attempt-scoped cursor."""
 
@@ -50,8 +57,8 @@ class AttemptProgress:
             kind = event.event_type
             item_kind = data.get("kind")
             if kind == "item.delta" and item_kind == "reasoning.delta":
-                iteration = int(data.get("iter", 0))
-                chars = int(data.get("chars", 0))
+                iteration = _coerce_int(data.get("iter", 0))
+                chars = _coerce_int(data.get("chars", 0))
                 seen = self.reasoning_chars.get(iteration, 0)
                 self.reasoning_chars[iteration] = max(seen, chars)
                 # AgentRuntime emits a bounded cumulative tail, not a delta.

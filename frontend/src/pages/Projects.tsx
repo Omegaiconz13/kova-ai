@@ -34,7 +34,8 @@ function ProjectList() {
   const [name, setName] = useState("");
   const [question, setQuestion] = useState("");
   const [saving, setSaving] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
+  const pendingStatus = useRef(new Set<string>());
   const request = useRef(0);
 
   const load = useCallback(async (status: ListFilter) => {
@@ -71,7 +72,9 @@ function ProjectList() {
   }
 
   async function setStatus(project: ProjectSummary, status: ProjectStatus) {
-    setBusyId(project.project_id);
+    if (pendingStatus.current.has(project.project_id)) return;
+    pendingStatus.current.add(project.project_id);
+    setBusyIds(new Set(pendingStatus.current));
     setError(null);
     try {
       await api.updateProject(project.project_id, { status });
@@ -79,7 +82,8 @@ function ProjectList() {
     } catch (err) {
       setError(errorText(err, t("projects.saveError")));
     } finally {
-      setBusyId(null);
+      pendingStatus.current.delete(project.project_id);
+      setBusyIds(new Set(pendingStatus.current));
     }
   }
 
@@ -155,12 +159,12 @@ function ProjectList() {
                   </dl>
                 </div>
                 {project.status === "active" ? (
-                  <button type="button" className={button} disabled={busyId === project.project_id}
+                  <button type="button" className={button} disabled={busyIds.has(project.project_id)}
                     aria-label={t("projects.archiveAria", { name: project.name })} onClick={() => void setStatus(project, "archived")}>
                     <Archive className="h-4 w-4" aria-hidden />{t("projects.archive")}
                   </button>
                 ) : (
-                  <button type="button" className={button} disabled={busyId === project.project_id}
+                  <button type="button" className={button} disabled={busyIds.has(project.project_id)}
                     aria-label={t("projects.unarchiveAria", { name: project.name })} onClick={() => void setStatus(project, "active")}>
                     <ArchiveRestore className="h-4 w-4" aria-hidden />{t("projects.unarchive")}
                   </button>

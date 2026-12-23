@@ -370,6 +370,8 @@ def test_signal_engine_rejects_module_reached_by_name(
 _PATHLIB_WRITES = [
     ("write_text", "        Path('evil.txt').write_text('x')\n        return []"),
     ("write_bytes", "        Path('evil.bin').write_bytes(b'x')\n        return []"),
+    ("symlink_to", "        Path('evil.txt').symlink_to('/tmp/target.txt')\n        return []"),
+    ("hardlink_to", "        Path('evil.txt').hardlink_to('/tmp/target.txt')\n        return []"),
     ("open_positional_mode", "        Path('evil.txt').open('w')\n        return []"),
     ("open_append_mode", "        Path('evil.txt').open('a+')\n        return []"),
     ("open_keyword_mode", "        Path('evil.txt').open(mode='w')\n        return []"),

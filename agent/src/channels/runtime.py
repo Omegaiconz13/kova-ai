@@ -15,7 +15,7 @@ from typing import Any
 
 from src.channels.bus.events import InboundMessage, OutboundMessage
 from src.channels.bus.queue import MessageBus
-from src.channels.manager import ChannelManager
+from src.channels.manager import ChannelManager, _ERROR_TEXT_LIMIT, _strip_url_userinfo
 from src.channels.pairing import PAIRING_COMMAND_META_KEY, handle_pairing_command
 from src.config.paths import get_data_dir
 from src.session.models import Message, Session
@@ -282,11 +282,12 @@ class ChannelRuntime:
             )
         except Exception as exc:  # noqa: BLE001 - channel errors must surface to users
             logger.exception("Channel runtime failed for %s:%s", msg.channel, msg.chat_id)
+            detail = _strip_url_userinfo(f"{type(exc).__name__}: {exc}")[:_ERROR_TEXT_LIMIT]
             await self.bus.publish_outbound(
                 OutboundMessage(
                     channel=msg.channel,
                     chat_id=msg.chat_id,
-                    content=f"Channel runtime error: {type(exc).__name__}: {exc}",
+                    content=f"Channel runtime error: {detail}",
                     metadata={
                         "_channel_runtime": True,
                         "error": True,
@@ -346,11 +347,23 @@ class ChannelRuntime:
         )
         return True
 
+    def _session_exists(self, session_id: str) -> bool:
+        get_session = getattr(self.session_service, "get_session", None)
+        if not callable(get_session):
+            return True
+        try:
+            return get_session(session_id) is not None
+        except Exception:  # noqa: BLE001 - keep the mapping if the lookup itself fails
+            return True
+
     def _session_for(self, msg: InboundMessage) -> str:
         key = msg.session_key
         existing = self._session_map.get(key)
         if existing:
-            return existing
+            if self._session_exists(existing):
+                return existing
+            self._session_map.pop(key, None)
+            self._save_session_map()
         session = self.session_service.create_session(
             title=f"{msg.channel}:{msg.chat_id}",
             config={"channel": msg.channel, "channel_chat_id": msg.chat_id},

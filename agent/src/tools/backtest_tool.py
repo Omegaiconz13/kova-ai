@@ -6,7 +6,6 @@ from src.tools.path_utils import FileRoots
 
 import csv
 import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +19,6 @@ from src.core.state import RunStateStore
 from src.projects.sdm_models import BENCH_TYPES
 from src.tools.backtest_summary import collect_ohlcv_paths, try_build_backtest_summary
 from src.tools.path_utils import safe_run_dir
-from src.tools.redaction import redact_text
 
 
 def _backtest_timeout_seconds() -> float | None:
@@ -36,33 +34,6 @@ def _backtest_timeout_seconds() -> float | None:
     """
     configured = float(get_env_config().agent_tuning.vibe_trading_tool_timeout_seconds)
     return configured if configured > 0 else None
-
-
-def _timeout_output(value: Any) -> str:
-    """Normalize ``TimeoutExpired`` output for persistence and JSON."""
-    if value is None:
-        return ""
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    return str(value)
-
-
-def _persist_timeout_output(run_path: Path, exc: subprocess.TimeoutExpired) -> dict[str, str]:
-    """Persist partial subprocess output after a timeout.
-
-    ``subprocess.run`` exposes captured output on ``TimeoutExpired`` when pipes
-    are used. Preserve the redacted output so a timed-out run remains
-    diagnosable instead of appearing to have produced nothing.
-    """
-    output = {
-        "stdout": redact_text(_timeout_output(exc.stdout)),
-        "stderr": redact_text(_timeout_output(exc.stderr)),
-    }
-    log_dir = run_path / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    (log_dir / "runner_stdout.txt").write_text(output["stdout"], encoding="utf-8")
-    (log_dir / "runner_stderr.txt").write_text(output["stderr"], encoding="utf-8")
-    return output
 
 
 #: Strategy metrics copied from ``artifacts/metrics.csv`` into a bench row. A
@@ -281,30 +252,26 @@ def run_backtest(run_dir: str, *, roots: FileRoots) -> str:
         message=f"running backtest engine (source={source})",
     )
     runner = Runner(timeout=_backtest_timeout_seconds())
-    try:
-        result = runner.execute(
-            entry_script,
-            run_path,
-            cwd=agent_root,
-            cli_args=[str(run_path)],
-        )
-    except subprocess.TimeoutExpired as exc:
-        # The lifecycle block below is unreachable on a timeout, so record the
-        # failure here — otherwise the run is indistinguishable from never-run
-        # (the evidence gate fail-closes either way, but the reason is lost).
-        timeout_output = _persist_timeout_output(run_path, exc)
+    result = runner.execute(
+        entry_script,
+        run_path,
+        cwd=agent_root,
+        cli_args=[str(run_path)],
+    )
+    if result.timed_out:
         timeout_label = f"{runner.timeout}s" if runner.timeout is not None else "the configured limit"
         reason = f"backtest engine timed out after {timeout_label}"
         RunStateStore().mark_failure(run_path, reason)
         response = {
             "status": "error",
             "error": reason,
+            "exit_code": result.exit_code,
             "run_dir": run_dir,
         }
-        if timeout_output["stdout"]:
-            response["stdout"] = timeout_output["stdout"][-2000:]
-        if timeout_output["stderr"]:
-            response["stderr"] = timeout_output["stderr"][-2000:]
+        if result.stdout:
+            response["stdout"] = result.stdout[-2000:]
+        if result.stderr:
+            response["stderr"] = result.stderr[-2000:]
         return json.dumps(response, ensure_ascii=False)
 
     # Record lifecycle status so tool-driven runs are ingestible by the

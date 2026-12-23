@@ -201,9 +201,10 @@ def get_llm_credentials(
     caps = get_provider_capabilities(provider, model)
     key_env, base_env = caps.api_key_env, caps.base_url_env
 
-    api_key = (env.get(key_env, "") if key_env else "") or env.get("OPENAI_API_KEY", "")
     if key_env is None:
-        api_key = api_key or "ollama"
+        api_key = "ollama" if caps.name == "ollama" else ""
+    else:
+        api_key = env.get(key_env, "") or env.get("OPENAI_API_KEY", "")
 
     if caps.name == "copilot":
         from src.providers.copilot_auth import TOKEN_ENV_NAMES, is_supported_token, _gh_cli_token
@@ -235,9 +236,16 @@ def secret_names() -> set[str]:
     """List settings assigned to desktop credential storage.
 
     Returns:
-        The API key environment names from the provider catalog and the market data token names.
+        The credential environment names from the provider catalog, Anthropic auth token,
+        Copilot fallbacks, and the market data token names.
     """
-    return {"TUSHARE_TOKEN", "GILDATA_TOKEN"} | {p["api_key_env"] for p in provider_catalog() if p.get("api_key_env")}
+    return {
+        "TUSHARE_TOKEN",
+        "GILDATA_TOKEN",
+        "ANTHROPIC_AUTH_TOKEN",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+    } | {p["api_key_env"] for p in provider_catalog() if p.get("api_key_env")}
 
 
 @dataclass(frozen=True)

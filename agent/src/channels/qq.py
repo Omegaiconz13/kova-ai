@@ -277,7 +277,7 @@ class QQChannel(BaseChannel):
                 return
 
             msg_id = msg.metadata.get("message_id")
-            chat_type = self._chat_type_cache.get(msg.chat_id, "c2c")
+            chat_type = (msg.metadata or {}).get("chat_type") or self._chat_type_cache.get(msg.chat_id, "c2c")
             is_group = chat_type == "group"
 
             # 1) Send media
@@ -607,6 +607,7 @@ class QQChannel(BaseChannel):
                 media=media_paths if media_paths else None,
                 metadata={
                     "message_id": data.id,
+                    "chat_type": chat_type,
                     "attachments": att_meta,
                 },
                 is_dm=not is_group,

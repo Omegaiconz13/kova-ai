@@ -183,9 +183,10 @@ def _to_plain_number(text: str, decimal_separator: str | None) -> str:
         ValueError: If the value uses a single comma whose role cannot be
             determined -- ``"1,234"`` is 1234 in a US export and 1.234 in a
             European one, and the data cannot say which. The same applies to
-            a single dot followed by exactly three digits -- ``"12.000"`` is
-            12 in a US export and 12000 in a European one, since European
-            grouping always groups digits in threes.
+            a single dot followed by exactly three digits when the integer
+            part could be a grouped thousands prefix -- ``"12.000"`` is 12 in
+            a US export and 12000 in a European one, since European grouping
+            always groups digits in threes.
     """
     if decimal_separator is not None:
         grouping = "," if decimal_separator == "." else "."
@@ -211,15 +212,20 @@ def _to_plain_number(text: str, decimal_separator: str | None) -> str:
         )
     dot_tail = text.rpartition(".")[2]
     if has_dot and text.count(".") == 1 and len(dot_tail) == 3 and dot_tail.isdigit():
-        # A lone dot followed by anything other than exactly three digits can
-        # only be a decimal point -- European grouping never uses a group of
-        # that width. Three digits is where it turns genuinely ambiguous.
-        raise ValueError(
-            f"{text!r} uses a single dot followed by three digits and could "
-            f"be either {text.replace('.', '')} (dot groups thousands) or "
-            f"{text} (dot is the decimal separator); pass "
-            "decimal_separator='.' or decimal_separator=',' to say which"
-        )
+        integer_part = text.rpartition(".")[0].lstrip("+-")
+        # Only a 1-3 digit integer part without a leading zero can be a
+        # thousands-grouped integer; anything else is unambiguously decimal.
+        if (
+            integer_part.isdigit()
+            and 1 <= len(integer_part) <= 3
+            and not integer_part.startswith("0")
+        ):
+            raise ValueError(
+                f"{text!r} uses a single dot followed by three digits and could "
+                f"be either {text.replace('.', '')} (dot groups thousands) or "
+                f"{text} (dot is the decimal separator); pass "
+                "decimal_separator='.' or decimal_separator=',' to say which"
+            )
     return text
 
 
@@ -343,12 +349,23 @@ def _read_rows(
                 f"{path}: unsupported file type {suffix!r}; supported suffixes "
                 f"are {supported}. Pass delimiter=... to read another format."
             )
+    if not isinstance(delimiter, str) or len(delimiter) != 1:
+        raise CashFlowIngestError(
+            f"{path}: delimiter must be a single character, got {delimiter!r}"
+        )
 
     try:
         with open(path, "r", encoding=encoding, newline="") as handle:
             reader = csv.DictReader(handle, delimiter=delimiter)
             header = list(reader.fieldnames or [])
-            rows = [dict(row) for row in reader]
+            rows: list[dict[str, str]] = []
+            for row_number, row in enumerate(reader, start=1):
+                if None in row:
+                    raise CashFlowIngestError(
+                        f"{path} row {row_number}: row has more fields than the "
+                        f"header ({len(header)} columns)"
+                    )
+                rows.append(dict(row))
     except UnicodeDecodeError as exc:
         raise CashFlowIngestError(
             f"{path}: cannot decode as {encoding!r}; pass encoding=... "
