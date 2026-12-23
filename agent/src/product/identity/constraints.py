@@ -41,7 +41,7 @@ _CROSS_LISTING_RE = re.compile(
     re.IGNORECASE,
 )
 _NEGATED_RE = re.compile(
-    r"(?:不要|不看|不分析|排除|剔除|非).{0,12}$",
+    r"(?:不要|不看|不分析|排除|剔除).{0,12}$|非\s*$",
     re.IGNORECASE,
 )
 _HISTORY_RESET_RE = re.compile(
@@ -135,12 +135,10 @@ class ResolutionContext:
         Returns:
             The highest-ranked matching constraints for each dimension, retaining ties.
         """
-        normalized_query = _comparable_text(query)
         ranked: list[tuple[tuple[int, int], IdentityConstraint]] = []
         for constraint in self.constraints:
             if constraint.subject_text is not None:
-                subject = _comparable_text(constraint.subject_text)
-                if normalized_query and normalized_query in subject:
+                if _subject_matches(constraint.subject_text, query):
                     ranked.append(((_source_rank(constraint), 1), constraint))
                 continue
             # A subject-free constraint is safe only in the current turn. Old
@@ -198,6 +196,21 @@ def candidate_market(candidate: Mapping[str, Any]) -> str | None:
 
 def _comparable_text(value: Any) -> str:
     return re.sub(r"[^a-z0-9\u3400-\u9fff]", "", str(value or "").casefold())
+
+
+def _match_text(value: Any) -> str:
+    return re.sub(r"[^a-z0-9\u3400-\u9fff]+", " ", str(value or "").casefold()).strip()
+
+
+def _subject_matches(subject_text: str, query: str) -> bool:
+    subject = _CROSS_LISTING_RE.sub(" ", subject_text)
+    for _, pattern in _MARKET_PATTERNS:
+        subject = pattern.sub(" ", subject)
+    subject = _match_text(subject)
+    wanted = _match_text(query)
+    if not subject or not wanted:
+        return False
+    return re.search(rf"(?<![a-z0-9]){re.escape(wanted)}(?![a-z0-9])", subject) is not None
 
 
 def _source_rank(constraint: IdentityConstraint) -> int:
