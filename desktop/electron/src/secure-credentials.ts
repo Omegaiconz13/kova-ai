@@ -15,6 +15,9 @@ const ENV_CREDENTIALS = new Set([
   ...providers.flatMap((provider) => provider.api_key_env ? [provider.api_key_env] : []),
   "TUSHARE_TOKEN",
   "GILDATA_TOKEN",
+  "ANTHROPIC_AUTH_TOKEN",
+  "GH_TOKEN",
+  "GITHUB_TOKEN",
 ]);
 
 const PLACEHOLDER_VALUES = new Set([

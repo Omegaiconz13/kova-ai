@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -477,3 +478,20 @@ def test_model_discovery_for_local_provider_skips_public_only_guard(
     assert "qwen2.5:32b" in result.models
     assert seen == ["http://localhost:11434/v1/models"]
     assert calls and "transport" in calls[0]
+
+
+def test_desktop_credential_allowlist_covers_secret_names() -> None:
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "desktop"
+        / "electron"
+        / "src"
+        / "secure-credentials.ts"
+    ).read_text(encoding="utf-8")
+    explicit = set(re.findall(r'"([A-Z][A-Z0-9_]+)"', source))
+    catalog_keys = {
+        item["api_key_env"]
+        for item in discovery.provider_catalog()
+        if item.get("api_key_env")
+    }
+    assert secret_names() <= explicit | catalog_keys
