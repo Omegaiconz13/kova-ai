@@ -127,7 +127,12 @@ class FactorReturnFit:
             name. Includes :data:`MARKET_FACTOR` as the intercept.
         t_statistics: Coefficient t-statistics on the same index.
         residuals: Per-asset specific return, indexed by asset.
-        r_squared: Fraction of the cross-sectional return variance explained.
+        r_squared: Weighted fraction of the cross-sectional return variance
+            explained, ``1 - sum(w * r**2) / sum(w * (y - y_bar_w)**2)`` where
+            ``w`` is the regression weight (square-root market cap when
+            ``market_caps`` is supplied, one otherwise), ``r`` the residual
+            and ``y_bar_w`` the weighted mean return. For an unweighted fit
+            this is the ordinary R-squared.
         observations: Assets in the regression.
     """
 
@@ -417,6 +422,10 @@ def cross_sectional_factor_returns(
     The coefficients are that date's factor returns. Weighting is by square-root
     market cap when caps are supplied, which is the standard choice: it respects
     that small-cap residuals are noisier without letting megacaps set the fit.
+    The reported ``r_squared`` is the weighted R-squared of that fit (weighted
+    residual sum of squares over the weighted total sum of squares), so a
+    cap-weighted regression reports its own explained variance rather than an
+    unweighted one.
 
     Args:
         returns: Asset returns for the date being explained, indexed by asset.
@@ -498,10 +507,10 @@ def cross_sectional_factor_returns(
     with np.errstate(divide="ignore", invalid="ignore"):
         t_stats = np.where(standard_errors > 0, coefficients / standard_errors, np.nan)
 
-    total_variance = float(np.sum((y - y.mean()) ** 2))
-    r_squared = (
-        1.0 - float(residuals @ residuals) / total_variance if total_variance > 0 else np.nan
-    )
+    weighted_mean = float(np.sum(weights * y) / np.sum(weights))
+    weighted_total = float(np.sum(weights * (y - weighted_mean) ** 2))
+    weighted_rss = float(weighted_residuals @ weighted_residuals)
+    r_squared = 1.0 - weighted_rss / weighted_total if weighted_total > 0 else np.nan
 
     return FactorReturnFit(
         date=date,

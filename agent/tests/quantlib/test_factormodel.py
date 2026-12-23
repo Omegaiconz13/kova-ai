@@ -334,6 +334,35 @@ def test_cap_weighting_changes_the_fit_toward_the_larger_names():
     assert weighted.factor_returns[MARKET_FACTOR] > unweighted.factor_returns[MARKET_FACTOR]
 
 
+def test_weighted_fit_reports_weighted_r_squared():
+    rng = np.random.default_rng(11)
+    index = _assets(200)
+    exposures = pd.DataFrame({"value": rng.normal(0, 1, 200)}, index=index)
+    returns = pd.Series(rng.normal(0, 0.01, 200), index=index)
+    caps = pd.Series(np.r_[np.full(20, 1e12), np.full(180, 1e8)], index=index)
+    returns.iloc[:20] += 0.05
+
+    fit = cross_sectional_factor_returns(returns, exposures, market_caps=caps)
+
+    weights = np.sqrt(caps.to_numpy())
+    y = returns.to_numpy()
+    weighted_mean = float(np.sum(weights * y) / np.sum(weights))
+    weighted_tss = float(np.sum(weights * (y - weighted_mean) ** 2))
+    residuals = fit.residuals.to_numpy()
+    weighted_rss = float(np.sum(weights * residuals**2))
+    assert fit.r_squared == pytest.approx(1.0 - weighted_rss / weighted_tss)
+    assert 0.0 <= fit.r_squared <= 1.0
+    # The unweighted R² of the same residuals is not the fit's R² (it was -5.12).
+    unweighted_tss = float(np.sum((y - y.mean()) ** 2))
+    assert 1.0 - float(residuals @ residuals) / unweighted_tss < 0.0
+
+    unweighted = cross_sectional_factor_returns(returns, exposures)
+    unweighted_residuals = unweighted.residuals.to_numpy()
+    assert unweighted.r_squared == pytest.approx(
+        1.0 - float(unweighted_residuals @ unweighted_residuals) / unweighted_tss
+    )
+
+
 def test_collinear_exposures_are_rejected_not_silently_pseudo_inverted():
     rng = np.random.default_rng(12)
     index = _assets(100)
