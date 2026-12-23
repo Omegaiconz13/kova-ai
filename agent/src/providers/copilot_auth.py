@@ -112,14 +112,11 @@ def _client_options(token: str | None = None) -> dict[str, Any]:
     return {"github_token": token} if token else {}
 
 
-def get_copilot_auth_status() -> tuple[bool, str]:
-    """Return the official SDK's authentication status.
+_auth_status_probe_lock = threading.Lock()
+_auth_status_probe: tuple[threading.Thread, queue.Queue[Any]] | None = None
 
-    Returns:
-        The authentication flag and status message, login name, or reason the SDK check failed.
-    """
-    result: queue.Queue[Any] = queue.Queue(maxsize=1)
 
+def _run_auth_status_check(result: queue.Queue[Any]) -> None:
     async def check() -> tuple[bool, str]:
         try:
             from copilot import CopilotClient
@@ -135,21 +132,47 @@ def get_copilot_auth_status() -> tuple[bool, str]:
                 status.statusMessage or status.login or "not authenticated"
             )
 
-    def run() -> None:
-        try:
-            result.put(asyncio.run(check()))
-        except Exception as exc:
-            result.put((False, f"{type(exc).__name__}: {exc}"))
-
-    thread = threading.Thread(target=run, daemon=True)
-    thread.start()
-    thread.join(timeout=_AUTH_STATUS_TIMEOUT_S)
-    if thread.is_alive():
-        return False, "Copilot auth status check timed out"
     try:
-        return result.get_nowait()
+        result.put(asyncio.run(check()))
+    except Exception as exc:
+        result.put((False, f"{type(exc).__name__}: {exc}"))
+
+
+def get_copilot_auth_status() -> tuple[bool, str]:
+    """Return the official SDK's authentication status.
+
+    A timed-out probe stays registered so repeated calls reuse the same daemon
+    thread instead of abandoning a new one on every check.
+
+    Returns:
+        The authentication flag and status message, login name, or reason the SDK check failed.
+    """
+    global _auth_status_probe
+
+    with _auth_status_probe_lock:
+        probe = _auth_status_probe
+        if probe is None or not probe[0].is_alive():
+            result: queue.Queue[Any] = queue.Queue(maxsize=1)
+            thread = threading.Thread(
+                target=_run_auth_status_check, args=(result,), daemon=True
+            )
+            probe = (thread, result)
+            _auth_status_probe = probe
+            thread.start()
+    thread, result = probe
+    try:
+        value = result.get(timeout=_AUTH_STATUS_TIMEOUT_S)
     except queue.Empty:
+        if thread.is_alive():
+            return False, "Copilot auth status check timed out"
+        with _auth_status_probe_lock:
+            if _auth_status_probe is probe:
+                _auth_status_probe = None
         return False, "Copilot auth status check returned no result"
+    with _auth_status_probe_lock:
+        if _auth_status_probe is probe:
+            _auth_status_probe = None
+    return value
 
 
 @dataclass
