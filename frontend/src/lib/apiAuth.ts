@@ -53,6 +53,7 @@ export async function withAuthTicket(url: string, signal?: AbortSignal): Promise
       headers: authHeaders(),
       signal: controller.signal,
     });
+    if (timedOut) throw new Error("Timed out obtaining SSE ticket");
     if (!res.ok) {
       throw new Error(`Failed to obtain SSE ticket (HTTP ${res.status})`);
     }
