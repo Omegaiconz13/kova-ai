@@ -30,6 +30,11 @@ class _PathState:
         # File size after this process's last append; a different size means
         # the file changed outside this state, so ``last_seq`` is re-derived.
         self.known_size: Optional[int] = None
+        # Set when the owning session directory is removed so a stale writer
+        # cannot recreate it.
+        self.deleted = False
+        # Byte ranges of the latest checkpoint line per turn, for in-place replacement.
+        self.checkpoints: Dict[str, tuple[int, int, int]] = {}
 
 
 _PATH_STATES: Dict[str, _PathState] = {}
@@ -43,6 +48,19 @@ def _path_state(path: Path) -> _PathState:
         if state is None:
             state = _PATH_STATES[key] = _PathState()
         return state
+
+
+def mark_thread_deleted(path: Path) -> None:
+    """Remember that a thread's directory was removed so stale writers cannot recreate it.
+
+    Args:
+        path: Path of the removed thread log.
+    """
+    state = _path_state(Path(path))
+    with state.lock:
+        state.deleted = True
+        state.known_size = None
+        state.checkpoints.clear()
 
 
 def _encode_record(record: Mapping[str, Any]) -> bytes:
@@ -90,9 +108,17 @@ class ThreadLog:
         data = _validate_payload(item_type, payload)
         state = self._state
         with state.lock:
+            if state.deleted:
+                if not self.path.parent.exists():
+                    raise FileNotFoundError(f"Thread directory was removed: {self.path.parent}")
+                state.deleted = False
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self._writer_lock() as log:
                 needs_separator = self._sync_seq(state)
+                if item_type == "checkpoint" and not needs_separator:
+                    replaced = self._replace_checkpoint_locked(log, state, turn_id, data)
+                    if replaced is not None:
+                        return replaced
                 item = ThreadItem(
                     seq=state.last_seq + 1,
                     ts=float(self._clock()),
@@ -101,22 +127,94 @@ class ThreadLog:
                     data=data,
                 )
                 encoded = _encode_record(item.to_dict())
+                log.seek(0, os.SEEK_END)
+                start = log.tell()
                 if needs_separator:
                     # Separate a torn tail so it cannot swallow the new record.
                     log.write(b"\n")
-                log.seek(0, os.SEEK_END)
+                    start += 1
                 log.write(encoded)
                 log.flush()
                 os.fsync(log.fileno())
                 state.known_size = log.tell()
                 state.last_seq = item.seq
+                if item_type == "checkpoint":
+                    state.checkpoints[turn_id] = (start, state.known_size, item.seq)
         return item
+
+    def _replace_checkpoint_locked(
+        self, log, state: _PathState, turn_id: str, data: Dict[str, Any]
+    ) -> Optional[ThreadItem]:
+        """Replace the turn's latest checkpoint line in place, preserving its sequence."""
+        entry = state.checkpoints.get(turn_id)
+        if entry is None:
+            entry = self._find_checkpoint(log, turn_id)
+            if entry is None:
+                return None
+            state.checkpoints[turn_id] = entry
+        start, end, seq = entry
+        log.seek(0, os.SEEK_END)
+        file_size = log.tell()
+        if start < 0 or end < start or end > file_size:
+            state.checkpoints.pop(turn_id, None)
+            return None
+        tail = b""
+        if end < file_size:
+            log.seek(end)
+            tail = log.read(file_size - end)
+        item = ThreadItem(
+            seq=seq,
+            ts=float(self._clock()),
+            turn_id=turn_id,
+            type="checkpoint",
+            data=data,
+        )
+        encoded = _encode_record(item.to_dict())
+        log.seek(start)
+        log.write(encoded)
+        if tail:
+            log.write(tail)
+        log.truncate(start + len(encoded) + len(tail))
+        log.flush()
+        os.fsync(log.fileno())
+        delta = len(encoded) - (end - start)
+        new_end = start + len(encoded)
+        state.known_size = new_end + len(tail)
+        state.checkpoints[turn_id] = (start, new_end, seq)
+        for other, (other_start, other_end, other_seq) in list(state.checkpoints.items()):
+            if other != turn_id and other_start >= end:
+                state.checkpoints[other] = (other_start + delta, other_end + delta, other_seq)
+        return item
+
+    def _find_checkpoint(self, log, turn_id: str) -> Optional[tuple[int, int, int]]:
+        """Locate the latest checkpoint line for a turn in the open log."""
+        log.seek(0)
+        offset = 0
+        found = None
+        for raw_line in log:
+            start = offset
+            offset += len(raw_line)
+            if b'"checkpoint"' not in raw_line:
+                continue
+            try:
+                record = json.loads(raw_line.decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if (
+                isinstance(record, dict)
+                and record.get("type") == "checkpoint"
+                and record.get("turn_id") == turn_id
+                and _is_int(record.get("seq"))
+            ):
+                found = (start, offset, record["seq"])
+        return found
 
     @contextmanager
     def _writer_lock(self):
         """Open the log and serialize appends across processes when supported."""
         created = not self.path.exists()
-        with self.path.open("a+b") as log:
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o666)
+        with os.fdopen(fd, "r+b") as log:
             if fcntl is not None:
                 fcntl.flock(log.fileno(), fcntl.LOCK_EX)
             try:
@@ -137,9 +235,11 @@ class ThreadLog:
             size = self.path.stat().st_size
         except FileNotFoundError:
             state.known_size = None
+            state.checkpoints.clear()
             return False
         if size == state.known_size:
             return False
+        state.checkpoints.clear()
         last_seq = 0
         ends_with_newline = True
         with self.path.open("rb") as log:

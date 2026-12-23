@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from src.session.models import Attempt, Message, Session
 from src.session.replay import project_turn
-from src.session.thread import THREAD_FILENAME, ThreadLog
+from src.session.thread import THREAD_FILENAME, ThreadLog, mark_thread_deleted
 
 logger = logging.getLogger(__name__)
 
@@ -131,14 +131,19 @@ class SessionStore:
             session_id: Session ID.
 
         Returns:
-            True if the directory existed and removal was attempted, otherwise False.
+            True if the session directory was removed, otherwise False.
         """
         session_dir = self._session_dir(session_id)
         if not session_dir.exists():
             return False
         import shutil
 
-        shutil.rmtree(session_dir, ignore_errors=True)
+        try:
+            shutil.rmtree(session_dir)
+        except OSError as exc:
+            logger.warning("Could not delete session %s: %s", session_id, exc)
+            return False
+        mark_thread_deleted(self.thread_path(session_id))
         return True
 
     def list_sessions(self, limit: int = 50) -> List[Session]:

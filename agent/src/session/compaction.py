@@ -68,6 +68,7 @@ class ContextCompactor:
         self.learned_context_window = None
         self.compacted_to_tokens = None
         self.tool_schema_tokens = 0
+        self._session_id = ""
 
     def update_tool_schemas(self, tools: list) -> None:
         """Include the current registry schemas in the next compaction decision.
@@ -126,9 +127,12 @@ class ContextCompactor:
             current_iter: Iteration reported to the hook and explicit-threshold summarizer.
             session_id: Session ID passed to the PreCompact hook.
         """
+        self._session_id = session_id
         threshold = self.threshold_override()
         if threshold is None:
-            self._compact_to_budget(messages, run_dir, trace, iteration, current_iter)
+            self._compact_to_budget(
+                messages, run_dir, trace, iteration, current_iter, session_id=session_id,
+            )
             return
         pending = self.replay._readonly_replay_visibility_pending
         tokens = estimate_tokens(messages)
@@ -159,6 +163,7 @@ class ContextCompactor:
         current_iter: int,
         *,
         force: bool = False,
+        session_id: str = "",
     ) -> None:
         """Run the compaction layers the prompt has actually grown into."""
         budget = self._context_budget(messages)
@@ -166,7 +171,11 @@ class ContextCompactor:
         if tokens > budget.micro_at or force:
             decision = self.hook(
                 "PreCompact",
-                {"session_id": getattr(self, "_session_id", ""), "iteration": current_iter, "prompt_tokens": tokens},
+                {
+                    "session_id": session_id or self._session_id,
+                    "iteration": current_iter,
+                    "prompt_tokens": tokens,
+                },
             )
             if decision is not None and decision.denied:
                 logger.info("PreCompact hook refused compaction: %s", decision.reason)
@@ -195,8 +204,11 @@ class ContextCompactor:
                 "Auto compact triggered: %s real tokens > %s (window %s from %s)",
                 tokens, budget.compact_at, budget.window, budget.source,
             )
+            before = self._prompt_tokens(messages)
             self.auto_compact(messages, run_dir, trace, iteration=current_iter)
-            self.compacted_to_tokens = self._prompt_tokens(messages)
+            after = self._prompt_tokens(messages)
+            if after < before:
+                self.compacted_to_tokens = after
 
     def recover_context_overflow(
         self,
@@ -306,12 +318,10 @@ class ContextCompactor:
             )
             if self.should_stop():
                 return
-            if (summary_resp.content or "").strip():
-                summary = summary_resp.content
-            elif not summary:
-                # An empty first summary folds nothing: those turns would vanish unnoted.
+            if not (summary_resp.content or "").strip():
+                # An empty reply folds nothing: those turns would vanish unnoted.
                 break
-            # An empty update keeps the summary it was asked to update.
+            summary = summary_resp.content
             folded += 1
         if folded < len(chunks):
             # The unfolded turns leave the conversation either way; say so (#2467, #2491).
