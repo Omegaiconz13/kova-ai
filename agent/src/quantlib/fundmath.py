@@ -40,7 +40,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import brentq, newton
 
-from src.entities.cashflow import CashFlow, CashFlowSeries
+from src.entities.cashflow import CashFlow, CashFlowSeries, normalize_kind
 from src.entities.models import normalize_date
 
 __all__ = [
@@ -919,6 +919,13 @@ def fund_multiples(
 # ---------------------------------------------------------------------------
 
 
+def _kind_labels(kinds: Iterable[str]) -> set[str]:
+    """Normalize a kind label or iterable of labels into a set."""
+    if isinstance(kinds, str):
+        return {normalize_kind(kinds)}
+    return {normalize_kind(kind) for kind in kinds}
+
+
 def preferred_return_amount(
     series: CashFlowSeries,
     *,
@@ -927,13 +934,23 @@ def preferred_return_amount(
     compounding: str = DEFAULT_PREFERRED_COMPOUNDING,
     days_per_year: float = DEFAULT_DAYS_PER_YEAR,
     contribution_kinds: Iterable[str] = CONTRIBUTION_KINDS,
+    distribution_kinds: Iterable[str] = DISTRIBUTION_KINDS,
 ) -> float:
-    """Preferred return owed to LPs, accrued per contribution from its own date.
+    """Preferred return owed to LPs, accrued on unreturned contributed capital.
 
-    Accruing each draw separately matters: a fund that called half its capital
-    three years after the first close owes materially less hurdle than one that
+    Each contribution accrues from its own date until the measurement date or
+    until distributions return that capital, whichever comes first. Accruing
+    each draw separately matters: a fund that called half its capital three
+    years after the first close owes materially less hurdle than one that
     called everything on day one, and a single fund-level ``years`` figure
     cannot express that.
+
+    Capital is returned oldest-first: distributions in ``distribution_kinds``
+    retire outstanding contributions in date order, and only the part of a
+    distribution above unreturned capital is profit. Interim distributions
+    therefore stop the hurdle on the returned dollars from their payment date,
+    so capital already returned to LPs does not keep accruing a preferred
+    return.
 
     Args:
         series: The cash flows.
@@ -945,6 +962,10 @@ def preferred_return_amount(
             ``rate * years``.
         days_per_year: Day basis for the year fraction.
         contribution_kinds: Kind labels counted as capital in.
+        distribution_kinds: Kind labels counted as capital returned to LPs.
+            Distributions dated after ``as_of`` are ignored; distributions
+            beyond unreturned capital are profit and leave the accrual base
+            unchanged.
 
     Returns:
         The preferred return owed, as a positive magnitude excluding the return
@@ -973,23 +994,44 @@ def preferred_return_amount(
     else:
         measurement = normalize_date(as_of, field_name="as_of")
 
-    contributions = tuple(series.filter(kind=contribution_kinds))
+    contribution_labels = _kind_labels(contribution_kinds)
+    distribution_labels = _kind_labels(distribution_kinds)
+    contributions = tuple(flow for flow in series if flow.kind in contribution_labels)
     if not contributions:
         return 0.0
-
-    total = 0.0
     for flow in contributions:
-        years = (measurement - flow.date).days / days_per_year
-        if years < 0.0:
+        if flow.date > measurement:
             raise ValueError(
                 f"contribution on {flow.date} is after as_of={measurement}; a "
                 "preferred return cannot accrue backwards"
             )
-        principal = -flow.amount
+
+    def accrue(principal: float, start: _dt.date, end: _dt.date) -> float:
+        years = (end - start).days / days_per_year
         if compounding == "compound":
-            total += principal * ((1.0 + rate) ** years - 1.0)
-        else:
-            total += principal * rate * years
+            return principal * ((1.0 + rate) ** years - 1.0)
+        return principal * rate * years
+
+    outstanding: list[tuple[_dt.date, float]] = []
+    total = 0.0
+    for flow in series:
+        if flow.kind in contribution_labels:
+            principal = -flow.amount
+            if principal > 0.0:
+                outstanding.append((flow.date, principal))
+        elif flow.kind in distribution_labels and flow.date <= measurement:
+            returned = flow.amount
+            for index, (start, principal) in enumerate(outstanding):
+                if returned <= 0.0:
+                    break
+                retired = min(returned, principal)
+                if retired > 0.0:
+                    total += accrue(retired, start, flow.date)
+                    outstanding[index] = (start, principal - retired)
+                    returned -= retired
+    for start, principal in outstanding:
+        if principal > 0.0:
+            total += accrue(principal, start, measurement)
     return total
 
 
@@ -1254,7 +1296,7 @@ def european_waterfall(
     """Run a European whole-of-fund waterfall over an actual cash-flow series.
 
     Contributed capital and the distributable amount are read off the series,
-    and the preferred return is accrued per contribution by
+    and the preferred return is accrued on unreturned contributed capital by
     :func:`preferred_return_amount`. The split itself is
     :func:`waterfall_split`.
 
@@ -1298,6 +1340,7 @@ def european_waterfall(
         compounding=compounding,
         days_per_year=days_per_year,
         contribution_kinds=contribution_kinds,
+        distribution_kinds=distribution_kinds,
     )
     return waterfall_split(
         distributable,
@@ -2012,8 +2055,8 @@ def american_waterfall(
     """Run a deal-by-deal (American) waterfall.
 
     Each deal is its own miniature fund: its own contributed capital, its own
-    preferred return accrued from its own contribution dates, and its own
-    return-of-capital / preferred / catch-up / carry-split tiers, computed by
+    preferred return accrued on its own unreturned contributed capital, and its
+    own return-of-capital / preferred / catch-up / carry-split tiers, computed by
     calling :func:`european_waterfall` once per deal with that deal's own
     series. Nothing about the tier mechanics is reimplemented here -- a
     single-deal call to this function reproduces :func:`european_waterfall`
@@ -2109,7 +2152,7 @@ def _pooled_entitlement(
 
     This is the entitlement side of a clawback test: pool every deal's
     contributions and distributions, accrue one preferred return over the
-    pooled contribution schedule, and run one :func:`waterfall_split`.
+    pooled unreturned contributed capital, and run one :func:`waterfall_split`.
 
     Residual value is summed *per deal* -- via :func:`residual_value` called
     once on each deal's own series -- rather than read off the pooled series
@@ -2151,6 +2194,7 @@ def _pooled_entitlement(
         compounding=compounding,
         days_per_year=days_per_year,
         contribution_kinds=contribution_kinds,
+        distribution_kinds=distribution_kinds,
     )
     return waterfall_split(
         distributed + residual,
