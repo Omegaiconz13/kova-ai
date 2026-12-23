@@ -713,6 +713,14 @@ export function buildSampleTrades(now: Date = new Date()): TradeExecution[] {
   return trades.sort((left, right) => Date.parse(left.closedAt) - Date.parse(right.closedAt));
 }
 
+export function isSampleTrade(trade: TradeExecution): boolean {
+  return trade.id.startsWith("sample-");
+}
+
+export function isSampleJournal(trades: TradeExecution[]): boolean {
+  return trades.length > 0 && trades.every(isSampleTrade);
+}
+
 // ── AI reflection prompt ───────────────────────────────────────
 
 function money(value: number): string {

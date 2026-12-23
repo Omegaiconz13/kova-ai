@@ -21,6 +21,7 @@ import {
   computeMetrics,
   createTradeId,
   dayKey,
+  isSampleJournal,
   JOURNAL_EVENT,
   JOURNAL_NOTES_KEY,
   JOURNAL_STORAGE_KEY,
@@ -143,12 +144,16 @@ export function JournalPage() {
   function loadSample() {
     const sample = buildSampleTrades();
     const replaced = trades.length;
+    const replacingSample = isSampleJournal(trades);
     if (replaced > 0) {
-      const confirmed = window.confirm(
-        `Load ${sample.length} sample trades? This replaces your ${replaced} saved journal trade${replaced === 1 ? "" : "s"}. A backup of the current journal is saved first.`,
-      );
+      const message = replacingSample
+        ? backup
+          ? `Reload ${sample.length} sample trades? This replaces the current sample journal. Your saved backup of ${backup.trades.length} journal trade${backup.trades.length === 1 ? "" : "s"} stays untouched.`
+          : `Reload ${sample.length} sample trades? This replaces the current sample journal.`
+        : `Load ${sample.length} sample trades? This replaces your ${replaced} saved journal trade${replaced === 1 ? "" : "s"}. A backup of the current journal is saved first.`;
+      const confirmed = window.confirm(message);
       if (!confirmed) return;
-      setBackup(saveJournalBackup(trades));
+      if (!replacingSample) setBackup(saveJournalBackup(trades));
     }
     setTrades(sample);
     setSelectedDay(null);
@@ -158,9 +163,13 @@ export function JournalPage() {
       setMonth(new Date(closed.getFullYear(), closed.getMonth(), 1));
     }
     toast.success(
-      replaced > 0
-        ? `Loaded ${sample.length} sample trades. Previous journal backed up.`
-        : `Loaded ${sample.length} sample trades.`,
+      replaced === 0
+        ? `Loaded ${sample.length} sample trades.`
+        : replacingSample
+          ? backup
+            ? `Loaded ${sample.length} sample trades. Backup kept.`
+            : `Loaded ${sample.length} sample trades.`
+          : `Loaded ${sample.length} sample trades. Previous journal backed up.`,
     );
   }
 
