@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { FactorResearchPanel } from "../FactorResearchPanel";
 import type { FactorReportPayload, FactorResult } from "@/lib/api";
+import { echarts } from "@/lib/echarts";
 
 // No canvas in jsdom: stub the echarts instance contract so chart init is a
 // no-op and only the DOM around the charts is asserted here.
@@ -124,12 +125,33 @@ describe("FactorResearchPanel", () => {
     render(<FactorResearchPanel report={{ exists: false, factors: [], ic_correlation: null }} />);
     expect(screen.getByText("No factor analysis results are available for this run.")).toBeInTheDocument();
   });
+
+  it("downsamples long IC series instead of returning every row", () => {
+    const ic_series = Array.from({ length: 600 }, (_, index) => ({
+      date: `2024-${String(Math.floor(index / 28) + 1).padStart(2, "0")}-${String((index % 28) + 1).padStart(2, "0")}`,
+      ic: 0.01,
+    }));
+    render(<FactorResearchPanel report={makeReport({ factors: [makeFactor({ ic_series })] })} />);
+
+    const charts = vi.mocked(echarts.init).mock.results
+      .map((result) => result.value as { setOption: ReturnType<typeof vi.fn> })
+      .filter((chart) => chart?.setOption?.mock?.calls?.length);
+    const icChart = charts.find((chart) => {
+      const option = chart.setOption.mock.calls[0]?.[0] as { series?: Array<{ name?: string }> } | undefined;
+      return option?.series?.[0]?.name === "Daily IC";
+    });
+    expect(icChart).toBeDefined();
+    const option = icChart!.setOption.mock.calls[0][0] as { xAxis: { data: string[] } };
+    expect(option.xAxis.data.length).toBeLessThanOrEqual(501);
+    expect(option.xAxis.data.length).toBeGreaterThan(1);
+  });
 });
 
 describe("FactorResearchPanel circular-import safety", () => {
   it("loads standalone via dynamic import without importing RunDetail first", async () => {
     // RunCardPanel/RunCardStat now live in components/run/RunCard, so this module
     // no longer imports pages/RunDetail (which imports this module back).
+    vi.resetModules();
     const mod = await import("@/components/charts/FactorResearchPanel");
     expect(mod.FactorResearchPanel).toBeTypeOf("function");
   });

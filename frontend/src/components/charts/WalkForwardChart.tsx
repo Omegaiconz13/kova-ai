@@ -3,6 +3,7 @@ import i18n from "@/i18n";
 import type { ValidationData } from "@/lib/api";
 import { getChartTheme } from "@/lib/chart-theme";
 import { echarts } from "@/lib/echarts";
+import { escapeHtml } from "@/lib/escapeHtml";
 import { useThemeDark } from "@/lib/theme-store";
 
 type WalkForwardWindow = NonNullable<ValidationData["walk_forward"]>["windows"][number];
@@ -36,7 +37,10 @@ export function WalkForwardChart({ windows, height = 200 }: Props) {
         formatter: (params: any) => {
           if (!Array.isArray(params) || !params.length) return "";
           const w = windows[params[0].dataIndex];
-          let html = `<b>${w ? `${w.start} ~ ${w.end}` : params[0].axisValue}</b>`;
+          const label = w
+            ? `${escapeHtml(String(w.start))} ~ ${escapeHtml(String(w.end))}`
+            : escapeHtml(String(params[0].axisValue));
+          let html = `<b>${label}</b>`;
           for (const p of params) {
             const suffix = p.seriesName === returnName ? "%" : "";
             html += `<br/>${p.marker} ${p.seriesName}: <b>${Number(p.value).toFixed(2)}${suffix}</b>`;

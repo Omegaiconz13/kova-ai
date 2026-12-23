@@ -34,8 +34,12 @@ export function DistributionChart({
     const t = getChartTheme();
     const chart = echarts.init(ref.current);
 
-    let lo = Math.min(markerValue, ...samples);
-    let hi = Math.max(markerValue, ...samples);
+    let lo = markerValue;
+    let hi = markerValue;
+    for (const sample of samples) {
+      if (sample < lo) lo = sample;
+      if (sample > hi) hi = sample;
+    }
     if (lo === hi) { lo -= 0.5; hi += 0.5; }
     const binCount = Math.min(60, Math.max(20, Math.round(Math.sqrt(samples.length))));
     const binWidth = (hi - lo) / binCount;

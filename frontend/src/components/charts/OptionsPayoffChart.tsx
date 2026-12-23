@@ -4,6 +4,7 @@ import type { ExpiryCurve } from "@/lib/options";
 import { getChartTheme } from "@/lib/chart-theme";
 import { getPnlColors } from "@/lib/pnl-colors";
 import { abbreviateNum } from "@/lib/formatters";
+import { escapeHtml } from "@/lib/escapeHtml";
 import { useChartLifecycle } from "@/hooks/useChartLifecycle";
 
 interface Props {
@@ -65,7 +66,7 @@ export function OptionsPayoffChart({ curve, entrySpot, breakevens, comparisonCur
             const pnlText = Number.isFinite(pnlNum)
               ? pnlNum.toLocaleString(undefined, { maximumFractionDigits: 2 })
               : "–";
-            return `${entry.marker} ${entry.seriesName}: <b>${pnlText}</b>`;
+            return `${entry.marker} ${escapeHtml(String(entry.seriesName))}: <b>${pnlText}</b>`;
           });
           return `<b>${Number(spotVal).toLocaleString()}</b><br/>${values.join("<br/>")}`;
         },

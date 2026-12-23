@@ -16,6 +16,7 @@ const GREEN = "#3b9b8f";
 const SLATE = "#8f98a6";
 
 function num(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -94,8 +95,69 @@ export function getStrategyReportIdentity(run: RunData): ReportIdentity {
   };
 }
 
-function rollingSharpe(rows: Array<Record<string, string>>, window = 20): Array<number | null> {
-  const returns = rows.map((row) => num(row.ret));
+const CRYPTO_SOURCES = new Set(["okx", "ccxt", "binance", "nobitex", "wallex"]);
+const A_SHARE_SOURCES = new Set(["tushare", "gildata", "akshare", "baostock", "tencent", "eastmoney", "sina", "futu"]);
+
+function normalizeInterval(interval: string): string {
+  const token = interval.trim();
+  if (token === "1M") return token;
+  const lower = token.toLowerCase();
+  if (lower === "1w") return "1W";
+  if (lower === "1m" || lower === "5m" || lower === "15m" || lower === "30m") return lower;
+  if (lower === "1h" || lower === "4h" || lower === "1d") return lower.toUpperCase();
+  return token;
+}
+
+function annualizationFactor(run: RunData): number {
+  const annualisation = run.run_card?.annualisation as { bars_per_year?: unknown } | undefined;
+  const saved = num(annualisation?.bars_per_year);
+  if (saved != null && saved > 0) return saved;
+
+  const backtest = (run.run_card?.backtest || {}) as Record<string, unknown>;
+  const interval = normalizeInterval(String(backtest.interval || "1D"));
+  if (interval === "1W") return 52;
+  if (interval === "1M") return 12;
+
+  const source = String(backtest.source || "").trim().toLowerCase();
+  const tradingDays = CRYPTO_SOURCES.has(source) ? 365 : source === "mt5" ? 260 : 252;
+  if (interval === "1D") return tradingDays;
+
+  const intervalHours: Record<string, number> = {
+    "1m": 1 / 60,
+    "5m": 5 / 60,
+    "15m": 15 / 60,
+    "30m": 0.5,
+    "1H": 1,
+    "4H": 4,
+  };
+  const hours = intervalHours[interval];
+  if (!hours) return 252;
+  const sessionHours = CRYPTO_SOURCES.has(source) || source === "mt5"
+    ? 24
+    : A_SHARE_SOURCES.has(source)
+      ? 4
+      : source === "india_broker"
+        ? 6.25
+        : source === "b3_cotahist"
+          ? 7
+          : 6.5;
+  return tradingDays * Math.ceil(sessionHours / hours);
+}
+
+function rollingSharpe(
+  rows: Array<Record<string, string>>,
+  window = 20,
+  periodsPerYear = 252,
+): Array<number | null> {
+  const returns = rows.map((row, index) => {
+    const ret = num(row.ret);
+    if (ret != null) return ret;
+    if (index === 0) return null;
+    const equity = num(row.equity);
+    const previous = num(rows[index - 1].equity);
+    if (equity == null || previous == null || previous === 0) return null;
+    return equity / previous - 1;
+  });
   return returns.map((_, index) => {
     if (index + 1 < window) return null;
     const sample = returns
@@ -106,7 +168,7 @@ function rollingSharpe(rows: Array<Record<string, string>>, window = 20): Array<
     const variance = sample.reduce((sum, value) => sum + (value - mean) ** 2, 0)
       / Math.max(1, sample.length - 1);
     const std = Math.sqrt(variance);
-    return std > 0 ? (mean / std) * Math.sqrt(252) : 0;
+    return std > 0 ? (mean / std) * Math.sqrt(periodsPerYear) : 0;
   });
 }
 
@@ -138,6 +200,7 @@ export function StrategyResearchDashboard({ run }: { run: RunData }) {
   }, [run.artifacts_equity_csv, run.equity_curve]);
   const trades = runTrades(run);
   const identity = useMemo(() => getStrategyReportIdentity(run), [run]);
+  const periodsPerYear = useMemo(() => annualizationFactor(run), [run]);
 
   useEffect(() => {
     const nodes = [navRef.current, riskRef.current, tradesRef.current];
@@ -177,7 +240,7 @@ export function StrategyResearchDashboard({ run }: { run: RunData }) {
     });
 
     const drawdown = equityRows.map((row) => num(row.drawdown));
-    const sharpe = rollingSharpe(equityRows);
+    const sharpe = rollingSharpe(equityRows, 20, periodsPerYear);
     riskChart.setOption({
       backgroundColor: "transparent",
       tooltip: { trigger: "axis" },
@@ -215,7 +278,7 @@ export function StrategyResearchDashboard({ run }: { run: RunData }) {
       if (frame != null) cancelAnimationFrame(frame);
       charts.forEach((chart) => chart.dispose());
     };
-  }, [dark, equityRows, trades, timeMode]);
+  }, [dark, equityRows, trades, timeMode, periodsPerYear]);
 
   // This dashboard is built around a classic equity-curve backtest. A
   // portfolio-construction / risk-snapshot run (risk_xray, rebalance_notes)
