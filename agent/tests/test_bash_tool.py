@@ -102,6 +102,7 @@ def _install_fake_popen(monkeypatch: pytest.MonkeyPatch, popen: _FakePopen) -> N
         "fakeroot pkill -f python",
         "systemd-run --scope pkill -f python",
         "ps aux | grep python | xargs kill",
+        "(ps aux | grep python) | xargs kill",
     ],
 )
 def test_rejects_broad_python_process_termination(
@@ -142,6 +143,10 @@ def test_rejects_broad_python_process_termination(
         "journalctl -u x | grep python",
         "grep python README.md",
         "find . -name 'notes.md'",
+        "pgrep -f python; docker kill app",
+        "ps -C python3 -o pid=; docker kill app",
+        "docker kill app",
+        "kubectl delete pod app",
     ],
 )
 def test_allows_non_broad_process_commands(

@@ -36,6 +36,7 @@ _LAUNCHERS = frozenset({
     "start-stop-daemon", "screen", "tmux", "srun", "mpirun", "ionice", "fakeroot",
     "chronic", "systemd-run",
 })
+_CONTAINER_CLIS = frozenset({"docker", "podman", "kubectl", "ctr", "nerdctl", "crictl"})
 _FIND_EXEC_FLAGS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 _PYTHON_LOOKUP_COMMANDS = frozenset({"grep", "egrep", "fgrep", "rg"})
 
@@ -335,7 +336,7 @@ def _scan_ps(args: list[str], flags: _KillFlags) -> None:
             flags.pipeline_lookup = True
 
 
-def _scan_indirect_kills(args: list[str], flags: _KillFlags) -> None:
+def _scan_indirect_kills(args: list[str], flags: _KillFlags, *, container: bool = False) -> None:
     """Record kill and lookup verbs found among a launcher's argument words."""
     for position, word in enumerate(args):
         base = _command_base(word)
@@ -344,7 +345,7 @@ def _scan_indirect_kills(args: list[str], flags: _KillFlags) -> None:
             flags.pipeline_kill = True
             if any(_is_python_name(arg) for arg in rest):
                 flags.kill_python = True
-        elif base == "kill":
+        elif base == "kill" and not container:
             flags.kill_command = True
             flags.pipeline_kill = True
         elif base in ("pgrep", "pidof"):
@@ -440,7 +441,7 @@ def _analyze_command(
             pending.append((script, powershell_mode))
         return
     if base in _LAUNCHERS:
-        _scan_indirect_kills(args, flags)
+        _scan_indirect_kills(args, flags, container=base in _CONTAINER_CLIS)
         for position, word in enumerate(args):
             if base == "find":
                 if word in _FIND_EXEC_FLAGS and position + 1 < len(args):
@@ -509,7 +510,7 @@ def _analyze(command: str, flags: _KillFlags, *, powershell_mode: bool = False) 
                     if flags.pipeline_lookup and flags.pipeline_kill:
                         flags.pipeline_kill_python = True
                     words = []
-                if token is not _PIPE:
+                if token is _SEP:
                     flags.pipeline_lookup = False
                     flags.pipeline_kill = False
                 skip_next = False
