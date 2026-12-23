@@ -34,6 +34,7 @@ export function useChartLifecycle(
   const dark = useThemeDark();
   const language = useSyncExternalStore(subscribeLanguage, getLanguage);
   const resource = useRef<{ node: HTMLDivElement; chart: ReturnType<typeof echarts.init>; observer: ResizeObserver; frame: number | null } | null>(null);
+  const initialized = useRef(false);
   const dispose = () => {
     const current = resource.current;
     if (!current) return;
@@ -64,13 +65,14 @@ export function useChartLifecycle(
   };
   useEffect(() => dispose, []);
   useEffect(() => {
-    if (!resource.current || resource.current.node === ref.current) return;
+    if (!initialized.current || resource.current?.node === ref.current) return;
     const chart = ensureChart();
     if (chart) chart.setOption(buildOption(), { notMerge: true });
   });
   useEffect(() => {
     const chart = ensureChart();
     if (!chart) return;
+    initialized.current = true;
     // Replace options so removed legs/series cannot survive a parameter edit.
     chart.setOption(buildOption(), { notMerge: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps

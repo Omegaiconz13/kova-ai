@@ -59,3 +59,14 @@ it("re-initializes the chart when the container node changes with stable deps", 
   page.unmount();
   expect(chart.dispose).toHaveBeenCalledTimes(2);
 });
+it("re-initializes the chart when the container disappears and returns with stable deps", () => {
+  const page = render(<Plot visible value={1} />);
+  expect(chart.init).toHaveBeenCalledTimes(1);
+  page.rerender(<Plot visible={false} value={1} />);
+  expect(chart.dispose).toHaveBeenCalledTimes(1);
+  page.rerender(<Plot visible value={1} />);
+  expect(chart.init).toHaveBeenCalledTimes(2);
+  expect(chart.setOption).toHaveBeenLastCalledWith({ series: [{ data: [1] }] }, { notMerge: true });
+  page.unmount();
+  expect(chart.dispose).toHaveBeenCalledTimes(2);
+});
