@@ -152,6 +152,7 @@ function makeNative(
       let ctx: NativeIndicatorContext | null = null;
       let inputs: Record<string, InputValue> = { ...defaultInputs };
       let meta: unknown = null;
+      let metaRequest = 0;
       const emit = () => {
         if (!ctx) return;
         const bars = ctx.bars();
@@ -162,12 +163,14 @@ function makeNative(
         start(context, initialInputs) {
           ctx = context;
           inputs = { ...defaultInputs, ...initialInputs };
+          meta = null;
           emit();
           if (loadMeta) {
             const current = context;
+            const request = ++metaRequest;
             void loadMeta(current)
               .then((value) => {
-                if (ctx !== current) return;
+                if (ctx !== current || request !== metaRequest) return;
                 meta = value;
                 emit();
               })
@@ -1364,11 +1367,11 @@ function registerGexHeatmap(): void {
       const load = async () => {
         if (loading) return;
         loading = true;
-        lastLoadAt = Date.now();
         try {
           const payload = await feedGet<{ ok?: boolean; strikes?: Array<{ strike: number; netGex: number }>; underlyingPrice?: number }>(
             `/api/markets/feed/gex?symbol=${encodeURIComponent(ctx.symbol)}`,
           );
+          lastLoadAt = Date.now();
           if (stopped || payload.ok === false || !Array.isArray(payload.strikes) || !payload.strikes.length) {
             ctx.setStatus("idle");
             return;
