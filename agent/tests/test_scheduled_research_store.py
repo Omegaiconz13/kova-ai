@@ -20,6 +20,7 @@ from src.scheduled_research.models import (
     validate_timezone,
 )
 from src.scheduled_research.store import CorruptStoreError, ScheduledResearchJobStore
+from tests.module_os_helpers import patch_module_os
 
 
 # ---------------------------------------------------------------------------
@@ -428,10 +429,10 @@ class TestAtomicJsonSave:
             def __exit__(self, *exc):
                 return self._handle.__exit__(*exc)
 
-        monkeypatch.setattr(
-            store_module.os,
-            "fdopen",
-            lambda fd, mode: ShortWriter(real_fdopen(fd, mode)),
+        patch_module_os(
+            monkeypatch,
+            store_module,
+            fdopen=lambda fd, mode: ShortWriter(real_fdopen(fd, mode)),
         )
         store.upsert(_make_job("short-write"))
 
@@ -450,7 +451,7 @@ class TestAtomicJsonSave:
         def fail_fsync(fd):
             raise OSError("disk full")
 
-        monkeypatch.setattr(store_module.os, "fsync", fail_fsync)
+        patch_module_os(monkeypatch, store_module, fsync=fail_fsync)
         with pytest.raises(OSError, match="disk full"):
             store.upsert(_make_job("replacement"))
 
