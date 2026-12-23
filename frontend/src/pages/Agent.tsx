@@ -14,7 +14,7 @@ import { useSessionsStore } from "@/stores/sessions";
 import { BackgroundTasks } from "@/components/chat/BackgroundTasks";
 import { useSSE } from "@/hooks/useSSE";
 import { useLlmUsageCounter } from "@/hooks/useLlmUsageCounter";
-import { ApiError, AUTH_REQUIRED_MESSAGE, api, isAuthRequiredError, isQueuedMessage, type GoalSnapshot, type MandateProposal, type MandateCommitted, type ScheduledResearchProposal, type LiveAction, type LiveHalted, type LLMSettings, type SessionModelSelection, type ThreadDisplayItem } from "@/lib/api";
+import { ApiError, AUTH_REQUIRED_MESSAGE, api, isAuthRequiredError, isQueuedMessage, type GoalSnapshot, type MandateProposal, type MandateCommitted, type ScheduledResearchProposal, type LiveAction, type LiveHalted, type LLMSettings, type SessionModelSelection, type ThreadDisplayItem, type LiveBrokerStatus, type LiveStatus } from "@/lib/api";
 import {
   addQueuedInput,
   applyThreadEvent,
@@ -261,6 +261,50 @@ function liveItemsFromThread(items: ThreadDisplayItem[]): LiveItem[] {
     });
   }
   return rebuilt;
+}
+
+/** Stamp a rebuilt proposal as committed when an unexpired mandate matches its broker and profile. */
+function activeMandateCommit(
+  proposal: MandateProposal,
+  brokers: LiveBrokerStatus[],
+): MandateCommitted | null {
+  const broker = (proposal.account?.broker || "").trim().toLowerCase();
+  if (!broker) return null;
+  for (const entry of brokers) {
+    const mandate = entry?.mandate;
+    if (!mandate || mandate.expired || !mandate.expires_at) continue;
+    const expires = Date.parse(mandate.expires_at);
+    if (!Number.isFinite(expires) || expires <= Date.now()) continue;
+    const mandateBroker = (mandate.broker || entry.auth?.broker || "").trim().toLowerCase();
+    if (mandateBroker !== broker) continue;
+    const limits = mandate.limits;
+    const maxOrder = Number(limits?.max_order_notional_usd);
+    const dailyCap = Number(limits?.max_trades_per_day);
+    if (!Number.isFinite(maxOrder) || !Number.isFinite(dailyCap)) continue;
+    const profile = proposal.profiles.find((candidate) => (
+      Number(candidate.max_order_usd) === maxOrder
+      && Number(candidate.daily_trade_cap) === dailyCap
+    ));
+    if (!profile) continue;
+    return {
+      broker: mandate.broker || proposal.account?.broker,
+      selected_ordinal: profile.ordinal,
+      max_order_usd: maxOrder,
+      daily_trade_cap: dailyCap,
+      expires_at: mandate.expires_at,
+    };
+  }
+  return null;
+}
+
+function withLiveMandateCommits(items: LiveItem[], status: LiveStatus): LiveItem[] {
+  const brokers = Array.isArray(status?.brokers) ? status.brokers : [];
+  if (!brokers.length) return items;
+  return items.map((item) => {
+    if (item.kind !== "proposal" || item.committed) return item;
+    const committed = activeMandateCommit(item.proposal, brokers);
+    return committed ? { ...item, committed } : item;
+  });
 }
 
 function liveItemIdentity(item: LiveItem): string {
@@ -669,7 +713,12 @@ export function Agent() {
       );
       const previews = new Map(previewEntries);
       const projectLines = projectChangesFromThread(thread.items);
-      const threadLiveItems = liveItemsFromThread(thread.items);
+      let threadLiveItems = liveItemsFromThread(thread.items);
+      if (threadLiveItems.some((item) => item.kind === "proposal")) {
+        const liveStatus = await api.getLiveStatus().catch(() => null);
+        if (genRef.current !== gen) return false;
+        if (liveStatus) threadLiveItems = withLiveMandateCommits(threadLiveItems, liveStatus);
+      }
       let latestRuntimeIdentity: RuntimeIdentity | null = null;
       for (const item of thread.items) {
         if (item.type === "turn_start" && (item.provider || item.model)) {

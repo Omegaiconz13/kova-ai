@@ -18,6 +18,7 @@ export function ProjectAttachControl({ sessionId, refreshKey }: { sessionId: str
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
+  const loadedFor = useRef<string | null>(null);
 
   const load = useCallback(() => {
     const id = ++request.current;
@@ -25,6 +26,7 @@ export function ProjectAttachControl({ sessionId, refreshKey }: { sessionId: str
       .then(() => api.getSessionProject(sessionId))
       .then((result) => {
         if (request.current === id) {
+          loadedFor.current = sessionId;
           setAttached(result.project ?? null);
           setError(null);
         }
@@ -35,11 +37,16 @@ export function ProjectAttachControl({ sessionId, refreshKey }: { sessionId: str
   }, [sessionId, t]);
 
   useEffect(() => {
+    if (loadedFor.current !== sessionId) {
+      loadedFor.current = null;
+      setAttached(null);
+      setBusy(false);
+    }
     setError(null);
     setProjects(null);
     setChoice("");
     load();
-  }, [load, refreshKey]);
+  }, [load, refreshKey, sessionId]);
 
   function openPicker() {
     setError(null);
@@ -57,6 +64,7 @@ export function ProjectAttachControl({ sessionId, refreshKey }: { sessionId: str
     try {
       const result = await api.setSessionProject(sessionId, projectId);
       if (request.current !== id) return;
+      loadedFor.current = sessionId;
       setAttached(result.project ?? null);
       setProjects(null);
       setChoice("");

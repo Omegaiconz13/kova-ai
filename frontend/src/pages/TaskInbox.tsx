@@ -548,7 +548,7 @@ export function TaskInbox() {
                   </select>
                 </label>
                 <label>
-                  {t("inbox.operator" as never, { defaultValue: "Operator" })}
+                  {t("inbox.operator", { defaultValue: "Operator" })}
                   <select className={field} name="operator">
                     <option value="abs_gte">|x| ≥</option>
                     <option value="gte">≥</option>

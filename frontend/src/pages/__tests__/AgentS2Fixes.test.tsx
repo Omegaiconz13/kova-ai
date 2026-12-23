@@ -79,6 +79,85 @@ const goalSnapshot = {
   evidence_count: 0,
 };
 
+const steadyProfile = {
+  ordinal: 1,
+  label: "Steady",
+  universe: ["AAPL"],
+  max_order_usd: 250,
+  daily_trade_cap: 2,
+  leverage: "none",
+  instruments: ["equity"],
+};
+
+const balancedProfile = {
+  ordinal: 2,
+  label: "Balanced",
+  universe: ["AAPL"],
+  max_order_usd: 750,
+  daily_trade_cap: 5,
+  leverage: "none",
+  instruments: ["equity"],
+};
+
+function mandateProposalPage(profiles: Record<string, unknown>[]) {
+  const at = Date.parse("2026-12-01T00:00:00Z") / 1000;
+  const proposal = {
+    type: "mandate.proposal",
+    proposal_id: `mp_${"a".repeat(32)}`,
+    session_id: "session-one",
+    intent_normalized: "tech, ~$5000",
+    account: { broker: "robinhood", type: "cash", funded_by: "user" },
+    ceilings_ref: "caps_1",
+    profiles,
+  };
+  return {
+    session_id: "session-one",
+    has_more: false,
+    cursor: 2,
+    items: [
+      { seq: 1, ts: at, turn_id: "turn-1", type: "user", content: "set up" },
+      {
+        seq: 2, ts: at + 1, turn_id: "turn-1", type: "tool_result",
+        tool_call_id: "c1", name: "propose_mandate_profiles", status: "ok",
+        content: JSON.stringify(proposal),
+      },
+    ],
+  };
+}
+
+function liveStatusWithMandate(overrides: {
+  broker?: string;
+  expired?: boolean;
+  expiresAt?: string;
+} = {}) {
+  const broker = overrides.broker ?? "robinhood";
+  return {
+    global_halted: false,
+    brokers: [
+      {
+        auth: { broker, oauth_token_present: true, is_live_broker: true },
+        runner: { broker, alive: false },
+        halted: false,
+        mandate: {
+          broker,
+          account_ref: "acct-1",
+          created_at: "2026-12-01T00:00:00Z",
+          expires_at: overrides.expiresAt ?? "2999-01-01T00:00:00Z",
+          expired: overrides.expired ?? false,
+          limits: {
+            max_order_notional_usd: 750,
+            max_total_exposure_usd: 1000,
+            max_leverage: 1,
+            max_trades_per_day: 5,
+            allowed_instruments: ["equity"],
+            account_funding_usd: 1000,
+          },
+        },
+      },
+    ],
+  };
+}
+
 describe("Agent S2 fixes", () => {
   beforeAll(async () => { await i18n.changeLanguage("en"); });
 
@@ -280,5 +359,55 @@ describe("Agent S2 fixes", () => {
     expect(await screen.findByText("tech, ~$5000")).toBeInTheDocument();
     expect(screen.getByText("Weekly momentum review")).toBeInTheDocument();
     expect(screen.getByText("order rejected")).toBeInTheDocument();
+  });
+
+  it("renders a committed mandate as the active badge when history rebuilds its proposal", async () => {
+    apiMock.getSessionThread.mockResolvedValue(mandateProposalPage([steadyProfile, balancedProfile]));
+    apiMock.getLiveStatus.mockResolvedValue(liveStatusWithMandate());
+
+    await renderSession();
+
+    expect(await screen.findByText(i18n.t("mandate.mandateActive", { id: "#2" }))).toBeInTheDocument();
+    expect(screen.getByText(/≤\$750\/order/)).toBeInTheDocument();
+    expect(apiMock.getLiveStatus).toHaveBeenCalled();
+    expect(screen.queryByText("tech, ~$5000")).toBeNull();
+    expect(screen.queryByRole("button", { name: i18n.t("mandate.commit", { label: "Steady" }) })).toBeNull();
+    expect(screen.queryByRole("button", { name: i18n.t("mandate.commit", { label: "Balanced" }) })).toBeNull();
+  });
+
+  it("keeps the rebuilt proposal actionable when the matching mandate is expired", async () => {
+    apiMock.getSessionThread.mockResolvedValue(mandateProposalPage([steadyProfile, balancedProfile]));
+    apiMock.getLiveStatus.mockResolvedValue(liveStatusWithMandate({
+      expired: true,
+      expiresAt: "2020-01-01T00:00:00Z",
+    }));
+
+    await renderSession();
+
+    expect(await screen.findByText("tech, ~$5000")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: i18n.t("mandate.commit", { label: "Steady" }) })).toBeEnabled();
+    expect(screen.queryByText(i18n.t("mandate.mandateActive", { id: "#2" }))).toBeNull();
+  });
+
+  it("keeps the rebuilt proposal actionable when the active mandate is another broker's", async () => {
+    apiMock.getSessionThread.mockResolvedValue(mandateProposalPage([steadyProfile, balancedProfile]));
+    apiMock.getLiveStatus.mockResolvedValue(liveStatusWithMandate({ broker: "ibkr" }));
+
+    await renderSession();
+
+    expect(await screen.findByText("tech, ~$5000")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: i18n.t("mandate.commit", { label: "Steady" }) })).toBeEnabled();
+    expect(screen.queryByText(i18n.t("mandate.mandateActive", { id: "#2" }))).toBeNull();
+  });
+
+  it("keeps the rebuilt proposal actionable when live status cannot be read", async () => {
+    apiMock.getSessionThread.mockResolvedValue(mandateProposalPage([steadyProfile, balancedProfile]));
+    apiMock.getLiveStatus.mockRejectedValue(new Error("offline"));
+
+    await renderSession();
+
+    expect(await screen.findByText("tech, ~$5000")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: i18n.t("mandate.commit", { label: "Steady" }) })).toBeEnabled();
+    expect(screen.queryByText(i18n.t("mandate.mandateActive", { id: "#2" }))).toBeNull();
   });
 });

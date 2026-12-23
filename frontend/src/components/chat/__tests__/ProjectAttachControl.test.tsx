@@ -77,6 +77,43 @@ describe("ProjectAttachControl", () => {
     expect(screen.queryByText("No project")).toBeNull();
   });
 
+  it("drops the previous session's project when the new session's read fails", async () => {
+    apiMock.getSessionProject
+      .mockResolvedValueOnce({ project: pinned })
+      .mockRejectedValueOnce(new Error("offline"));
+    const { rerender } = render(
+      <MemoryRouter><ProjectAttachControl sessionId="s1" refreshKey={0} /></MemoryRouter>,
+    );
+    expect(await screen.findByRole("link", { name: "Momentum study" })).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter><ProjectAttachControl sessionId="s2" refreshKey={0} /></MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    expect(await screen.findByText("No project")).toBeInTheDocument();
+    expect(apiMock.getSessionProject).toHaveBeenLastCalledWith("s2");
+    expect(screen.queryByRole("link", { name: "Momentum study" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Detach" })).toBeNull();
+  });
+
+  it("shows the new session's project after switching sessions", async () => {
+    apiMock.getSessionProject
+      .mockResolvedValueOnce({ project: pinned })
+      .mockResolvedValueOnce({ project: { ...pinned, project_id: "prj_2", name: "Value tilt" } });
+    const { rerender } = render(
+      <MemoryRouter><ProjectAttachControl sessionId="s1" refreshKey={0} /></MemoryRouter>,
+    );
+    expect(await screen.findByRole("link", { name: "Momentum study" })).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter><ProjectAttachControl sessionId="s2" refreshKey={0} /></MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("link", { name: "Value tilt" })).toHaveAttribute("href", "/projects/prj_2");
+    expect(screen.queryByRole("link", { name: "Momentum study" })).toBeNull();
+  });
+
   it("asks the user to wait when the session is busy", async () => {
     apiMock.getSessionProject.mockResolvedValue({ project: pinned });
     apiMock.setSessionProject.mockRejectedValue(new ApiError("Cannot change the project while a turn is running", 409));
