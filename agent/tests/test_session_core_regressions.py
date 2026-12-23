@@ -504,6 +504,25 @@ def test_recent_trash_copy_from_live_process_is_kept(tmp_path: Path) -> None:
     assert not dead.exists()
 
 
+def test_staging_an_old_session_dir_resets_its_trash_age(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "sessions")
+    session = store.create_session(Session(title="old"))
+    session_dir = tmp_path / "sessions" / session.session_id
+    old = time.time() - 3600
+    os.utime(session_dir, (old, old))
+
+    def sweep_and_fail() -> None:
+        SessionStore(tmp_path / "sessions")
+        staged = list((tmp_path / "sessions" / ".trash").iterdir())
+        assert len(staged) == 1
+        raise RuntimeError("index purge failed")
+
+    with pytest.raises(RuntimeError, match="index purge failed"):
+        store.delete_session(session.session_id, before_destroy=sweep_and_fail)
+
+    assert (session_dir / "session.json").exists()
+
+
 # K11-AF5: a deleted session must not be resurrected by migration or a full thread read.
 def test_deleted_session_is_not_resurrected_by_migration(tmp_path: Path, monkeypatch) -> None:
     service = _service(tmp_path, monkeypatch)
@@ -601,3 +620,34 @@ def test_streaming_checkpoints_replace_instead_of_growing_quadratically(tmp_path
     checkpoints = [item for item in runtime.thread.read() if item.type == "checkpoint"]
     assert len(checkpoints) == 1
     assert runtime.thread.path.stat().st_size < 12_000
+
+
+def test_checkpoint_updates_never_rewrite_committed_records(tmp_path: Path) -> None:
+    log = ThreadLog(tmp_path / "thread.jsonl")
+    log.append("turn_start", "t1", prompt="go")
+    log.append("checkpoint", "t1", content="first")
+    log.append("tool_result", "t1", tool_call_id="c1", name="bash", content="ok", status="ok")
+    committed = log.path.read_bytes()
+
+    log.append("checkpoint", "t1", content="second, longer checkpoint text")
+    assert log.path.read_bytes() == committed
+
+    items = log.read()
+    checkpoints = [item for item in items if item.type == "checkpoint"]
+    assert len(checkpoints) == 1
+    assert checkpoints[0].get("content") == "second, longer checkpoint text"
+    assert [item.type for item in items] == ["turn_start", "checkpoint", "tool_result"]
+    assert items[2].get("content") == "ok"
+
+    log.append("turn_end", "t1", status="completed")
+    assert not (tmp_path / "thread-checkpoints.json").exists()
+    assert [item.get("content") for item in log.read() if item.type == "checkpoint"] == ["first"]
+
+
+def test_corrupt_checkpoint_sidecar_falls_back_to_the_log(tmp_path: Path) -> None:
+    log = ThreadLog(tmp_path / "thread.jsonl")
+    log.append("checkpoint", "t1", content="first")
+    log.append("checkpoint", "t1", content="second")
+    (tmp_path / "thread-checkpoints.json").write_text("{not json", encoding="utf-8")
+
+    assert [item.get("content") for item in log.read() if item.type == "checkpoint"] == ["first"]

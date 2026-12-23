@@ -218,6 +218,12 @@ class SessionStore:
             logger.warning("Could not delete session %s: %s", session_id, exc)
             raise SessionDeleteError(f"Could not delete session {session_id}") from exc
         try:
+            # Renaming keeps the directory's old mtime; the sweep's grace period
+            # must measure how long the entry has been staged, not its age.
+            os.utime(staged, None)
+        except OSError:
+            logger.warning("Could not refresh staged session timestamp %s", staged, exc_info=True)
+        try:
             before_destroy()
         except BaseException:
             try:
