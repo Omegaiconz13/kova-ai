@@ -11,6 +11,7 @@
 // `TradeExecution`. Each round trip gets a stable `externalId`, which is what
 // stops a second sync from adding the same trade twice.
 
+import { fetchWithTimeout } from "@/lib/api";
 import { authHeaders } from "@/lib/apiAuth";
 import { round2, type TradeExecution, type TradeSide } from "./journal";
 
@@ -95,19 +96,20 @@ export class BrokerBridgeError extends Error {
 const BRIDGE_TIMEOUT_MS = 50_000;
 
 async function bridgeFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), BRIDGE_TIMEOUT_MS);
   let response: Response;
   try {
     // Call the backend proxy, not the loopback bridge directly, so an offline
     // bridge does not produce a failed browser request and console error.
-    response = await fetch(`/api/journal/broker${path}`, {
-      ...init,
-      signal: controller.signal,
-      headers: { "content-type": "application/json", ...authHeaders(), ...(init?.headers ?? {}) },
-    });
-  } catch {
-    if (controller.signal.aborted) {
+    response = await fetchWithTimeout(
+      `/api/journal/broker${path}`,
+      {
+        ...init,
+        headers: { "content-type": "application/json", ...authHeaders(), ...(init?.headers ?? {}) },
+      },
+      BRIDGE_TIMEOUT_MS,
+    );
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
       throw new BrokerBridgeError(
         `The broker bridge did not answer within ${BRIDGE_TIMEOUT_MS / 1000} seconds. Check the bridge window for the broker error.`,
         "timeout",
@@ -119,8 +121,6 @@ async function bridgeFetch<T>(path: string, init?: RequestInit): Promise<T> {
       "bridge_offline",
       0,
     );
-  } finally {
-    clearTimeout(timer);
   }
   const text = await response.text();
   let body: unknown = null;

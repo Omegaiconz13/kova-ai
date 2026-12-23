@@ -63,12 +63,12 @@ def _expected(alpha: str, panel: dict[str, pd.DataFrame]) -> pd.DataFrame:
         mod = importlib.import_module("src.factors.zoo.alpha101.alpha_067")
         adv20 = ts_mean(v, 20)
         lhs = rank(h - ts_min(h, 2))
-        rhs = rank(ts_corr(mod._ind_neutralize(vw, panel), mod._ind_neutralize(adv20, panel), 6))
+        rhs = rank(ts_corr(mod.ind_neutralize(vw, panel), mod.ind_neutralize(adv20, panel), 6))
         return _power(lhs, rhs) * -1.0
     if alpha == "069":
         mod = importlib.import_module("src.factors.zoo.alpha101.alpha_069")
         adv20 = ts_mean(v, 20)
-        lhs = rank(ts_max(delta(mod._ind_neutralize(vw, panel), 3), 5))
+        lhs = rank(ts_max(delta(mod.ind_neutralize(vw, panel), 3), 5))
         mix = c * 0.490655 + vw * (1.0 - 0.490655)
         rhs = ts_rank(ts_corr(mix, adv20, 5), 9)
         return _power(lhs, rhs) * -1.0
@@ -76,7 +76,7 @@ def _expected(alpha: str, panel: dict[str, pd.DataFrame]) -> pd.DataFrame:
         mod = importlib.import_module("src.factors.zoo.alpha101.alpha_070")
         adv50 = ts_mean(v, 50)
         lhs = rank(delta(vw, 1))
-        rhs = ts_rank(ts_corr(mod._ind_neutralize(c, panel), adv50, 18), 18)
+        rhs = ts_rank(ts_corr(mod.ind_neutralize(c, panel), adv50, 18), 18)
         return _power(lhs, rhs) * -1.0
     if alpha == "078":
         adv40 = ts_mean(v, 40)
@@ -88,7 +88,7 @@ def _expected(alpha: str, panel: dict[str, pd.DataFrame]) -> pd.DataFrame:
         mod = importlib.import_module("src.factors.zoo.alpha101.alpha_080")
         adv10 = ts_mean(v, 10)
         mix = o * 0.868128 + h * (1.0 - 0.868128)
-        signed = np.sign(delta(mod._ind_neutralize(mix, panel), 4).to_numpy(dtype=np.float64, na_value=np.nan))
+        signed = np.sign(delta(mod.ind_neutralize(mix, panel), 4).to_numpy(dtype=np.float64, na_value=np.nan))
         lhs = rank(pd.DataFrame(signed, index=c.index, columns=c.columns))
         rhs = ts_rank(ts_corr(h, adv10, 5), 6)
         return _power(lhs, rhs) * -1.0
@@ -102,7 +102,7 @@ def _expected(alpha: str, panel: dict[str, pd.DataFrame]) -> pd.DataFrame:
         mod = importlib.import_module("src.factors.zoo.alpha101.alpha_090")
         adv40 = ts_mean(v, 40)
         lhs = rank(c - ts_max(c, 5))
-        rhs = ts_rank(ts_corr(mod._ind_neutralize(adv40, panel), l, 5), 3)
+        rhs = ts_rank(ts_corr(mod.ind_neutralize(adv40, panel), l, 5), 3)
         return _power(lhs, rhs) * -1.0
     if alpha == "094":
         adv60 = ts_mean(v, 60)

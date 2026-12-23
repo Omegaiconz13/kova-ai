@@ -658,7 +658,7 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
         elif intraday:
             ms -= (ms - offset_ms) % base_ms
         if intraday and _bar_volume(row) == 0:
-            close_ms = _session_close_ms(ms, exchange_tz, session)
+            close_ms = _session_close_ms(ms, tz_name or exchange_tz, session)
             if close_ms is not None and ms >= close_ms:
                 continue
         if daily:

@@ -224,6 +224,46 @@ kova-ai/
 - **Broker bridge** (`tools/broker-bridge`): read-only broker snapshots from the LuxAlgo broker SDK.
 - **Backend additions**: `LSE Data` market loader and provider, `/api/markets/{bars,quote,quotes}` routes for chart data, `/api/journal/broker/{brokers,sync}` routes and related settings.
 
+<!-- BEGIN GENERATED broker-capability-matrix -->
+
+### Broker support at a glance
+
+<details>
+<summary>Compare read-only, paper and live support by broker</summary>
+
+**Read** means a dedicated read-only profile. **Sim** means paper orders through a broker sandbox or local simulation. **Live** means live orders under a mandate.
+
+Yes indicates a declared capability. A dash means no matching profile is declared.
+
+| Broker | Read | Sim | Live |
+| --- | :---: | :---: | :---: |
+| alpaca | Yes | Yes | Yes |
+| binance | Yes | Yes | Yes |
+| dhan | Yes | Yes | — |
+| etoro | Yes | Yes | Yes |
+| futu | Yes | Yes | Yes |
+| ibkr | Yes | — | — |
+| kis | Yes | Yes | — |
+| longbridge | Yes | Yes | — |
+| mstock | Yes | — | — |
+| mt5 | Yes | Yes | Yes |
+| okx | Yes | Yes | Yes |
+| openalgo | Yes | — | — |
+| robinhood | Yes | — | Yes |
+| scalable | Yes | — | — |
+| shoonya | Yes | Yes | — |
+| tiger | Yes | Yes | Yes |
+| toss | Yes | — | — |
+| trading212 | Yes | — | — |
+| upbit | Yes | Yes | — |
+| zerodha | Yes | Yes | — |
+
+</details>
+
+[Full permissions by profile](guides/portfolio-and-brokers.md#full-broker-permissions)
+
+<!-- END GENERATED broker-capability-matrix -->
+
 See [guides/capabilities.md](guides/capabilities.md), [guides/cli-and-api.md](guides/cli-and-api.md), [guides/mcp.md](guides/mcp.md) and [guides/portfolio-and-brokers.md](guides/portfolio-and-brokers.md) for the full upstream reference.
 
 ## ⚙️ Configuration

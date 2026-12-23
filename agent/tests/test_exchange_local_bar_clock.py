@@ -73,6 +73,10 @@ def test_every_intraday_loader_labels_through_the_shared_helper():
             inspect.getsource(sys.modules[klass.__module__])
             for klass in cls.__mro__ if klass.__module__.startswith("backtest.")
         )
+        if "_fetch_bars" in source:
+            from backtest.loaders import _udf
+
+            source += inspect.getsource(_udf)
         assert "label_intraday_bars" in source, f"{name} serves intraday bars without the shared clock"
     from src.data_gateway import history_source
 

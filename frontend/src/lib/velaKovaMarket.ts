@@ -6,6 +6,7 @@
  */
 
 import { loadTrades, saveTrades, type TradeExecution } from "@/lib/journal";
+import { fetchWithTimeout } from "@/lib/api";
 import { authHeaders } from "@/lib/apiAuth";
 
 export const WATCHLIST_KEY = "kova_vela_watchlist_v2";
@@ -207,27 +208,15 @@ export function timeAgo(ms: number): string {
 }
 
 export async function fetchJson<T>(url: string, timeoutMs = 7000): Promise<T> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) throw new Error(`Request failed (${response.status})`);
-    return (await response.json()) as T;
-  } finally {
-    window.clearTimeout(timer);
-  }
+  const response = await fetchWithTimeout(url, {}, timeoutMs);
+  if (!response.ok) throw new Error(`Request failed (${response.status})`);
+  return (await response.json()) as T;
 }
 
 async function fetchApiJson<T>(path: string, timeoutMs = 12_000): Promise<T> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(path, { headers: authHeaders(), signal: controller.signal });
-    if (!response.ok) throw new Error(`Request failed (${response.status})`);
-    return (await response.json()) as T;
-  } finally {
-    window.clearTimeout(timer);
-  }
+  const response = await fetchWithTimeout(path, { headers: authHeaders() }, timeoutMs);
+  if (!response.ok) throw new Error(`Request failed (${response.status})`);
+  return (await response.json()) as T;
 }
 
 function hashString(value: string): number {
@@ -370,18 +359,13 @@ export type LseQuotesResponse = {
 };
 
 async function fetchLseJson<T>(path: string, timeoutMs: number): Promise<T> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(path, {
-      signal: controller.signal,
-      headers: { Accept: "application/json", ...authHeaders() },
-    });
-    if (!response.ok) throw new Error(`LSE Data request failed (${response.status})`);
-    return (await response.json()) as T;
-  } finally {
-    window.clearTimeout(timer);
-  }
+  const response = await fetchWithTimeout(
+    path,
+    { headers: { Accept: "application/json", ...authHeaders() } },
+    timeoutMs,
+  );
+  if (!response.ok) throw new Error(`LSE Data request failed (${response.status})`);
+  return (await response.json()) as T;
 }
 
 export function fetchLseBars(

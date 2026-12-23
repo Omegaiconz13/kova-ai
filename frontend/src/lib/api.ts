@@ -55,6 +55,39 @@ async function performRequest<T>(
   }
 }
 
+/** Fetch with a deadline covering headers and body; the caller's signal still cancels. */
+export async function fetchWithTimeout(
+  input: string,
+  init: RequestInit = {},
+  timeoutMs = 12_000,
+): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const external = init.signal;
+  const onAbort = () => controller.abort(external?.reason);
+  if (external) {
+    if (external.aborted) controller.abort(external.reason);
+    else external.addEventListener("abort", onAbort, { once: true });
+  }
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (timedOut && !external?.aborted) {
+      const timeout = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s.`);
+      timeout.name = "TimeoutError";
+      throw timeout;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    external?.removeEventListener("abort", onAbort);
+  }
+}
+
 export async function downloadGeneratedReport(reportId: string, filename: string): Promise<void> {
   const blob = await performRequest(`/api/reports/${encodeURIComponent(reportId)}`, { headers: authHeaders() }, (response) => response.blob());
   const url = URL.createObjectURL(blob);

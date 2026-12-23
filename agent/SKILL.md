@@ -184,7 +184,7 @@ Use `load_skill(name)` to access full methodology docs with code templates.
 ### Research projects
 A research project keeps ideas (hypotheses, strategies, factors), versioned notes and the runs behind them across sessions, under `~/.vibe-trading/projects/`. Over MCP, `project` searches ideas with their per-regime evidence (evidence-gated by default: a strategy with missing or insufficient regime evidence is never recommended), reads notes and compares or exports their revisions; `project_write` only adapts a stored strategy or rebuilds its evidence from local runs. Projects, ideas and notes are created from the Web UI (`/projects`), the `vibe-trading project` CLI or a chat session. Load the `research-projects` skill for the workflow.
 
-## Available MCP Tools (76)
+## Available MCP Tools (84)
 
 | Tool | Description | API Key |
 |------|-------------|---------|
@@ -206,6 +206,14 @@ A research project keeps ideas (hypotheses, strategies, factors), versioned note
 | `analyze_options_payoff` | Multi-leg payoff, shared spot/IV scenarios and P&L deltas against `baseline_index` | None |
 | `pattern_recognition` | Detect chart patterns (H&S, double top, etc.) | None |
 | `get_market_data` | Fetch OHLCV data (auto-detect + ordered fallback across 26 sources) | None* |
+| `chart_state` | Instrument, quote and bar summary for a chart symbol | None |
+| `chart_bars` | Normalized OHLCV bars from the unified market feed | None |
+| `footprint` | Recent-trade footprint buckets for the latest bars | None |
+| `gex_report` | Dealer gamma exposure by strike for a US equity or index | None |
+| `derivatives` | Funding, open interest and mark price for a crypto symbol | None |
+| `liquidations` | Estimated liquidation clusters from OHLCV and leverage tiers | None |
+| `liquidation_levels` | Compact liquidation-level list for chart overlays | None |
+| `screener` | Scan a symbol universe for momentum, RSI and volume flags | None |
 | `get_fund_flow` | Capital fund-flow (main/retail net inflow) | None* |
 | `get_dragon_tiger` | Dragon-tiger list (龙虎榜) top buyer/seller seats | None* |
 | `get_northbound_flow` | Northbound (Stock Connect) net flow | None* |

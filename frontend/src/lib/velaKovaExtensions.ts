@@ -28,7 +28,7 @@ import {
   type SeriesPoint,
   type SeriesSpec,
 } from "@luxalgo/vela/plugin";
-import { authHeaders } from "@/lib/apiAuth";
+import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
 
 const GREEN = "#22C55E";
 const RED = "#E50914";
@@ -1070,15 +1070,7 @@ export function liquidationColumns(bars: readonly OHLCV[], step: number): Heatma
 }
 
 async function feedGet<T>(path: string, timeoutMs = 12_000): Promise<T> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(path, { headers: authHeaders(), signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return (await response.json()) as T;
-  } finally {
-    window.clearTimeout(timer);
-  }
+  return fetchJsonWithTimeout<T>(path, {}, timeoutMs);
 }
 
 function registerLiquidationHeatmap(): void {

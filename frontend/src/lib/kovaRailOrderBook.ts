@@ -8,7 +8,7 @@
  */
 
 import type { WidgetContext } from "@luxalgo/vela/plugin";
-import { authHeaders } from "@/lib/apiAuth";
+import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
 import { KOVA_MARKET_EVENT, bareSymbol, el, formatPrice } from "@/lib/velaKovaMarket";
 
 type DepthPayload = {
@@ -36,15 +36,7 @@ function readActive(ctx: WidgetContext): string {
 }
 
 async function feedGet<T>(path: string): Promise<T> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 8_000);
-  try {
-    const response = await fetch(path, { headers: authHeaders(), signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return (await response.json()) as T;
-  } finally {
-    window.clearTimeout(timer);
-  }
+  return fetchJsonWithTimeout<T>(path, {}, 8_000);
 }
 
 export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {

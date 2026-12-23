@@ -6,6 +6,8 @@
  * fallback returns HTTP 200 HTML for unknown paths).
  */
 
+import { fetchWithTimeout } from "@/lib/api";
+
 export class LandingApiError extends Error {
   status: number;
   code?: string;
@@ -27,24 +29,22 @@ type FetchOptions = {
 
 async function fetchJson<T>(path: string, options: FetchOptions = {}): Promise<T> {
   const { timeoutMs = 8000, signal, method = "GET", body } = options;
-  const controller = new AbortController();
-  const onAbort = () => controller.abort(signal?.reason);
-  if (signal?.aborted) controller.abort(signal.reason);
-  else signal?.addEventListener("abort", onAbort, { once: true });
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-
   try {
-    const response = await fetch(path, {
-      method,
-      headers: {
-        Accept: "application/json",
-        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+    const response = await fetchWithTimeout(
+      path,
+      {
+        method,
+        headers: {
+          Accept: "application/json",
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal,
       },
-      credentials: "same-origin",
-      cache: "no-store",
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-    });
+      timeoutMs,
+    );
     if (!response.ok) {
       throw new LandingApiError(`Request failed (${response.status})`, response.status);
     }
@@ -55,13 +55,10 @@ async function fetchJson<T>(path: string, options: FetchOptions = {}): Promise<T
     return (await response.json()) as T;
   } catch (error) {
     if (error instanceof LandingApiError) throw error;
-    if (controller.signal.aborted) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
       throw new LandingApiError("Request timed out", 0, "timeout");
     }
     throw new LandingApiError(error instanceof Error ? error.message : "Network error", 0, "network");
-  } finally {
-    window.clearTimeout(timer);
-    signal?.removeEventListener("abort", onAbort);
   }
 }
 

@@ -236,6 +236,7 @@ class WebSearchTool(BaseTool):
         try:
             from ddgs import DDGS
 
+            supports_backend = True
         except ImportError:
             return json.dumps({"status": "error", "error": "Install ddgs to enable web search."})
 
@@ -243,7 +244,15 @@ class WebSearchTool(BaseTool):
         for attempt in range(1, _MAX_ATTEMPTS + 1):
             try:
                 with DDGS() as client:
-                    raw = list(client.text(query, max_results=max_results, backend=backends))
+                    if supports_backend:
+                        raw = list(client.text(query, max_results=max_results, backend=backends))
+                    else:
+                        raw = list(client.text(query, max_results=max_results))
+            except TypeError as exc:
+                # Older ddgs builds without the backend kwarg.
+                last_error = exc
+                supports_backend = False
+                continue
             except Exception as exc:  # noqa: BLE001 — surface a clean error to the agent
                 # An empty aggregator answer says nothing about the fallback
                 # sources. Treat its exception and an empty list identically.
@@ -276,7 +285,7 @@ class WebSearchTool(BaseTool):
             payload = {
                 "status": "ok",
                 "query": query,
-                "backends": backends,
+                "backends": backends if supports_backend else "duckduckgo",
                 "results": results,
             }
             payload = with_security_warnings(
@@ -320,7 +329,7 @@ class WebSearchTool(BaseTool):
                 {
                     "status": "ok",
                     "query": query,
-                    "backends": backends,
+                    "backends": backends if supports_backend else "duckduckgo",
                     "results": [],
                     "note": "No results found after trying the enabled search sources.",
                 },
@@ -330,7 +339,7 @@ class WebSearchTool(BaseTool):
             "status": "error",
             "error": (
                 f"Web search failed after {attempt} ddgs attempts "
-                f"(backends: {backends}): {last_error or 'no results'}. "
+                f"(backends: {backends if supports_backend else 'duckduckgo'}): {last_error or 'no results'}. "
                 f"CN fallbacks (sogou, bing_cn): {'; '.join(fb_errors) or fb_err}. "
                 "Retry shortly, set VIBE_TRADING_SEARCH_BACKENDS to a different engine list, "
                 "set VIBE_TRADING_SEARCH_BING_FALLBACK=0 to disable CN fallback, or read a "

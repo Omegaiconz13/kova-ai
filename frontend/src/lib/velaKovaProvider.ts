@@ -9,7 +9,7 @@
  */
 
 import { DataUnavailableError, type BarRange, type DataProvider, type OHLCV, type SymbolDescriptor, type SymbolInfo } from "@luxalgo/vela";
-import { authHeaders } from "@/lib/apiAuth";
+import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
 import { SYMBOL_CATALOG, symbolMeta } from "@/lib/velaKovaMarket";
 import { symbolIconUrl } from "@/lib/velaKovaIcons";
 
@@ -68,15 +68,7 @@ async function feedFetch<T extends FeedEnvelope>(
     if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
   }
   const url = `${path}${query.size ? `?${query.toString()}` : ""}`;
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(url, { headers: authHeaders(), signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return (await response.json()) as T;
-  } finally {
-    window.clearTimeout(timer);
-  }
+  return fetchJsonWithTimeout<T>(url, {}, timeoutMs);
 }
 
 function numeric(value: unknown, fallback = 0): number {
