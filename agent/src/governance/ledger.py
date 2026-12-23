@@ -52,6 +52,7 @@ import logging
 import os
 import re
 import threading
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Iterator, Mapping
@@ -346,9 +347,10 @@ def _walk_chain(
 
 _sealed_verification_lock = threading.Lock()
 _SEALED_WITNESS_BYTES = 64
+_IS_WINDOWS = os.name == "nt"
 # On Windows st_ctime is creation time, so a same-length in-place rewrite can
 # keep the stat signature; verify sealed segments every time there.
-_SEALED_CACHE_RELIABLE = os.name != "nt"
+_SEALED_CACHE_RELIABLE = not _IS_WINDOWS
 # Active path -> (sealed segment signature, verification result, seq, hash)
 _sealed_verification_cache: dict[
     Path,
@@ -883,19 +885,59 @@ def rotate_if_needed(
                 # continuation as a seq_gap and would refuse every rotation
                 # after the first.
                 handle.seek(0)
-                result, _, _ = _verify_archives_and_active(path, handle.read())
+                active_bytes = handle.read()
+                result, _, _ = _verify_archives_and_active(path, active_bytes)
                 if not result.ok:
                     raise LedgerCorruptionError(result.first_break)
 
                 segments = archive_segments(path)
                 counter = int(segments[-1].stem.rsplit(".", 1)[1]) + 1 if segments else 1
                 archive = path.with_name(f"{path.stem}.{counter:0{ARCHIVE_SUFFIX_WIDTH}d}{path.suffix}")
+                if _IS_WINDOWS:
+                    # Windows cannot unlink or rename a file while this handle
+                    # is open. Write the sealed copy exclusively, then truncate
+                    # the still-locked active file in place; the next append
+                    # continues from the archive's last record.
+                    created = False
+                    truncated = False
+                    try:
+                        with open(archive, "xb") as archive_handle:
+                            created = True
+                            archive_handle.write(active_bytes)
+                            archive_handle.flush()
+                            if fsync:
+                                try:
+                                    os.fsync(archive_handle.fileno())
+                                except OSError as exc:
+                                    _warn_fsync_failure(exc, archive)
+                        handle.seek(0)
+                        handle.truncate(0)
+                        truncated = True
+                        handle.flush()
+                        if fsync:
+                            try:
+                                os.fsync(handle.fileno())
+                            except OSError as exc:
+                                _warn_fsync_failure(exc, path)
+                    except BaseException:
+                        if created and not truncated:
+                            with suppress(OSError):
+                                os.unlink(archive)
+                        raise
+                    if fsync:
+                        _fsync_dir(path.parent)
+                    return archive
                 # link() fails atomically if the destination exists; rename() can
                 # replace a sealed segment on POSIX. A crash between link and
                 # unlink retains both copies and is detected as a duplicate
                 # sequence rather than losing data.
                 os.link(path, archive)
-                path.unlink()
+                try:
+                    os.unlink(path)
+                except BaseException:
+                    with suppress(OSError):
+                        os.unlink(archive)
+                    raise
                 if fsync:
                     _fsync_dir(path.parent)
                 return archive

@@ -25,6 +25,7 @@ from src.governance.ledger import (
     verify_export,
 )
 from src.governance.manifest import build_run_manifest, diff_manifests
+from tests.module_os_helpers import patch_module_os
 
 
 # ---------------------------------------------------------------------------
@@ -296,7 +297,7 @@ def test_append_reopens_active_file_after_rotation_unlinks_it(
         assert release_rotation.wait(timeout=2.0)
         real_link(source, destination)
 
-    monkeypatch.setattr(ledger_mod.os, "link", paused_link)
+    patch_module_os(monkeypatch, ledger_mod, link=paused_link)
 
     results: dict[str, object] = {}
 
@@ -341,6 +342,52 @@ def test_append_reopens_active_file_after_rotation_unlinks_it(
     whole = verify_chain_with_archives(led)
     assert whole.ok is True
     assert whole.record_count == 6
+
+
+def test_rotation_on_windows_truncates_active_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    led = tmp_path / "audit_chain.jsonl"
+    _append_n(led, 5)
+    monkeypatch.setattr(ledger_mod, "_IS_WINDOWS", True)
+
+    archive = rotate_if_needed(led, max_bytes=1)
+
+    assert archive is not None
+    assert archive.exists()
+    assert led.exists()
+    assert led.read_text(encoding="utf-8") == ""
+    sealed = [
+        json.loads(line) for line in archive.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+    assert [record["seq"] for record in sealed] == [1, 2, 3, 4, 5]
+    record = append_record(led, {"n": 5})
+    assert record["seq"] == 6
+    whole = verify_chain_with_archives(led)
+    assert whole.ok is True
+    assert whole.record_count == 6
+
+
+def test_rotation_cleans_up_archive_when_unlink_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    led = tmp_path / "audit_chain.jsonl"
+    _append_n(led, 3)
+    real_unlink = os.unlink
+
+    def fail_active_unlink(target) -> None:
+        if Path(target) == led:
+            raise PermissionError("active ledger is in use")
+        real_unlink(target)
+
+    patch_module_os(monkeypatch, ledger_mod, unlink=fail_active_unlink)
+
+    with pytest.raises(PermissionError):
+        rotate_if_needed(led, max_bytes=1)
+
+    assert led.exists()
+    assert list(tmp_path.iterdir()) == [led]
+    assert verify_chain_with_archives(led).ok is True
 
 
 # ---------------------------------------------------------------------------
