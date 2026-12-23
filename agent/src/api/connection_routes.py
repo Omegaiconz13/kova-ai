@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
+from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -19,6 +21,145 @@ from src.trading.connections import (
 from src.trading.local_plugins import plugin_root
 from src.trading.profiles import profile_by_id
 from src.trading.service import _ibkr_config, _sdk_config, _sdk_module, check_connection
+
+_ConnectionStore = ConnectionStore
+
+
+def _raw_connection_rows(store: ConnectionStore) -> list[Any]:
+    if not store.path.exists():
+        return []
+    try:
+        payload = json.loads(store.path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid local connection registry: {exc}") from exc
+    rows = payload.get("connections", []) if isinstance(payload, dict) else []
+    if not isinstance(rows, list):
+        raise ValueError("invalid local connection registry: connections must be a list")
+    return rows
+
+
+class _ConnectionRowStore:
+    def __init__(self, store: ConnectionStore, connection: Any) -> None:
+        self.credentials = store.credentials
+        self._connection = connection
+
+    def list(self) -> list[Any]:
+        return [self._connection]
+
+
+class _RawConnectionRow:
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+
+    def to_dict(self) -> Any:
+        return self._raw
+
+
+def _public_connection_row(store: ConnectionStore, connection: Any) -> dict[str, Any]:
+    return _ConnectionStore.public_list(_ConnectionRowStore(store, connection))[0]
+
+
+def _degraded_connection_row(raw: Any, error: ValueError) -> dict[str, Any]:
+    row = raw if isinstance(raw, dict) else {}
+    connection_id = str(row.get("id") or "").strip().lower()
+    profile_id = str(row.get("profile_id") or "").strip().lower()
+    endpoint = row.get("endpoint")
+    return {
+        "id": connection_id,
+        "profile_id": profile_id,
+        "label": str(row.get("label") or profile_id or connection_id or "Unavailable connection"),
+        "credential_ref": str(row.get("credential_ref") or ""),
+        "created_at": str(row.get("created_at") or ""),
+        "account_ref": str(row.get("account_ref") or ""),
+        "endpoint": endpoint if isinstance(endpoint, dict) else None,
+        "connector": "",
+        "environment": "",
+        "transport": "",
+        "readonly": True,
+        "portfolio_eligible": False,
+        "capabilities": [],
+        "supports_reconnect": False,
+        "account_selection_required": False,
+        "credential_fields": [],
+        "credential_status": {},
+        "credentials_configured": False,
+        "onboarding": None,
+        "error": str(error),
+    }
+
+
+def _connection_compatibility(profile_id: str) -> dict[str, Any]:
+    try:
+        return profile_compatibility(profile_by_id(profile_id))
+    except ValueError:
+        return {
+            "level": "experimental",
+            "contract_version": 1,
+            "asset_scope": "declared_by_connector",
+            "note": "This stored connection could not be resolved.",
+        }
+
+
+def _connection_rows(store: ConnectionStore) -> list[dict[str, Any]]:
+    try:
+        return store.public_list()
+    except ValueError:
+        pass
+    rows: list[dict[str, Any]] = []
+    for raw in _raw_connection_rows(store):
+        try:
+            connection = _ConnectionStore._parse(raw)
+        except ValueError as exc:
+            rows.append(_degraded_connection_row(raw, exc))
+            continue
+        rows.append(_public_connection_row(store, connection))
+    return rows
+
+
+def _get_connection(store: ConnectionStore, connection_id: str) -> Any:
+    target = str(connection_id or "").strip().lower()
+    if not target:
+        raise ValueError("unknown local connection: ?")
+    for raw in _raw_connection_rows(store):
+        if isinstance(raw, dict) and str(raw.get("id") or "").strip().lower() == target:
+            return _ConnectionStore._parse(raw)
+    raise ValueError(f"unknown local connection: {target}")
+
+
+def _delete_connection_row(store: ConnectionStore, connection_id: str) -> None:
+    target = str(connection_id or "").strip().lower()
+    if not target:
+        raise ValueError("unknown local connection: ?")
+    rows = _raw_connection_rows(store)
+    index = next(
+        (
+            position
+            for position, raw in enumerate(rows)
+            if isinstance(raw, dict) and str(raw.get("id") or "").strip().lower() == target
+        ),
+        None,
+    )
+    if index is None:
+        raise ValueError(f"unknown local connection: {target}")
+    raw = rows[index]
+    try:
+        connection = _ConnectionStore._parse(raw)
+    except ValueError:
+        connection = None
+    if connection is not None:
+        fields = credential_fields(connection.profile_id)
+        store.credentials.delete(connection.id, fields)
+    else:
+        profile_id = str(raw.get("profile_id") or "").strip().lower() if isinstance(raw, dict) else ""
+        if profile_id:
+            try:
+                fields = credential_fields(profile_id)
+            except ValueError:
+                fields = ()
+            if fields:
+                store.credentials.delete(target, fields)
+    remaining = rows[:index] + rows[index + 1:]
+    store._write([_RawConnectionRow(row) for row in remaining])
 
 
 class ConnectionRequest(BaseModel):
@@ -69,9 +210,9 @@ def register_connection_routes(app: FastAPI) -> None:
         connections = [
             {
                 **row,
-                "portfolio_compatibility": profile_compatibility(profile_by_id(row["profile_id"])),
+                "portfolio_compatibility": _connection_compatibility(row["profile_id"]),
             }
-            for row in store().public_list()
+            for row in _connection_rows(store())
         ]
         for row in connections:
             try:
@@ -196,7 +337,7 @@ def register_connection_routes(app: FastAPI) -> None:
         """Store credentials in the OS vault and return presence flags only."""
         try:
             instance = store()
-            connection = instance.get(connection_id)
+            connection = _get_connection(instance, connection_id)
             allowed = set(credential_fields(connection.profile_id))
             if not set(payload.values).issubset(allowed):
                 raise ValueError("credential payload contains fields not declared by the connector")
@@ -210,6 +351,8 @@ def register_connection_routes(app: FastAPI) -> None:
             }
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @app.post(
         "/api/connections/{connection_id}/check",
@@ -218,7 +361,10 @@ def register_connection_routes(app: FastAPI) -> None:
     def check_local_connection(connection_id: str):
         """Run the connector's read-only status check for one connection."""
         try:
-            connection = store().get(connection_id)
+            connection = _get_connection(store(), connection_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        try:
             report = check_connection(
                 connection.profile_id,
                 connection_id=connection.id,
@@ -244,7 +390,7 @@ def register_connection_routes(app: FastAPI) -> None:
                     "code": "connection_in_use",
                     "message": "remove this connection from the portfolio before deleting it",
                 })
-            store().delete(connection_id)
+            _delete_connection_row(store(), connection_id)
             return {"status": "ok", "deleted": connection_id}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
