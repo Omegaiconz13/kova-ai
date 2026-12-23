@@ -513,7 +513,7 @@ def test_staging_an_old_session_dir_resets_its_trash_age(tmp_path: Path) -> None
 
     def sweep_and_fail() -> None:
         SessionStore(tmp_path / "sessions")
-        staged = list((tmp_path / "sessions" / ".trash").iterdir())
+        staged = [entry for entry in (tmp_path / "sessions" / ".trash").iterdir() if not entry.name.startswith(".")]
         assert len(staged) == 1
         raise RuntimeError("index purge failed")
 
@@ -521,6 +521,27 @@ def test_staging_an_old_session_dir_resets_its_trash_age(tmp_path: Path) -> None
         store.delete_session(session.session_id, before_destroy=sweep_and_fail)
 
     assert (session_dir / "session.json").exists()
+
+
+def test_slow_purge_keeps_its_staged_session_protected(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "sessions")
+    session = store.create_session(Session(title="slow"))
+    session_dir = tmp_path / "sessions" / session.session_id
+
+    def slow_purge_and_fail() -> None:
+        trash = tmp_path / "sessions" / ".trash"
+        (staged,) = [entry for entry in trash.iterdir() if not entry.name.startswith(".")]
+        old = time.time() - 3600
+        os.utime(staged, (old, old))
+        SessionStore(tmp_path / "sessions")
+        assert staged.exists()
+        raise RuntimeError("index purge failed")
+
+    with pytest.raises(RuntimeError, match="index purge failed"):
+        store.delete_session(session.session_id, before_destroy=slow_purge_and_fail)
+
+    assert (session_dir / "session.json").exists()
+    assert list((tmp_path / "sessions" / ".trash").iterdir()) == []
 
 
 # K11-AF5: a deleted session must not be resurrected by migration or a full thread read.

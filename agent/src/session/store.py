@@ -13,6 +13,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows has no fcntl
+    fcntl = None  # type: ignore[assignment]
+
 from src.session.models import Attempt, Message, Session
 from src.session.replay import project_turn
 from src.session.thread import THREAD_FILENAME, ThreadLog, mark_thread_deleted
@@ -25,6 +30,29 @@ _TRASH_GRACE_SECONDS = 30.0
 
 class SessionDeleteError(RuntimeError):
     """Raised when an existing session directory cannot be removed."""
+
+
+def _trash_lock_path(trash: Path, name: str) -> Path:
+    return trash / f".{name}.lock"
+
+
+def _trash_entry_locked(trash: Path, name: str) -> bool:
+    """Whether a live process holds the purge lock for a staged entry."""
+    if fcntl is None:
+        return False
+    try:
+        fd = os.open(_trash_lock_path(trash, name), os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
 
 
 def _trash_owner_alive(name: str) -> bool:
@@ -71,6 +99,15 @@ class SessionStore:
             return
         now = time.time()
         for entry in trash.iterdir():
+            if entry.name.startswith(".") and entry.name.endswith(".lock"):
+                if not _trash_entry_locked(trash, entry.name[1:-len(".lock")]):
+                    try:
+                        entry.unlink()
+                    except OSError:
+                        pass
+                continue
+            if _trash_entry_locked(trash, entry.name):
+                continue
             try:
                 age = now - entry.stat().st_mtime
             except OSError:
@@ -223,22 +260,52 @@ class SessionStore:
             os.utime(staged, None)
         except OSError:
             logger.warning("Could not refresh staged session timestamp %s", staged, exc_info=True)
+        lock_fd = self._lock_staged(trash, staged.name)
         try:
-            before_destroy()
-        except BaseException:
             try:
-                os.replace(staged, session_dir)
-            except OSError:
-                logger.warning(
-                    "Could not restore session %s after a failed purge", session_id, exc_info=True,
-                )
-            raise
-        try:
-            shutil.rmtree(staged)
-        except OSError as exc:
-            logger.warning("Could not remove staged session directory %s: %s", staged, exc)
+                before_destroy()
+            except BaseException:
+                try:
+                    os.replace(staged, session_dir)
+                except OSError:
+                    logger.warning(
+                        "Could not restore session %s after a failed purge", session_id, exc_info=True,
+                    )
+                raise
+            try:
+                shutil.rmtree(staged)
+            except OSError as exc:
+                logger.warning("Could not remove staged session directory %s: %s", staged, exc)
+        finally:
+            self._unlock_staged(trash, staged.name, lock_fd)
         mark_thread_deleted(self.thread_path(session_id))
         return True
+
+    @staticmethod
+    def _lock_staged(trash: Path, name: str) -> Optional[int]:
+        """Hold the purge lock for a staged entry while its owner destroys it."""
+        try:
+            fd = os.open(_trash_lock_path(trash, name), os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError:
+            logger.warning("Could not lock staged session directory %s", name, exc_info=True)
+            return None
+        if fcntl is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                os.close(fd)
+                logger.warning("Could not lock staged session directory %s", name, exc_info=True)
+                return None
+        return fd
+
+    @staticmethod
+    def _unlock_staged(trash: Path, name: str, fd: Optional[int]) -> None:
+        if fd is not None:
+            os.close(fd)
+        try:
+            _trash_lock_path(trash, name).unlink()
+        except OSError:
+            pass
 
     def list_sessions(self, limit: int = 50) -> List[Session]:
         """List readable sessions in descending update-time order.
