@@ -46,6 +46,8 @@ class _StreamBuf:
     message: Any | None = None
     last_edit: float = 0.0
     stream_id: str | None = None
+    pending_delta: str | None = None
+    pending_meta: Any | None = None
 
 
 class DiscordConfig(BaseModel):
@@ -495,8 +497,8 @@ class DiscordChannel(BaseChannel):
         """Send a message through Discord using discord.py."""
         client = self._client
         if client is None or not client.is_ready():
-            self.logger.warning("client not ready; dropping outbound message")
-            return
+            self.logger.warning("client not ready; cannot send outbound message")
+            raise RuntimeError("Discord client not ready")
 
         is_progress = bool((msg.metadata or {}).get("_progress"))
 
@@ -524,9 +526,12 @@ class DiscordChannel(BaseChannel):
 
         if meta.get("_stream_end"):
             buf = self._stream_bufs.get(chat_id)
-            if not buf or buf.message is None or not buf.text:
+            if not buf:
                 return
             if stream_id is not None and buf.stream_id is not None and buf.stream_id != stream_id:
+                return
+            if not buf.text:
+                self._stream_bufs.pop(chat_id, None)
                 return
             await self._finalize_stream(chat_id, buf)
             return
@@ -540,7 +545,13 @@ class DiscordChannel(BaseChannel):
         elif buf.stream_id is None:
             buf.stream_id = stream_id
 
-        buf.text += delta
+        retry_same_delta = (
+            buf.pending_delta is not None
+            and buf.pending_meta is metadata
+            and buf.pending_delta == delta
+        )
+        if not retry_same_delta:
+            buf.text += delta
         if not buf.text.strip():
             return
 
@@ -554,9 +565,13 @@ class DiscordChannel(BaseChannel):
             chunks = DiscordBotClient._build_chunks(buf.text, [], False)
             if not chunks:
                 return
+            buf.pending_delta = delta
+            buf.pending_meta = metadata
             try:
                 buf.message = await target.send(content=chunks[0])
                 buf.last_edit = now
+                buf.pending_delta = None
+                buf.pending_meta = None
                 # Overflow is sent once by _finalize_stream, after the
                 # accumulated text is complete. Sending it here duplicates it.
             except Exception as e:
@@ -567,9 +582,13 @@ class DiscordChannel(BaseChannel):
         if (now - buf.last_edit) < self._STREAM_EDIT_INTERVAL:
             return
 
+        buf.pending_delta = delta
+        buf.pending_meta = metadata
         try:
             await buf.message.edit(content=DiscordBotClient._build_chunks(buf.text, [], False)[0])
             buf.last_edit = now
+            buf.pending_delta = None
+            buf.pending_meta = None
         except Exception as e:
             self.logger.warning("stream edit failed: %s", e)
             raise
@@ -668,6 +687,18 @@ class DiscordChannel(BaseChannel):
             self._stream_bufs.pop(chat_id, None)
             return
 
+        if buf.message is None:
+            target = await self._resolve_channel(chat_id)
+            if target is None:
+                self.logger.warning("stream target %s unavailable", chat_id)
+                return
+            for chunk in chunks:
+                await target.send(content=chunk)
+            self._stream_bufs.pop(chat_id, None)
+            await self._stop_typing(chat_id)
+            await self._clear_reactions(chat_id)
+            return
+
         try:
             await buf.message.edit(content=chunks[0])
         except Exception as e:
@@ -694,7 +725,7 @@ class DiscordChannel(BaseChannel):
         content: str,
     ) -> bool:
         """Check if inbound Discord message should be processed."""
-        if not self.is_allowed(sender_id):
+        if not self.is_allowed(sender_id) and message.guild is not None:
             return False
         # Channel-based filtering: only respond in allowed channels
         allow_channels = self.config.allow_channels
