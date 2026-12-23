@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.config.paths import get_runtime_root
 from src.product.resources.frontmatter import parse_frontmatter
 
 
@@ -33,20 +34,26 @@ def _load_skill_dir(dir_path: Path) -> Optional[Skill]:
 
     meta, body = parse_frontmatter(text)
     name = meta.get("name", dir_path.name)
-    if not name:
+    if not isinstance(name, str) or not name.strip():
         return None
+    description = meta.get("description", "")
+    if not isinstance(description, str):
+        description = ""
+    category = meta.get("category", "other")
+    if not isinstance(category, str) or not category.strip():
+        category = "other"
 
     return Skill(
         name=name,
-        description=meta.get("description", ""),
-        category=meta.get("category", "other"),
+        description=description,
+        category=category,
         body=body,
         dir_path=dir_path,
         metadata=meta,
     )
 
 
-USER_SKILLS_DIR = Path.home() / ".vibe-trading" / "skills" / "user"
+USER_SKILLS_DIR = get_runtime_root() / "skills" / "user"
 
 _IGNORED_RESOURCE_PARTS = {"__pycache__", ".DS_Store"}
 
@@ -213,20 +220,25 @@ class SkillsLoader:
         """
         for skill in self.skills:
             if skill.name == name:
-                return f'<skill name="{name}">\n{skill.body}\n</skill>'
+                return f'<skill name="{skill.name}">\n{skill.body}\n</skill>'
 
-        if self._user_skills_dir:
-            skill = _load_skill_dir(self._user_skills_dir / name)
-            if skill:
-                if not any(existing.name == skill.name for existing in self.skills):
-                    self.skills.append(skill)
-                return f'<skill name="{name}">\n{skill.body}\n</skill>'
+        if self._user_skills_dir and isinstance(name, str):
+            root = self._user_skills_dir.resolve()
+            candidate = Path(name)
+            if not candidate.is_absolute() and ".." not in candidate.parts:
+                resolved = (root / candidate).resolve()
+                if resolved != root and resolved.is_relative_to(root):
+                    skill = _load_skill_dir(resolved)
+                    if skill:
+                        if not any(existing.name == skill.name for existing in self.skills):
+                            self.skills.append(skill)
+                        return f'<skill name="{skill.name}">\n{skill.body}\n</skill>'
 
         available = ", ".join(s.name for s in self.skills)
         return f"Error: Unknown skill '{name}'. Available: {available}"
 
 
-_HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(\S.*?)[ \t]*#*[ \t]*$")
+_HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(\S.*?)(?:[ \t]+#+)?[ \t]*$")
 
 # Ignore apparent headings inside code fences.
 _FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
