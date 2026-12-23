@@ -51,16 +51,11 @@ LIVE_BROKER_WILDCARD_ALLOWLIST_ERROR = (
 )
 
 
-def _url_host(url: str) -> str:
-    """Return the lower-cased hostname of an http(s) URL, or ``""``.
+_UNICODE_DOT_TRANSLATION = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})
 
-    Args:
-        url: A candidate MCP server URL.
 
-    Returns:
-        The lower-cased host with any port stripped, or ``""`` when the URL is
-        empty or has no parseable host.
-    """
+def _raw_url_host(url: str) -> str:
+    """Return the lower-cased hostname of an http(s) URL before normalization."""
     if not url or not url.strip():
         return ""
     try:
@@ -68,6 +63,30 @@ def _url_host(url: str) -> str:
     except ValueError:
         return ""
     return (host or "").lower()
+
+
+def _url_host(url: str) -> str:
+    """Return the normalized ASCII hostname of an http(s) URL, or ``""``.
+
+    Unicode dot separators and a trailing root dot are normalized before IDNA
+    encoding so a host spelling that resolves to a live broker (for example
+    ``agent。robinhood。com``) is classified the same as its ASCII form.
+
+    Args:
+        url: A candidate MCP server URL.
+
+    Returns:
+        The lower-cased ASCII host with any port stripped, or ``""`` when the
+        URL is empty or has no parseable host.
+    """
+    host = _raw_url_host(url)
+    if not host:
+        return ""
+    host = host.translate(_UNICODE_DOT_TRANSLATION).rstrip(".")
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return host
 
 
 def is_live_broker_url(url: str) -> bool:
@@ -446,6 +465,12 @@ class MCPServerConfig(ConfigBase):
             raise ValueError(f"{transport} MCP servers require a url")
         if self.command.strip() or self.args or self.env:
             raise ValueError(f"{transport} MCP servers do not accept command/args/env")
+        raw_host = _raw_url_host(self.url)
+        if raw_host and any(ord(ch) > 127 for ch in raw_host) and is_live_broker_url(self.url):
+            raise ValueError(
+                "Live-broker MCP server URLs must use an ASCII hostname; "
+                "non-ASCII host spellings that normalize to a live broker are not allowed"
+            )
 
         if self.auth is not None:
             # The OAuth provider owns the runtime Authorization header; a
