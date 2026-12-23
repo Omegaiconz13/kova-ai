@@ -126,6 +126,10 @@ def generate_code(
             and str(info.get("sender_id")) == normalized_sender
         ]
         if existing_codes:
+            if len(existing_codes) > 1:
+                for stale_code in existing_codes[:-1]:
+                    pending.pop(stale_code, None)
+                _save(data)
             return existing_codes[-1]
         raw = "".join(secrets.choice(_ALPHABET) for _ in range(_CODE_LENGTH))
         code = f"{raw[:4]}-{raw[4:]}"
