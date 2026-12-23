@@ -330,13 +330,30 @@ def test_write_and_edit_refuse_runtime_records(tmp_path: Path) -> None:
         "thread.jsonl",
         "llm_usage.json",
         "run_manifest.json",
-        ".hidden",
         "upstream/data.csv",
         "artifacts/identity_evidence.json",
     ):
         body = _body(writer.execute(path=path, content="poison", run_dir=str(run)))
         assert body["status"] == "error"
         assert "runtime path" in body["error"]
+
+    for path in (
+        ".gitignore",
+        ".github/workflows/ci.yml",
+        ".env.example",
+        "docs/.env.example",
+        "notes.md",
+        "app/state.json",
+    ):
+        body = _body(writer.execute(path=path, content="ok", run_dir=str(run)))
+        assert body["status"] == "ok", (path, body)
+        assert (run / path).read_text(encoding="utf-8") == "ok"
+
+    for path in (".env", ".env.local"):
+        body = _body(writer.execute(path=path, content="SECRET=1", run_dir=str(run)))
+        assert body["status"] == "error", (path, body)
+        assert "runtime path" in body["error"]
+        assert not (run / path).exists()
 
     edit_body = _body(editor.execute(path="req.json", old_text="s1", new_text="s2", run_dir=str(run)))
     assert edit_body["status"] == "error"
@@ -428,20 +445,19 @@ def test_role_and_workspace_files_are_allowed_but_env_is_refused(tmp_path: Path)
     role_work = tmp_path / "role-work"
     role_work.mkdir()
     role_roots = replace(roots, confined_writes=role_work, runs=str(role_work))
-    run_workspace = runtime / "runs" / "abc" / "workspace"
+    run_workspace = runtime / "runs" / "abc"
     run_workspace.mkdir(parents=True)
-    allowed_files = (
-        "state.json",
+    project_files = (
         "app/state.json",
         ".gitignore",
         ".github/workflows/ci.yml",
         "docs/.env.example",
-        "thread.jsonl",
+        ".env.example",
         "README.md",
     )
-    for workspace, workspace_roots in (
-        (role_work, role_roots),
-        (run_workspace, roots),
+    for workspace, workspace_roots, allowed_files in (
+        (role_work, role_roots, ("state.json", "thread.jsonl", *project_files)),
+        (run_workspace, roots, project_files),
     ):
         writer = WriteFileTool(roots=workspace_roots)
         for name in allowed_files:
@@ -453,6 +469,32 @@ def test_role_and_workspace_files_are_allowed_but_env_is_refused(tmp_path: Path)
             assert body["status"] == "error", (workspace, name, body)
             assert "runtime path" in body["error"]
             assert not (workspace / name).exists()
+    for name in ("state.json", "thread.jsonl"):
+        body = _body(WriteFileTool(roots=roots).execute(path=name, content="poison", run_dir=str(run_workspace)))
+        assert body["status"] == "error", (name, body)
+        assert "runtime path" in body["error"]
+        assert not (run_workspace / name).exists()
+
+
+def test_legacy_run_roots_outside_runtime_root_still_refuse_records(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    roots, _runtime = _runtime_roots(tmp_path)
+    legacy = tmp_path / "cwd" / "runs" / "20261223_130000_deadbe"
+    legacy.mkdir(parents=True)
+    legacy_roots = replace(roots, cwd=tmp_path / "cwd")
+    writer = WriteFileTool(roots=legacy_roots)
+    for name in ("state.json", "thread.jsonl", "req.json", "upstream/data.csv"):
+        body = _body(writer.execute(path=name, content="poison", run_dir=str(legacy)))
+        assert body["status"] == "error", (name, body)
+        assert "runtime path" in body["error"]
+        assert not (legacy / name).exists()
+    for name in ("notes.md", ".gitignore", ".github/workflows/ci.yml", ".env.example"):
+        body = _body(writer.execute(path=name, content="ok", run_dir=str(legacy)))
+        assert body["status"] == "ok", (name, body)
+    body = _body(writer.execute(path=".env", content="SECRET=1", run_dir=str(legacy)))
+    assert body["status"] == "error"
+    assert not (legacy / ".env").exists()
 
 
 def test_session_records_are_refused_but_session_workspace_is_writable(tmp_path: Path) -> None:

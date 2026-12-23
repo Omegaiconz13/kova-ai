@@ -64,11 +64,7 @@ def _is_run_record_path(relative: str) -> bool:
     if not relative:
         return False
     parts = relative.split("/")
-    return (
-        relative in RUNTIME_FILES
-        or parts[0] in RUNTIME_DIRS
-        or parts[0].startswith(".")
-    )
+    return relative in RUNTIME_FILES or parts[0] in RUNTIME_DIRS
 
 
 _UMASK_LOCK = threading.Lock()
@@ -526,10 +522,13 @@ def atomic_write_text(path: Path, content: str, *, newline: str | None = None) -
 def runtime_write_rejection(resolved: Path, run_dir: str | None, *, roots: FileRoots) -> str | None:
     """Return an error when a write target is a host-managed runtime record.
 
-    Runtime records are only protected inside the actual runtime tree
-    (``runtime_root/runs/<id>`` and ``runtime_root/sessions/<id>``); role,
-    desk and swarm workspaces may hold ordinary project files. Credential env
-    files are refused in every write root.
+    Runtime records are protected inside the runtime tree
+    (``runtime_root/runs/<id>``, ``runtime_root/sessions/<id>``) and inside run
+    directories under other allowed run roots (``cwd/runs/<id>`` and the
+    legacy roots). A run directory is also the agent's workspace, so dot-named
+    project files (``.gitignore``, ``.github/``, ``.env.example``) stay
+    writable there; role, desk and swarm workspaces keep their project files.
+    Credential env files are refused in every write root.
 
     Args:
         resolved: Resolved destination path from :func:`resolve_safe_path`.
@@ -539,7 +538,6 @@ def runtime_write_rejection(resolved: Path, run_dir: str | None, *, roots: FileR
     Returns:
         A refusal message when the path is runtime state, otherwise ``None``.
     """
-    del run_dir
     target = resolved
     if _is_credential_env_file(target.name):
         return (
@@ -572,6 +570,22 @@ def runtime_write_rejection(resolved: Path, run_dir: str | None, *, roots: FileR
                 f"Refusing to write runtime path {relative.as_posix()!r}: "
                 "runtime records are managed by the host."
             )
+
+    if run_dir and not target.is_relative_to(runtime_root):
+        try:
+            run_root = Path(run_dir).expanduser().resolve()
+        except (OSError, RuntimeError):
+            run_root = None
+        if run_root is not None and target.is_relative_to(run_root) and any(
+            run_root != root and run_root.is_relative_to(root)
+            for root in _allowed_run_roots(roots=roots)
+        ):
+            relative = target.relative_to(run_root)
+            if relative.parts and _is_run_record_path(relative.as_posix()):
+                return (
+                    f"Refusing to write runtime path {relative.as_posix()!r}: "
+                    "runtime records are managed by the host."
+                )
     return None
 
 
