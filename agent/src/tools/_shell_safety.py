@@ -28,6 +28,18 @@ _BROAD_PYTHON_KILL_ERROR = (
 )
 
 
+_LAUNCHERS = frozenset({
+    "ssh", "watch", "docker", "podman", "kubectl", "nsenter", "parallel", "find",
+    "flock", "chroot", "su", "runuser", "script", "strace", "ltrace", "taskset",
+    "numactl", "cgexec", "setarch", "firejail", "bwrap", "torsocks", "proxychains",
+    "xvfb-run", "unshare", "doas", "pkexec", "setpriv", "daemonize",
+    "start-stop-daemon", "screen", "tmux", "srun", "mpirun", "ionice", "fakeroot",
+    "chronic", "systemd-run",
+})
+_FIND_EXEC_FLAGS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_PYTHON_LOOKUP_COMMANDS = frozenset({"grep", "egrep", "fgrep", "rg"})
+
+
 @dataclass
 class _KillFlags:
     kill_python: bool = False
@@ -39,6 +51,9 @@ class _KillFlags:
     get_process_python: bool = False
     stop_process: bool = False
     stop_process_python: bool = False
+    pipeline_lookup: bool = False
+    pipeline_kill: bool = False
+    pipeline_kill_python: bool = False
 
 
 def _command_base(word: str) -> str:
@@ -307,7 +322,54 @@ def _cmd_script(args: list[str]) -> str | None:
     return None
 
 
-def _analyze_command(words: list[str], flags: _KillFlags, powershell_mode: bool) -> None:
+def _scan_ps(args: list[str], flags: _KillFlags) -> None:
+    """Record a Python process lookup through ``ps -C`` or a Python filter."""
+    for index, arg in enumerate(args):
+        if arg == "-C" and index + 1 < len(args) and _is_python_name(args[index + 1]):
+            flags.lookup_python = True
+            flags.pipeline_lookup = True
+        elif arg.startswith("-C") and len(arg) > 2 and _is_python_name(arg[2:]):
+            flags.lookup_python = True
+            flags.pipeline_lookup = True
+        elif _is_python_name(arg):
+            flags.pipeline_lookup = True
+
+
+def _scan_indirect_kills(args: list[str], flags: _KillFlags) -> None:
+    """Record kill and lookup verbs found among a launcher's argument words."""
+    for position, word in enumerate(args):
+        base = _command_base(word)
+        rest = args[position + 1:]
+        if base in ("pkill", "killall"):
+            flags.pipeline_kill = True
+            if any(_is_python_name(arg) for arg in rest):
+                flags.kill_python = True
+        elif base == "kill":
+            flags.kill_command = True
+            flags.pipeline_kill = True
+        elif base in ("pgrep", "pidof"):
+            if any(_is_python_name(arg) for arg in rest):
+                flags.lookup_python = True
+                flags.pipeline_lookup = True
+        elif base == "ps":
+            _scan_ps(rest, flags)
+        elif base in ("taskkill", "taskkill.exe"):
+            flags.taskkill = True
+            flags.pipeline_kill = True
+            if any(_is_python_name(arg) for arg in rest):
+                flags.taskkill_python = True
+        elif base == "get-process":
+            if any(_is_python_name(arg) for arg in rest):
+                flags.get_process_python = True
+        elif base == "stop-process":
+            flags.stop_process = True
+            if any(_is_python_name(arg) for arg in rest):
+                flags.stop_process_python = True
+
+
+def _analyze_command(
+    words: list[str], flags: _KillFlags, powershell_mode: bool, pending: list[tuple[str, bool]],
+) -> None:
     """Record whether one simple command is a broad Python process kill."""
     index = 0
     while index < len(words):
@@ -359,46 +421,58 @@ def _analyze_command(words: list[str], flags: _KillFlags, powershell_mode: bool)
     if base in _SHELLS:
         script = _shell_script(args)
         if script:
-            _analyze(script, flags, powershell_mode=powershell_mode)
+            pending.append((script, powershell_mode))
         return
     if base in _POWERSHELLS:
         flags.powershell = True
         script = _powershell_script(args)
         if script:
-            _analyze(script, flags, powershell_mode=True)
+            pending.append((script, True))
         return
     if base in ("cmd", "cmd.exe"):
         script = _cmd_script(args)
         if script:
-            _analyze(script, flags, powershell_mode=powershell_mode)
+            pending.append((script, powershell_mode))
         return
     if base == "eval":
         script = " ".join(args)
         if script:
-            _analyze(script, flags, powershell_mode=powershell_mode)
+            pending.append((script, powershell_mode))
+        return
+    if base in _LAUNCHERS:
+        _scan_indirect_kills(args, flags)
+        for position, word in enumerate(args):
+            if base == "find":
+                if word in _FIND_EXEC_FLAGS and position + 1 < len(args):
+                    target = args[position + 1]
+                    if any(char.isspace() for char in target):
+                        pending.append((target, powershell_mode))
+                continue
+            if any(char.isspace() for char in word):
+                pending.append((word, powershell_mode))
         return
     if base in ("pkill", "killall"):
+        flags.pipeline_kill = True
         if any(_is_python_name(arg) for arg in args):
             flags.kill_python = True
         return
     if base == "kill":
         flags.kill_command = True
+        flags.pipeline_kill = True
         if powershell_mode and any(_is_python_name(arg) for arg in args):
             flags.stop_process_python = True
         return
     if base in ("pgrep", "pidof"):
         if any(_is_python_name(arg) for arg in args):
             flags.lookup_python = True
+            flags.pipeline_lookup = True
         return
     if base == "ps":
-        for arg_index, arg in enumerate(args):
-            if arg == "-C" and arg_index + 1 < len(args) and _is_python_name(args[arg_index + 1]):
-                flags.lookup_python = True
-            elif arg.startswith("-C") and len(arg) > 2 and _is_python_name(arg[2:]):
-                flags.lookup_python = True
+        _scan_ps(args, flags)
         return
     if base in ("taskkill", "taskkill.exe"):
         flags.taskkill = True
+        flags.pipeline_kill = True
         if any(_is_python_name(arg) for arg in args):
             flags.taskkill_python = True
         return
@@ -410,31 +484,47 @@ def _analyze_command(words: list[str], flags: _KillFlags, powershell_mode: bool)
         flags.stop_process = True
         if any(_is_python_name(arg) for arg in args):
             flags.stop_process_python = True
+        return
+    if base in _PYTHON_LOOKUP_COMMANDS:
+        if any(_is_python_name(arg) for arg in args):
+            flags.pipeline_lookup = True
 
 
 def _analyze(command: str, flags: _KillFlags, *, powershell_mode: bool = False) -> None:
-    """Tokenize and analyze one shell source, recursing into nested commands."""
-    tokens, nested = _tokenize(command)
-    for source in nested:
-        _analyze(source, flags, powershell_mode=powershell_mode)
-    words: list[str] = []
-    skip_next = False
-    for token in tokens:
-        if token in (_SEP, _PIPE, _PAREN):
-            if words:
-                _analyze_command(words, flags, powershell_mode)
-                words = []
-            skip_next = False
-            continue
-        if token is _REDIR:
-            skip_next = True
-            continue
-        if skip_next:
-            skip_next = False
-            continue
-        words.append(token)
-    if words:
-        _analyze_command(words, flags, powershell_mode)
+    """Tokenize and analyze one shell source, including nested commands."""
+    pending: list[tuple[str, bool]] = [(command, powershell_mode)]
+    while pending:
+        source, mode = pending.pop()
+        flags.pipeline_lookup = False
+        flags.pipeline_kill = False
+        tokens, nested = _tokenize(source)
+        for nested_source in nested:
+            pending.append((nested_source, mode))
+        words: list[str] = []
+        skip_next = False
+        for token in tokens:
+            if token in (_SEP, _PIPE, _PAREN):
+                if words:
+                    _analyze_command(words, flags, mode, pending)
+                    if flags.pipeline_lookup and flags.pipeline_kill:
+                        flags.pipeline_kill_python = True
+                    words = []
+                if token is not _PIPE:
+                    flags.pipeline_lookup = False
+                    flags.pipeline_kill = False
+                skip_next = False
+                continue
+            if token is _REDIR:
+                skip_next = True
+                continue
+            if skip_next:
+                skip_next = False
+                continue
+            words.append(token)
+        if words:
+            _analyze_command(words, flags, mode, pending)
+            if flags.pipeline_lookup and flags.pipeline_kill:
+                flags.pipeline_kill_python = True
 
 
 def broad_python_kill_error(command: str) -> str | None:
@@ -456,6 +546,7 @@ def broad_python_kill_error(command: str) -> str | None:
             and (flags.stop_process_python or (flags.get_process_python and flags.stop_process))
         )
         or (flags.lookup_python and flags.kill_command)
+        or flags.pipeline_kill_python
     ):
         return _BROAD_PYTHON_KILL_ERROR
     return None

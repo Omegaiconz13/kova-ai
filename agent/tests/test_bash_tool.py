@@ -90,6 +90,18 @@ def _install_fake_popen(monkeypatch: pytest.MonkeyPatch, popen: _FakePopen) -> N
         "pkill -f pyth",
         'pkill -f "pyth.*"',
         'pkill -f "[p]yth.."',
+        "find . -name '*.py' -exec pkill -f python {} \\;",
+        "ssh localhost pkill -f python",
+        "ssh omega@host 'killall python3'",
+        "docker exec -it box pkill -f python",
+        "watch -n1 pkill -f python",
+        "watch 'killall python3'",
+        "nsenter -t 1 -p pkill -f python",
+        "parallel pkill -f python ::: a b",
+        "ionice -c3 pkill -f python",
+        "fakeroot pkill -f python",
+        "systemd-run --scope pkill -f python",
+        "ps aux | grep python | xargs kill",
     ],
 )
 def test_rejects_broad_python_process_termination(
@@ -124,6 +136,12 @@ def test_rejects_broad_python_process_termination(
         "pkill -f myapp",
         "sh -c 'pkill -f myapp'",
         "rg -n 'def run_loop' agent/src",
+        "pkill -f pytest",
+        "pgrep -f pytest | xargs kill",
+        "kill -9 $(pgrep -f pytest)",
+        "journalctl -u x | grep python",
+        "grep python README.md",
+        "find . -name 'notes.md'",
     ],
 )
 def test_allows_non_broad_process_commands(
@@ -137,6 +155,14 @@ def test_allows_non_broad_process_commands(
 
     assert result["status"] == "ok"
     assert result["exit_code"] == 0
+
+
+def test_deeply_nested_command_substitution_is_blocked_without_recursion_error() -> None:
+    from src.tools._shell_safety import broad_python_kill_error
+
+    command = "$(" * 1200 + "pkill -f python" + ")" * 1200
+
+    assert broad_python_kill_error(command) is not None
 
 
 def test_timeout_kills_process_tree(monkeypatch: pytest.MonkeyPatch) -> None:
