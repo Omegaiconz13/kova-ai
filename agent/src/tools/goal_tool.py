@@ -136,7 +136,10 @@ class _GoalToolBase(FileBoundTool, BaseTool):
         self._event_callback = event_callback
 
     def _session_id(self, kwargs: dict[str, Any]) -> str | None:
-        value = str(kwargs.get("session_id") or self._default_session_id or "").strip()
+        if self._default_session_id:
+            value = str(self._default_session_id).strip()
+        else:
+            value = str(kwargs.get("session_id") or "").strip()
         return value or None
 
     def _emit(self, event_type: str, data: dict[str, Any]) -> None:

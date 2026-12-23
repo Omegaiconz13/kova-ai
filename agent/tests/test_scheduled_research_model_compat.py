@@ -184,3 +184,24 @@ class TestInternalExecutorValidation:
         raw["internal_callable"] = 13
         with pytest.raises(TypeError, match="internal_callable"):
             ScheduledResearchJob.from_dict(raw)
+
+
+class TestPausedValidation:
+    def test_absent_paused_defaults_false(self) -> None:
+        raw = json.loads(_OLD_JOB_JSON)
+        assert "paused" not in raw
+        assert ScheduledResearchJob.from_dict(raw).paused is False
+
+    def test_bool_paused_round_trips(self) -> None:
+        raw = json.loads(_OLD_JOB_JSON)
+        raw["paused"] = True
+        assert ScheduledResearchJob.from_dict(raw).paused is True
+        raw["paused"] = False
+        assert ScheduledResearchJob.from_dict(raw).paused is False
+
+    @pytest.mark.parametrize("value", [0, 1, None, "false", "true"])
+    def test_non_bool_paused_is_rejected(self, value) -> None:
+        raw = json.loads(_OLD_JOB_JSON)
+        raw["paused"] = value
+        with pytest.raises(TypeError, match="paused"):
+            ScheduledResearchJob.from_dict(raw)

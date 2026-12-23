@@ -430,12 +430,21 @@ class ScheduledResearchExecutor:
             if now_ms - job.next_run_at > get_env_config().agent_tuning.vibe_trading_research_grace_ms:
                 try:
                     job.next_run_at = next_due(job.schedule, now_ms, job.timezone)
-                except ValueError:
-                    pass
-                else:
-                    job.execution_result = "skipped"
-                    self._store.update_current(job, validate=False)
+                except ValueError as exc:
+                    logger.error(
+                        "scheduled research job %s cannot advance its schedule",
+                        job.id,
+                        exc_info=True,
+                    )
+                    job.status = JobStatus.FAILED
+                    job.failure_kind = "schedule"
+                    job.last_error = _persisted_error(exc)
+                    job.last_run_at = now_ms
+                    self._persist_completion(job)
                     return
+                job.execution_result = "skipped"
+                self._store.update_current(job, validate=False)
+                return
 
         # A persisted schedule the current grammar rejects (an older release
         # accepted a form since narrowed) must surface as a failed job, not as

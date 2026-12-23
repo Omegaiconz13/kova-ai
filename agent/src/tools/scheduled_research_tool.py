@@ -18,9 +18,9 @@ class ScheduledResearchTool(BaseTool):
     name = "scheduled_research"
     description = (
         "Use inbox for cross-session task decisions, worker state and research results. Use status for Paper, Shadow and thesis automation state, optionally by job_id. Inspect scheduled research and prepare create/cancel proposals. This is "
-        "the only scheduled-research tool and is READ-ONLY: propose_create and "
-        "propose_cancel never change jobs. A human must confirm the proposal in "
-        "the current surface before it is committed."
+        "the only scheduled-research tool: propose_create and propose_cancel "
+        "never change jobs, they only write a pending proposal file. A human "
+        "must confirm the proposal in the current surface before it is committed."
     )
     catalog_summary = (
         "Check the task inbox, scheduled research and playbooks, or draft changes for human confirmation."
@@ -99,7 +99,7 @@ class ScheduledResearchTool(BaseTool):
         "required": ["action"],
     }
     repeatable = True
-    is_readonly = True
+    is_readonly = False
 
     def __init__(self, default_session_id: str | None = None, **_kwargs: Any) -> None:
         self._default_session_id = default_session_id
@@ -107,7 +107,7 @@ class ScheduledResearchTool(BaseTool):
     def execute(self, **kwargs: Any) -> str:
         action = str(kwargs.get("action") or "").strip()
         session_id = (
-            str(kwargs.get("session_id") or self._default_session_id or "").strip()
+            str(self._default_session_id or kwargs.get("session_id") or "").strip()
             or None
         )
         if action == "inbox":

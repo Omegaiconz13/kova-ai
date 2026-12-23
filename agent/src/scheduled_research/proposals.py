@@ -181,11 +181,13 @@ def load_proposal(proposal_id: str) -> dict[str, Any]:
 
 
 def latest_pending_for_session(session_id: str) -> dict[str, Any] | None:
-    """Return the newest pending proposal bound to one conversation."""
+    """Return the newest unexpired pending proposal bound to one conversation."""
     directory = get_runtime_root() / "scheduled_research" / "proposals"
     if not directory.exists():
         return None
+    now_ms = int(time.time() * 1000)
     newest: dict[str, Any] | None = None
+    newest_created = 0
     for path in directory.glob("srp_*.json"):
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
@@ -198,10 +200,16 @@ def latest_pending_for_session(session_id: str) -> dict[str, Any] | None:
             or payload.get("status") != "pending"
         ):
             continue
-        if newest is None or int(payload.get("created_at") or 0) > int(
-            newest.get("created_at") or 0
-        ):
+        try:
+            expires_at = int(payload.get("expires_at") or 0)
+            created_at = int(payload.get("created_at") or 0)
+        except (TypeError, ValueError):
+            continue
+        if expires_at < now_ms:
+            continue
+        if newest is None or created_at > newest_created:
             newest = payload
+            newest_created = created_at
     return public_proposal(newest) if newest is not None else None
 
 

@@ -7,6 +7,7 @@ idempotent upsert, and empty-store behaviour.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -397,3 +398,61 @@ class TestLegacyTimezoneValues:
         assert jobs["good"].timezone is None
         assert store_path.exists()  # not quarantined
         assert not list(tmp_path.glob("*.corrupt-*"))
+
+
+class TestAtomicJsonSave:
+    def test_short_writes_are_retried_until_complete(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.scheduled_research import store as store_module
+
+        store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
+        real_fdopen = os.fdopen
+
+        class ShortWriter:
+            def __init__(self, handle):
+                self._handle = handle
+
+            def write(self, data):
+                return self._handle.write(bytes(data[:7]))
+
+            def flush(self):
+                return self._handle.flush()
+
+            def fileno(self):
+                return self._handle.fileno()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return self._handle.__exit__(*exc)
+
+        monkeypatch.setattr(
+            store_module.os,
+            "fdopen",
+            lambda fd, mode: ShortWriter(real_fdopen(fd, mode)),
+        )
+        store.upsert(_make_job("short-write"))
+
+        fetched = ScheduledResearchJobStore(path=tmp_path / "jobs.json").get("short-write")
+        assert fetched is not None and fetched.id == "short-write"
+
+    def test_failed_write_removes_temp_file_and_keeps_original(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.scheduled_research import store as store_module
+
+        store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
+        store.upsert(_make_job("original"))
+        original = (tmp_path / "jobs.json").read_text(encoding="utf-8")
+
+        def fail_fsync(fd):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(store_module.os, "fsync", fail_fsync)
+        with pytest.raises(OSError, match="disk full"):
+            store.upsert(_make_job("replacement"))
+
+        assert list(tmp_path.glob("*.tmp")) == []
+        assert (tmp_path / "jobs.json").read_text(encoding="utf-8") == original

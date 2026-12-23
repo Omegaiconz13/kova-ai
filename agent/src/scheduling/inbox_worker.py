@@ -83,15 +83,23 @@ def control_worker(action):
             if os.name != "nt"
             else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
         )
-        subprocess.Popen(
-            [sys.executable, "-m", "src.scheduling.inbox_worker"],
-            cwd=Path(__file__).resolve().parents[2],
-            env={**os.environ, "VIBE_TRADING_HOME": str(_folder().parent.resolve())},
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            **kwargs,
-        )
+        log_path = _folder() / "worker.log"
+        fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            with os.fdopen(fd, "ab") as errlog:
+                fd = -1
+                subprocess.Popen(
+                    [sys.executable, "-m", "src.scheduling.inbox_worker"],
+                    cwd=Path(__file__).resolve().parents[2],
+                    env={**os.environ, "VIBE_TRADING_HOME": str(_folder().parent.resolve())},
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=errlog,
+                    **kwargs,
+                )
+        finally:
+            if fd >= 0:
+                os.close(fd)
     elif action == "stop":
         with _db(True) as db:
             db.execute("UPDATE control SET stopping=1")
@@ -292,27 +300,38 @@ def _complete(row, cancel=None):
             if str(exc) in {"missing_data", "policy", "workspace", "tool_failed", "expired"}
             else "execution_error"
         )
-    with _db(True) as db:
-        if row["kind"] == "agent":
-            from src.scheduling.inbox import _continuation
+    try:
+        with _db(True) as db:
+            if row["kind"] == "agent":
+                from src.scheduling.inbox import _continuation
 
-            if db.execute("SELECT state FROM tickets WHERE id=?", (row["id"],)).fetchone()[0] == "cancelling":
-                state, reason, result = "cancelled", "cancel", None
-            elif state == "completed":
-                # Serialize the last model response with an instruction racing it.
-                late = db.execute(
-                    "SELECT message FROM research_inputs WHERE ticket=? AND delivered=0 ORDER BY seq", (row["id"],)
-                ).fetchall()
-                if late:
-                    child = _continuation(db, row, late[0][0], result)
-                    db.execute("UPDATE research_inputs SET delivered=1 WHERE ticket=?", (row["id"],))
-                    db.executemany(
-                        "INSERT INTO research_inputs(ticket,message) VALUES(?,?)", [(child, m[0]) for m in late[1:]]
-                    )
-        db.execute(
-            "UPDATE tickets SET updated=?,state=?,reason=?,result=? WHERE id=?",
-            (time.time(), state, reason, json.dumps(result, allow_nan=False), row["id"]),
-        )
+                if db.execute("SELECT state FROM tickets WHERE id=?", (row["id"],)).fetchone()[0] == "cancelling":
+                    state, reason, result = "cancelled", "cancel", None
+                elif state == "completed":
+                    # Serialize the last model response with an instruction racing it.
+                    late = db.execute(
+                        "SELECT message FROM research_inputs WHERE ticket=? AND delivered=0 ORDER BY seq", (row["id"],)
+                    ).fetchall()
+                    if late:
+                        child = _continuation(db, row, late[0][0], result)
+                        db.execute("UPDATE research_inputs SET delivered=1 WHERE ticket=?", (row["id"],))
+                        db.executemany(
+                            "INSERT INTO research_inputs(ticket,message) VALUES(?,?)", [(child, m[0]) for m in late[1:]]
+                        )
+            db.execute(
+                "UPDATE tickets SET updated=?,state=?,reason=?,result=? WHERE id=?",
+                (time.time(), state, reason, json.dumps(result, allow_nan=False), row["id"]),
+            )
+    except Exception:
+        log.exception("Research ticket %s could not record its result", row["id"])
+        try:
+            with _db(True) as db:
+                db.execute(
+                    "UPDATE tickets SET updated=?,state=?,reason=?,result=? WHERE id=?",
+                    (time.time(), "failed", "execution_error", "null", row["id"]),
+                )
+        except Exception:
+            log.exception("Research ticket %s could not be marked failed", row["id"])
 
 
 def _emit():
@@ -323,42 +342,46 @@ def _emit():
             "SELECT * FROM tickets WHERE state='completed' AND emitted=0 AND event IS NULL LIMIT 16"
         ).fetchall()
     for row in rows:
-        result = json.loads(row["result"])
-        if row["kind"] in ("research", "chat_get_market_data"):
-            values = [(s, "return_pct", data["return_pct"]) for s, data in result.items()]
-        else:
-            values = (
-                [(row["symbol"], "drawdown_pct", 100 * result["max_drawdown"])]
-                if result.get("max_drawdown") is not None
-                else []
-            )
-        for symbol, topic, value in values:
-            if not symbol.endswith(".US"):
-                continue
-            try:
-                spec = json.loads(row["payload"])
-                as_of = spec.get("end") or spec.get("args", {}).get("end_date")
-                if not as_of or str(as_of) < "1981-01-01":
-                    continue
-                event = Event(
-                    source="local",
-                    as_of=as_of,
-                    key=row["id"] + "." + symbol,
-                    topic=topic,
-                    symbol=symbol,
-                    value=value,
-                    observed=row["updated"],
+        try:
+            result = json.loads(row["result"])
+            if row["kind"] in ("research", "chat_get_market_data"):
+                values = [(s, "return_pct", data["return_pct"]) for s, data in result.items()]
+            else:
+                values = (
+                    [(row["symbol"], "drawdown_pct", 100 * result["max_drawdown"])]
+                    if result.get("max_drawdown") is not None
+                    else []
                 )
-            except ValueError:
-                continue
-            with _db() as db:
-                if not db.execute(
-                    """SELECT 1 FROM policies WHERE enabled=1 AND json_extract(spec,'$.source')='local'
-                    AND json_extract(spec,'$.topic')=? AND json_extract(spec,'$.symbol')=?""",
-                    (topic, symbol),
-                ).fetchone():
+            for symbol, topic, value in values:
+                if not symbol.endswith(".US"):
                     continue
-            ingest(event, internal=True)
+                try:
+                    spec = json.loads(row["payload"])
+                    as_of = spec.get("end") or spec.get("args", {}).get("end_date")
+                    if not as_of or str(as_of) < "1981-01-01":
+                        continue
+                    event = Event(
+                        source="local",
+                        as_of=as_of,
+                        key=row["id"] + "." + symbol,
+                        topic=topic,
+                        symbol=symbol,
+                        value=value,
+                        observed=row["updated"],
+                    )
+                except ValueError:
+                    continue
+                with _db() as db:
+                    if not db.execute(
+                        """SELECT 1 FROM policies WHERE enabled=1 AND json_extract(spec,'$.source')='local'
+                        AND json_extract(spec,'$.topic')=? AND json_extract(spec,'$.symbol')=?""",
+                        (topic, symbol),
+                    ).fetchone():
+                        continue
+                ingest(event, internal=True)
+        except Exception:
+            log.exception("Could not emit result for ticket %s", row["id"])
+            continue
         with _db(True) as db:
             db.execute("UPDATE tickets SET emitted=1 WHERE id=?", (row["id"],))
 
@@ -394,44 +417,57 @@ def serve():
         cancellations = {}
 
         while not stopped.is_set():
-            version = monitor.execute("PRAGMA data_version").fetchone()[0]
-            for key, future in list(active.items()):
-                if future.done():
-                    future.result()
-                    del active[key]
-                    cancellations.pop(key, None)
-            _emit()
-            with _db() as db:
-                if db.execute("SELECT stopping FROM control").fetchone()[0]:
-                    break
-                for item in db.execute("SELECT id FROM tickets WHERE state='cancelling'"):
-                    signal_event = cancellations.get(item[0])
-                    if signal_event:
-                        signal_event.set()
-                pending = db.execute(
-                    "SELECT * FROM tickets WHERE state='queued' ORDER BY created LIMIT ?", (2 - len(active),)
-                ).fetchall()
-            for row in pending:
-                with _db(True) as db:
-                    if stopped.is_set() or db.execute("SELECT stopping FROM control").fetchone()[0]:
+            try:
+                version = monitor.execute("PRAGMA data_version").fetchone()[0]
+                for key, future in list(active.items()):
+                    if future.done():
+                        try:
+                            future.result()
+                        except Exception:
+                            log.exception("Research ticket %s worker crashed", key)
+                        del active[key]
+                        cancellations.pop(key, None)
+                _emit()
+                with _db() as db:
+                    if db.execute("SELECT stopping FROM control").fetchone()[0]:
                         break
-                    now = time.time()
-                    if not db.execute(
-                        """UPDATE tickets SET state='running',started=?,updated=?,tries=tries+1
-                            WHERE id=? AND state='queued'""",
-                        (now, now, row["id"]),
-                    ).rowcount:
-                        continue
-                cancellations[row["id"]] = threading.Event()
-                active[row["id"]] = pool.submit(_complete, row, cancellations[row["id"]])
-            # A persistent read connection detects commits without reopening
-            # the queue on every short poll. Recheck periodically on idle.
-            for _ in range(2 if active else 20):
-                if stopped.wait(0.05) or monitor.execute("PRAGMA data_version").fetchone()[0] != version:
-                    break
+                    for item in db.execute("SELECT id FROM tickets WHERE state='cancelling'"):
+                        signal_event = cancellations.get(item[0])
+                        if signal_event:
+                            signal_event.set()
+                    pending = db.execute(
+                        "SELECT * FROM tickets WHERE state='queued' ORDER BY created LIMIT ?", (2 - len(active),)
+                    ).fetchall()
+                for row in pending:
+                    with _db(True) as db:
+                        if stopped.is_set() or db.execute("SELECT stopping FROM control").fetchone()[0]:
+                            break
+                        now = time.time()
+                        if not db.execute(
+                            """UPDATE tickets SET state='running',started=?,updated=?,tries=tries+1
+                                WHERE id=? AND state='queued'""",
+                            (now, now, row["id"]),
+                        ).rowcount:
+                            continue
+                    cancellations[row["id"]] = threading.Event()
+                    active[row["id"]] = pool.submit(_complete, row, cancellations[row["id"]])
+                # A persistent read connection detects commits without reopening
+                # the queue on every short poll. Recheck periodically on idle.
+                for _ in range(2 if active else 20):
+                    if stopped.wait(0.05) or monitor.execute("PRAGMA data_version").fetchone()[0] != version:
+                        break
+            except Exception:
+                log.exception("Research worker loop iteration failed")
+                stopped.wait(0.5)
         for future in active.values():
-            future.result()
-        _emit()
+            try:
+                future.result()
+            except Exception:
+                log.exception("Research ticket worker crashed during shutdown")
+        try:
+            _emit()
+        except Exception:
+            log.exception("Research worker could not flush its outbox during shutdown")
     return 0
 
 

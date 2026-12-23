@@ -315,3 +315,86 @@ def test_variants_preserve_original_and_return_compact_observations(tmp_path, mo
     brief = json.loads(registry._observation("options_payoff", raw))
     assert brief["alternatives"] == [{"summary": {"entry_cost": 8}}]
     assert (root / brief["omitted"]["full_result"]).read_text() == raw
+
+
+def test_variant_rewrites_both_moving_average_windows_once(tmp_path):
+    from src.config.accessor import get_env_config
+    from src.product.tool_policy import ToolPolicy
+    from src.scheduling.inquiry import _ResearchTools
+
+    request = i.Request(kind="agent", objective="Compare", symbol="AAPL.US", start="2024-01-02", end="2025-12-31")
+    root = tmp_path / "main"
+    root.mkdir()
+    (root / "config.json").write_text("{}")
+    registry = _ResearchTools(ToolPolicy.from_config(get_env_config()), request, root)
+
+    path = registry._variant({"fast": 60, "slow": 120})
+    code = (path / "code/signal_engine.py").read_text()
+    assert "close.rolling(60).mean() > close.rolling(120).mean()" in code
+    assert "rolling(120).mean() > close.rolling(120).mean()" not in code
+
+
+def test_complete_records_failure_when_result_cannot_be_serialized(monkeypatch):
+    key = i.submit(i.Request(kind="research", symbol="AAPL.US", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute("UPDATE tickets SET state='running' WHERE id=?", (key,))
+        row = db.execute("SELECT * FROM tickets WHERE id=?", (key,)).fetchone()
+    monkeypatch.setattr(w, "_run", lambda *_: {"return_pct": float("nan")})
+
+    w._complete(row)
+
+    with i._db() as db:
+        saved = db.execute("SELECT state,reason,result FROM tickets WHERE id=?", (key,)).fetchone()
+    assert saved["state"] == "failed"
+    assert saved["reason"] == "execution_error"
+    assert saved["result"] == "null"
+
+
+def test_emit_skips_malformed_result_and_continues():
+    i.subscribe(rule(mode="auto", source="local", topic="return_pct"))
+    bad = i.submit(i.Request(symbol="MSFT.US", kind="research", start="2025-01-02", end="2025-12-31"))
+    good = i.submit(i.Request(symbol="AAPL.US", kind="research", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute("UPDATE tickets SET state='completed',result=? WHERE id=?", ("not-json", bad))
+        db.execute("UPDATE tickets SET state='completed',result=? WHERE id=?", ('{"AAPL.US":{"return_pct":9}}', good))
+
+    w._emit()
+
+    with i._db() as db:
+        emitted = dict(db.execute("SELECT id,emitted FROM tickets WHERE id IN (?,?)", (bad, good)).fetchall())
+    assert emitted[good] == 1
+    assert emitted[bad] == 0
+    (child,) = i.snapshot("active")["items"]
+    assert child["symbol"] == "AAPL.US"
+
+
+def test_worker_loop_survives_iteration_errors(monkeypatch):
+    calls = []
+
+    def flaky_emit():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        with i._db(True) as db:
+            db.execute("UPDATE control SET stopping=1")
+
+    monkeypatch.setattr(w, "_emit", flaky_emit)
+
+    assert w.serve() == 0
+    assert len(calls) == 3  # failed iteration, next iteration, shutdown flush
+
+
+def test_control_worker_logs_stderr_to_file(monkeypatch):
+    captured = {}
+
+    class FakePopen:
+        def __init__(self, args, **kwargs):
+            captured["stderr"] = kwargs.get("stderr")
+            captured["stderr_fd"] = kwargs.get("stderr").fileno()
+
+    monkeypatch.setattr(w.subprocess, "Popen", FakePopen)
+
+    assert w.control_worker("start") == "start"
+    assert captured["stderr"] is not w.subprocess.DEVNULL
+    assert captured["stderr_fd"] >= 0
+    assert (i._folder() / "worker.log").exists()

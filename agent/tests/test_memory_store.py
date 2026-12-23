@@ -306,3 +306,12 @@ def test_legacy_notes_migrate_once_with_backup(tmp_path: Path) -> None:
     assert "No leverage" in store.index()
     assert migrate_legacy(store) == 0
     assert len(store.notes()) == 2
+
+
+def test_long_names_with_same_prefix_get_distinct_files(store: MemoryStore) -> None:
+    prefix = "a" * 60
+    first = store.save(prefix + " one", "first body", "context")
+    second = store.save(prefix + " two", "second body", "context")
+    assert first != second
+    assert store.find(prefix + " one").body == "first body"
+    assert store.find(prefix + " two").body == "second body"

@@ -396,3 +396,26 @@ def test_research_goal_skill_is_bundled() -> None:
     assert "add_goal_evidence" in content
     assert "exact `tool_call_id`" in content
     assert "`ev_...::field`" in content
+
+
+def test_goal_tools_ignore_model_supplied_session_when_host_bound(tmp_path: Path) -> None:
+    store = GoalStore(tmp_path / "goals.db")
+    roots = FileRoots.from_config(get_env_config().api)
+    start = StartResearchGoalTool(roots=roots, default_session_id="session-1", store=store)
+    other = StartResearchGoalTool(roots=roots, default_session_id="session-2", store=store)
+    get = GetResearchGoalTool(roots=roots, default_session_id="session-1", store=store)
+    add = AddGoalEvidenceTool(roots=roots, default_session_id="session-1", store=store)
+
+    created = json.loads(start.execute(objective="Evaluate NVDA momentum.", criteria=["Define thesis"]))
+    other_created = json.loads(other.execute(objective="Other session goal.", criteria=["Define thesis"]))
+    assert created["status"] == "ok" and other_created["status"] == "ok"
+
+    fetched = json.loads(get.execute(session_id="session-2"))
+    assert fetched["status"] == "ok"
+    assert fetched["snapshot"]["goal"]["session_id"] == "session-1"
+    assert fetched["snapshot"]["goal"]["goal_id"] == created["snapshot"]["goal"]["goal_id"]
+
+    evidence = json.loads(add.execute(session_id="session-2", text="NVDA rose.", criterion_index=1))
+    assert evidence["status"] == "ok"
+    assert evidence["evidence"]["session_id"] == "session-1"
+    assert evidence["evidence"]["goal_id"] == created["snapshot"]["goal"]["goal_id"]

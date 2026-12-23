@@ -203,3 +203,38 @@ def test_sweep_leaves_verdict_alone_while_in_flight(tmp_path: Path) -> None:
 
 async def _noop_dispatch(job: ScheduledResearchJob) -> None:
     return None
+
+
+def test_verdict_record_rejects_non_list_items() -> None:
+    import pytest
+
+    with pytest.raises(TypeError, match="items"):
+        VerdictRecord.from_dict({"items": "not-a-list"})
+    with pytest.raises(TypeError, match="items"):
+        VerdictRecord.from_dict({"items": {"symbol": "AAPL"}})
+
+
+def test_verdict_record_rejects_non_dict_items() -> None:
+    import pytest
+
+    with pytest.raises(TypeError, match="verdict item"):
+        VerdictRecord.from_dict({"items": ["not-a-dict"]})
+    with pytest.raises(TypeError, match="verdict item"):
+        VerdictRecord.from_dict({"items": [None]})
+
+
+def test_malformed_last_verdict_degrades_to_none_instead_of_crashing_load() -> None:
+    raw = _job_with_session("job-1", "sess-1").to_dict()
+    raw["last_verdict"] = {
+        "session_id": "sess-1",
+        "recorded_at": 1,
+        "parse": PARSE_OK,
+        "outcome": "FLAT",
+        "items": ["not-a-dict"],
+    }
+    job = ScheduledResearchJob.from_dict(raw)
+    assert job.last_verdict is None
+
+    raw["last_verdict"]["items"] = "not-a-list"
+    job = ScheduledResearchJob.from_dict(raw)
+    assert job.last_verdict is None

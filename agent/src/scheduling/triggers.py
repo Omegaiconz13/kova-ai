@@ -99,6 +99,8 @@ def parse_cron_field(part: str, low: int, high: int) -> Optional[Set[int]]:
         return None
     if part.startswith("*/"):
         step = int(part[2:])
+        if step == 1:
+            return None
         return set(range(low, high + 1, step))
     values: Set[int] = set()
     for atom in part.split(","):
