@@ -9,8 +9,8 @@ with HTTP 200 when it is offline, so the Journal modal can show a clean notice.
 
 from __future__ import annotations
 
+import asyncio
 import json
-import os
 import socket
 import urllib.error
 import urllib.request
@@ -19,12 +19,14 @@ from typing import Any, Callable, Optional
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from src.config.accessor import get_env_value
+
 _BROKERS_TIMEOUT = 4.0
 _SYNC_TIMEOUT = 55.0
 
 
 def _bridge_url() -> str:
-    return (os.environ.get("BROKER_BRIDGE_URL") or "http://127.0.0.1:8898").rstrip("/")
+    return (get_env_value("BROKER_BRIDGE_URL") or "http://127.0.0.1:8898").rstrip("/")
 
 
 def _offline_message() -> str:
@@ -99,5 +101,7 @@ def register_journal_routes(app: FastAPI, require_auth: Callable[..., Any]) -> N
             payload = {}
         if not isinstance(payload, dict):
             payload = {}
-        status, body = _call_bridge("/sync", method="POST", payload=payload, timeout=_SYNC_TIMEOUT)
+        status, body = await asyncio.to_thread(
+            _call_bridge, "/sync", method="POST", payload=payload, timeout=_SYNC_TIMEOUT
+        )
         return JSONResponse(status_code=200 if status >= 500 else status, content=body)

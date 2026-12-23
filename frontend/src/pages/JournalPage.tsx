@@ -24,16 +24,19 @@ import {
   JOURNAL_EVENT,
   JOURNAL_NOTES_KEY,
   JOURNAL_STORAGE_KEY,
+  loadJournalBackup,
   loadNotes,
   loadTrades,
   mergeTrades,
   parseTradesCsv,
   round2,
+  saveJournalBackup,
   saveNotes,
   saveTrades,
   summarizeByDay,
   tradePnl,
   type EdgeAxis,
+  type JournalBackup,
   type JournalMetrics,
   type JournalNotes,
   type TradeExecution,
@@ -93,6 +96,7 @@ function dayLabel(key: string): string {
 export function JournalPage() {
   const navigate = useNavigate();
   const [trades, setTrades] = useState<TradeExecution[]>(() => loadTrades());
+  const [backup, setBackup] = useState<JournalBackup | null>(() => loadJournalBackup());
   const [notes, setNotes] = useState<JournalNotes>(() => loadNotes());
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [month, setMonth] = useState<Date>(() => {
@@ -138,6 +142,14 @@ export function JournalPage() {
 
   function loadSample() {
     const sample = buildSampleTrades();
+    const replaced = trades.length;
+    if (replaced > 0) {
+      const confirmed = window.confirm(
+        `Load ${sample.length} sample trades? This replaces your ${replaced} saved journal trade${replaced === 1 ? "" : "s"}. A backup of the current journal is saved first.`,
+      );
+      if (!confirmed) return;
+      setBackup(saveJournalBackup(trades));
+    }
     setTrades(sample);
     setSelectedDay(null);
     const latest = sample[sample.length - 1];
@@ -145,7 +157,22 @@ export function JournalPage() {
       const closed = new Date(latest.closedAt);
       setMonth(new Date(closed.getFullYear(), closed.getMonth(), 1));
     }
-    toast.success(`Loaded ${sample.length} sample trades.`);
+    toast.success(
+      replaced > 0
+        ? `Loaded ${sample.length} sample trades. Previous journal backed up.`
+        : `Loaded ${sample.length} sample trades.`,
+    );
+  }
+
+  function restoreBackup() {
+    if (!backup) return;
+    const confirmed = window.confirm(
+      `Restore ${backup.trades.length} backed-up journal trade${backup.trades.length === 1 ? "" : "s"}? This replaces the current ${trades.length} trade${trades.length === 1 ? "" : "s"}.`,
+    );
+    if (!confirmed) return;
+    setTrades(backup.trades);
+    setSelectedDay(null);
+    toast.success(`Restored ${backup.trades.length} journal trades from backup.`);
   }
 
   function openNewTrade() {
@@ -249,6 +276,17 @@ export function JournalPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {backup ? (
+              <button
+                type="button"
+                onClick={restoreBackup}
+                className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-xs font-medium transition-colors hover:bg-white/[0.04]"
+                style={{ borderColor: BORDER, backgroundColor: CARD, color: TEXT }}
+                title={`Backup saved ${new Date(backup.savedAt).toLocaleString()} with ${backup.trades.length} trade${backup.trades.length === 1 ? "" : "s"}`}
+              >
+                Restore backup ({backup.trades.length})
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={loadSample}

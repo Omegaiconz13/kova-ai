@@ -219,6 +219,8 @@ export interface RoundTripResult {
   invalidFills: number;
   /** Symbols on those unusable fills, for an inline warning. */
   invalidSymbols: string[];
+  /** Close fills that had no matching open lot, so no trade could be built. */
+  unmatchedCloses: number;
 }
 
 /**
@@ -234,6 +236,7 @@ export function buildRoundTrips(snapshot: BrokerSnapshot, account: BrokerAccount
   let openFills = 0;
   let undatedFills = 0;
   let invalidFills = 0;
+  let unmatchedCloses = 0;
 
   // Key each fill before sorting. Identical fills get an occurrence number, so
   // they stay distinct without depending on where the broker put them.
@@ -274,56 +277,66 @@ export function buildRoundTrips(snapshot: BrokerSnapshot, account: BrokerAccount
     }
     if (!normalizeTime(fill.executedAt)) undatedFills += 1;
 
-    const queue = lots.get(symbol) ?? [];
+    const positionSide = String(fill.positionSide ?? "").trim().toLowerCase();
+    const hedgeSide: 1 | -1 | null = positionSide === "long" ? 1 : positionSide === "short" ? -1 : null;
+    const effect = String(fill.positionEffect ?? "").trim().toLowerCase();
+    const queueKey = hedgeSide !== null ? `${symbol}|${hedgeSide === 1 ? "long" : "short"}` : symbol;
+    const queue = lots.get(queueKey) ?? [];
     const fee = Number.isFinite(Number(fill.fee)) ? Number(fill.fee) : 0;
     const multiplier = Number.isFinite(Number(fill.multiplier)) && Number(fill.multiplier) ? Number(fill.multiplier) : 1;
     let remaining = quantity;
 
-    while (remaining > 0 && queue.length > 0 && queue[0].side !== side) {
-      const lot = queue[0];
-      const matched = Math.min(remaining, lot.quantity);
-      const openFee = round2(lot.feePerUnit * matched);
-      const closeFee = round2((fee / quantity) * matched);
-      const direction = lot.side;
-      const pnl = round2((price - lot.price) * matched * direction * multiplier - openFee - closeFee);
-      const tradeSide: TradeSide = direction === 1 ? "LONG" : "SHORT";
-      const keyHash = hashKey(
-        [snapshot.broker, account.id, symbol, tradeSide, lot.key, key, normalizeNumber(matched)].join("|"),
-      );
-      trades.push({
-        id: `broker-${snapshot.broker}-${keyHash}`,
-        externalId: `broker:${snapshot.broker}:${account.id}:${keyHash}`,
-        symbol,
-        side: tradeSide,
-        entryPrice: round2(lot.price * 100) / 100,
-        exitPrice: round2(price * 100) / 100,
-        size: round2(matched),
-        fees: round2(openFee + closeFee),
-        pnl,
-        openedAt: lot.time,
-        closedAt: time,
-        setupTag: snapshot.displayName,
-        notes: `Synced from ${snapshot.displayName} · ${account.name}`,
-      });
+    if (effect !== "open") {
+      while (remaining > 0 && queue.length > 0 && queue[0].side !== side) {
+        const lot = queue[0];
+        const matched = Math.min(remaining, lot.quantity);
+        const openFee = round2(lot.feePerUnit * matched);
+        const closeFee = round2((fee / quantity) * matched);
+        const direction = lot.side;
+        const pnl = round2((price - lot.price) * matched * direction * multiplier - openFee - closeFee);
+        const tradeSide: TradeSide = direction === 1 ? "LONG" : "SHORT";
+        const keyHash = hashKey(
+          [snapshot.broker, account.id, symbol, tradeSide, lot.key, key, normalizeNumber(matched)].join("|"),
+        );
+        trades.push({
+          id: `broker-${snapshot.broker}-${keyHash}`,
+          externalId: `broker:${snapshot.broker}:${account.id}:${keyHash}`,
+          symbol,
+          side: tradeSide,
+          entryPrice: round2(lot.price * 100) / 100,
+          exitPrice: round2(price * 100) / 100,
+          size: matched,
+          fees: round2(openFee + closeFee),
+          pnl,
+          openedAt: lot.time,
+          closedAt: time,
+          setupTag: snapshot.displayName,
+          notes: `Synced from ${snapshot.displayName} · ${account.name}`,
+        });
 
-      lot.quantity -= matched;
-      lot.fee -= openFee;
-      remaining -= matched;
-      if (lot.quantity <= 0.0000001) queue.shift();
+        lot.quantity -= matched;
+        lot.fee -= openFee;
+        remaining -= matched;
+        if (lot.quantity <= 0.0000001) queue.shift();
+      }
     }
 
     if (remaining > 0) {
-      queue.push({
-        quantity: remaining,
-        price,
-        fee: round2((fee / quantity) * remaining),
-        feePerUnit: quantity > 0 ? fee / quantity : 0,
-        time,
-        side,
-        key,
-      });
+      if (effect === "close") {
+        unmatchedCloses += 1;
+      } else {
+        queue.push({
+          quantity: remaining,
+          price,
+          fee: round2((fee / quantity) * remaining),
+          feePerUnit: quantity > 0 ? fee / quantity : 0,
+          time,
+          side,
+          key,
+        });
+      }
     }
-    lots.set(symbol, queue);
+    lots.set(queueKey, queue);
   }
 
   for (const queue of lots.values()) {
@@ -333,7 +346,7 @@ export function buildRoundTrips(snapshot: BrokerSnapshot, account: BrokerAccount
   }
 
   trades.sort((left, right) => (left.closedAt < right.closedAt ? -1 : left.closedAt > right.closedAt ? 1 : 0));
-  return { trades, openFills, undatedFills, invalidFills, invalidSymbols: [...invalidSymbols].sort() };
+  return { trades, openFills, undatedFills, invalidFills, invalidSymbols: [...invalidSymbols].sort(), unmatchedCloses };
 }
 
 // ── saved accounts for the Account Holdings page ───────────────

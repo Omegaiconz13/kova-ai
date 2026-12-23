@@ -79,7 +79,7 @@
 
     --muted: 240 2% 8.6%;          /* Graphite Lift — hover / elevated input */
     --muted-foreground: 240 3% 57%;    /* Muted #8E8E95 */
-    --destructive: 357 92% 47%;    /* Loss #E50914 */
+    --destructive: 0 84% 60%;      /* Soft red: 4.8:1 on muted, 5.2:1 on card */
     --destructive-foreground: 0 0% 100%;
     --border: 240 3% 14.9%;        /* #232329 */
 

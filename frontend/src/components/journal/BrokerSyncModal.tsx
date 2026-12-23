@@ -31,6 +31,7 @@ export interface BrokerSyncOutcome {
   undatedFills: number;
   invalidFills: number;
   invalidSymbols: string[];
+  unmatchedCloses: number;
 }
 
 interface Props {
@@ -116,12 +117,14 @@ export function BrokerSyncModal({ onClose, onSynced }: Props) {
       let openFills = 0;
       let undatedFills = 0;
       let invalidFills = 0;
+      let unmatchedCloses = 0;
       for (const account of snapshot.accounts) {
         const result = buildRoundTrips(snapshot, account);
         trades.push(...result.trades);
         openFills += result.openFills;
         undatedFills += result.undatedFills;
         invalidFills += result.invalidFills;
+        unmatchedCloses += result.unmatchedCloses;
         for (const symbol of result.invalidSymbols) invalidSymbols.add(symbol);
       }
       const next: BrokerSyncOutcome = {
@@ -131,6 +134,7 @@ export function BrokerSyncModal({ onClose, onSynced }: Props) {
         undatedFills,
         invalidFills,
         invalidSymbols: [...invalidSymbols].sort(),
+        unmatchedCloses,
       };
       setOutcome(next);
       setApplied(onSynced(next));
@@ -343,6 +347,12 @@ export function BrokerSyncModal({ onClose, onSynced }: Props) {
                 <p style={{ margin: "10px 0 0", fontSize: 11, color: MUTED }}>
                   {outcome.openFills} fill{outcome.openFills === 1 ? "" : "s"} belong to positions that are still open, so
                   they are not journal trades yet.
+                </p>
+              ) : null}
+              {outcome.unmatchedCloses > 0 ? (
+                <p style={{ margin: "10px 0 0", fontSize: 11, color: MUTED }}>
+                  {outcome.unmatchedCloses} close fill{outcome.unmatchedCloses === 1 ? "" : "s"} had no matching open
+                  position in this history window, so no trade was created for them.
                 </p>
               ) : null}
               {outcome.undatedFills > 0 ? (

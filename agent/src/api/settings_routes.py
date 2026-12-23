@@ -948,7 +948,7 @@ def register_settings_routes(
 
         disabled_env = registry.DISABLED_SOURCES_ENV
         if payload.disabled_sources is not None:
-            valid_sources = registry.VALID_SOURCES - {"auto"}
+            valid_sources = (registry.VALID_SOURCES - {"auto"}) | {definition["id"] for definition in _DATA_PROVIDER_DEFS}
             cleaned = sorted({
                 source.strip().lower()
                 for source in payload.disabled_sources

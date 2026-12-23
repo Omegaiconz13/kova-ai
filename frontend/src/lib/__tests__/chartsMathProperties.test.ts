@@ -40,6 +40,7 @@ import {
   KOVA_MARKET_EVENT,
   PAPER_EVENT,
   PAPER_KEY,
+  QUOTE_MAX_AGE_MS,
   WATCHLIST_KEY,
   bareSymbol,
   binanceSymbol,
@@ -81,6 +82,7 @@ import {
 } from "@/lib/velaKova";
 import { mountOrderBook } from "@/lib/kovaRailOrderBook";
 import { mountNews } from "@/lib/kovaRailNews";
+import { mountCalendar } from "@/lib/kovaRailCalendar";
 
 type AnyRecord = Record<string, any>;
 
@@ -1160,6 +1162,51 @@ describe("paper trading account", () => {
     expect(stored.balance).toBeCloseTo(100_000 - 0.1, 8);
   });
 
+  it("rejects limit and stop paper orders instead of filling them at the typed price", async () => {
+    expect(await placePaperOrder({ symbol: "NVDA", side: "buy", qty: 1, orderType: "limit", price: 100 })).toEqual({
+      ok: false,
+      error: "Limit and stop paper orders are not supported yet — use a market order.",
+    });
+    expect(await placePaperOrder({ symbol: "NVDA", side: "sell", qty: 1, orderType: "stop", price: 90 })).toEqual({
+      ok: false,
+      error: "Limit and stop paper orders are not supported yet — use a market order.",
+    });
+  });
+
+  it("does not reuse a stale cached live quote for a paper fill", async () => {
+    const stale: Quote = {
+      ...fallbackQuote("NVDA"),
+      live: true,
+      source: "kova",
+      price: 123,
+      updatedAt: Date.now() - QUOTE_MAX_AGE_MS - 1_000,
+    };
+    seedQuoteCache([stale]);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    const loaded = await loadQuote("NVDA");
+    expect(loaded.live).toBe(false);
+    expect(loaded.source).toBe("simulated");
+    const result = await placePaperOrder({ symbol: "NVDA", side: "buy", qty: 1, orderType: "market" });
+    expect(result).toEqual({
+      ok: false,
+      error: "Live quote unavailable — paper orders are blocked until a real price loads.",
+    });
+  });
+
+  it("reuses a fresh cached live quote when every source fails", async () => {
+    const fresh: Quote = {
+      ...fallbackQuote("NVDA"),
+      live: true,
+      source: "kova",
+      price: 123,
+      updatedAt: Date.now(),
+    };
+    seedQuoteCache([fresh]);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    const loaded = await loadQuote("NVDA");
+    expect(loaded).toMatchObject({ live: true, price: 123 });
+  });
+
   it("rejects invalid orders, kill switch and simulated fill prices", async () => {
     expect(await placePaperOrder({ symbol: "", side: "buy", qty: 1, orderType: "market", price: 10 })).toEqual({
       ok: false,
@@ -1677,6 +1724,43 @@ describe("news rail", () => {
     panels.push(panel);
     await vi.waitFor(() => expect(body.querySelector(".kova-news-status")?.textContent).toBe("No active symbol."));
     expect(body.querySelector(".kova-empty-state")).toBeNull();
+  });
+});
+
+describe("calendar rail", () => {
+  let panels: Array<{ destroy?: () => void; onOpen?: () => void; onChart?: () => void }> = [];
+  afterEach(() => {
+    for (const panel of panels.splice(0)) panel.destroy?.();
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+  });
+
+  it("does not present sample events as live data until the user opts in", () => {
+    const body = document.createElement("div");
+    document.body.appendChild(body);
+    const ctx = { chart: { on: vi.fn() }, setSymbol: vi.fn() } as unknown as WidgetContext;
+    const panel = mountCalendar(ctx, body);
+    panels.push(panel);
+
+    expect(body.querySelector(".kova-cal-count")?.textContent).toBe("Not connected");
+    expect(body.querySelector(".kova-cal-empty")?.textContent).toContain("Live economic calendar is not connected");
+    expect(body.querySelector(".kova-cal-sample-note")?.textContent).toContain("Live economic calendar is not connected");
+    expect(body.querySelectorAll(".kova-cal-row:not(.kova-cal-head)")).toHaveLength(0);
+
+    (body.querySelector('.kova-cal-day[data-offset="0"]') as HTMLButtonElement).click();
+    const toggle = body.querySelector(".kova-cal-sample-toggle") as HTMLButtonElement;
+    expect(toggle.textContent).toBe("Show sample events");
+    toggle.click();
+
+    expect(body.querySelector(".kova-cal-sample-note")?.textContent).toBe(
+      "Sample data — illustrative events, not live economic data.",
+    );
+    expect(body.querySelector(".kova-cal-count")?.textContent).toMatch(/sample events$/);
+    expect(body.querySelectorAll(".kova-cal-row:not(.kova-cal-head)").length).toBeGreaterThan(0);
+
+    toggle.click();
+    expect(body.querySelector(".kova-cal-count")?.textContent).toBe("Not connected");
+    expect(body.querySelectorAll(".kova-cal-row:not(.kova-cal-head)")).toHaveLength(0);
   });
 });
 

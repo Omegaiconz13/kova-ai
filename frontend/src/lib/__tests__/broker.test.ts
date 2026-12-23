@@ -89,6 +89,42 @@ describe("buildRoundTrips", () => {
     expect(result.openFills).toBe(1);
   });
 
+  it("keeps hedge-mode long and short positions separate", () => {
+    const snap = snapshot([
+      { symbol: "BTCUSDT", side: "buy", quantity: 1, price: 100, executedAt: "2026-01-02T10:00:00.000Z", positionSide: "long", positionEffect: "open" },
+      { symbol: "BTCUSDT", side: "sell", quantity: 1, price: 110, executedAt: "2026-01-02T11:00:00.000Z", positionSide: "short", positionEffect: "open" },
+      { symbol: "BTCUSDT", side: "sell", quantity: 1, price: 105, executedAt: "2026-01-02T12:00:00.000Z", positionSide: "long", positionEffect: "close" },
+    ]);
+    const result = buildRoundTrips(snap, snap.accounts[0]);
+
+    expect(result.trades).toHaveLength(1);
+    expect(result.trades[0]).toMatchObject({ side: "LONG", entryPrice: 100, exitPrice: 105, size: 1 });
+    expect(result.openFills).toBe(1);
+    expect(result.unmatchedCloses).toBe(0);
+  });
+
+  it("counts unmatched close fills instead of inventing round trips", () => {
+    const snap = snapshot([
+      { symbol: "AAPL", side: "sell", quantity: 2, price: 110, executedAt: "2026-01-02T11:00:00.000Z", positionEffect: "close" },
+    ]);
+    const result = buildRoundTrips(snap, snap.accounts[0]);
+
+    expect(result.trades).toHaveLength(0);
+    expect(result.unmatchedCloses).toBe(1);
+    expect(result.openFills).toBe(0);
+  });
+
+  it("keeps fractional crypto sizes instead of rounding them to zero", () => {
+    const snap = snapshot([
+      { symbol: "BTCUSDT", side: "buy", quantity: 0.001, price: 50_000, executedAt: "2026-01-02T10:00:00.000Z" },
+      { symbol: "BTCUSDT", side: "sell", quantity: 0.001, price: 51_000, executedAt: "2026-01-02T11:00:00.000Z" },
+    ]);
+    const result = buildRoundTrips(snap, snap.accounts[0]);
+
+    expect(result.trades).toHaveLength(1);
+    expect(result.trades[0].size).toBe(0.001);
+  });
+
   it("accepts uppercase sides from a broker", () => {
     const snap = snapshot([
       { symbol: "AAPL", side: "BUY" as unknown as "buy", quantity: 1, price: 10, executedAt: "2026-01-02T10:00:00.000Z" },

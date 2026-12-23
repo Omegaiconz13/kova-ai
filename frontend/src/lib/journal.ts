@@ -94,6 +94,40 @@ export function saveTrades(trades: TradeExecution[]): void {
   safeSet(JOURNAL_STORAGE_KEY, JSON.stringify(trades));
 }
 
+export const JOURNAL_BACKUP_KEY = "kova_journal_trades_backup";
+
+export interface JournalBackup {
+  savedAt: string;
+  trades: TradeExecution[];
+}
+
+export function saveJournalBackup(trades: TradeExecution[]): JournalBackup {
+  const backup: JournalBackup = { savedAt: new Date().toISOString(), trades };
+  safeSet(JOURNAL_BACKUP_KEY, JSON.stringify(backup));
+  return backup;
+}
+
+export function loadJournalBackup(): JournalBackup | null {
+  const raw = safeGet(JOURNAL_BACKUP_KEY);
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const row = parsed as { savedAt?: unknown; trades?: unknown };
+    if (!Array.isArray(row.trades)) return null;
+    const trades = row.trades
+      .map(normalizeTrade)
+      .filter((trade): trade is TradeExecution => trade !== null);
+    if (!trades.length) return null;
+    return {
+      savedAt: typeof row.savedAt === "string" ? row.savedAt : new Date().toISOString(),
+      trades,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Add trades that are not in the journal yet.
  *

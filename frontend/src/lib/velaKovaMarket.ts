@@ -14,6 +14,8 @@ export const JOURNAL_EVENT = "kova:journal-changed";
 export const PAPER_EVENT = "kova:paper-changed";
 export const KOVA_MARKET_EVENT = "kova:market-change";
 export const KOVA_QUOTE_EVENT = "kova:quote-updated";
+/** Cached live quotes older than this are never reused for paper fills. */
+export const QUOTE_MAX_AGE_MS = 60_000;
 
 export type MarketGroup = "crypto" | "stocks" | "forex" | "commodities";
 
@@ -802,7 +804,14 @@ export async function loadQuotes(symbols: string[], opts?: LoadQuotesOptions): P
     let quote = result[symbol];
     if (!quote || (!quote.live && quote.source === "simulated")) {
       const cached = quoteCache.get(symbol);
-      if (cached && cached.live && cached.source !== "simulated") quote = cached;
+      if (
+        cached &&
+        cached.live &&
+        cached.source !== "simulated" &&
+        Date.now() - cached.updatedAt <= QUOTE_MAX_AGE_MS
+      ) {
+        quote = cached;
+      }
     }
     if (!quote) quote = fallbackQuote(symbol);
     result[symbol] = quote;
@@ -1030,11 +1039,17 @@ export async function placePaperOrder(input: PaperOrderInput): Promise<PaperOrde
   const symbol = bareSymbol(input.symbol);
   if (!symbol) return { ok: false, error: "No active chart symbol." };
   if (!(input.qty > 0) || !Number.isFinite(input.qty)) return { ok: false, error: "Quantity must be greater than zero." };
+  if (input.orderType !== "market") {
+    return { ok: false, error: "Limit and stop paper orders are not supported yet — use a market order." };
+  }
   let price = Number(input.price);
   if (!(price > 0) || !Number.isFinite(price)) {
     const quote = await loadQuote(symbol);
     if (!quote.live || quote.source === "simulated") {
       return { ok: false, error: "Live quote unavailable — paper orders are blocked until a real price loads." };
+    }
+    if (Date.now() - quote.updatedAt > QUOTE_MAX_AGE_MS) {
+      return { ok: false, error: "Quote is stale — paper orders are blocked until a fresh price loads." };
     }
     price = quote.price;
   }

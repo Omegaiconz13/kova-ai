@@ -359,8 +359,36 @@ def _yahoo_symbol(symbol: str) -> str:
     return symbol
 
 
+_YAHOO_INTRADAY_CHOICES: tuple[tuple[int, str, str], ...] = (
+    (3600, "60", "60m"),
+    (1800, "30", "30m"),
+    (900, "15", "15m"),
+    (300, "5", "5m"),
+    (60, "1", "1m"),
+)
+
+_EASTMONEY_INTRADAY_CHOICES: tuple[tuple[int, str, str], ...] = (
+    (3600, "60", "1H"),
+    (1800, "30", "30m"),
+    (900, "15", "15m"),
+    (300, "5", "5m"),
+    (60, "1", "1m"),
+)
+
+
+def _dividing_interval(seconds: int, choices: tuple[tuple[int, str, str], ...]) -> tuple[str, str] | None:
+    for source_seconds, base_tf, native in choices:
+        if seconds >= source_seconds and seconds % source_seconds == 0:
+            return base_tf, native
+    return None
+
+
 def _yahoo_interval(target: str) -> tuple[str, str] | None:
-    """Return ``(base_canonical, yahoo_interval)`` for a target timeframe."""
+    """Return ``(base_canonical, yahoo_interval)`` for a target timeframe.
+
+    The source interval must divide the target exactly so aggregation never
+    mixes partial bars into a bucket.
+    """
     seconds = timeframe_seconds(target)
     count, unit = parse_timeframe(target)
     if unit == "T":
@@ -369,25 +397,13 @@ def _yahoo_interval(target: str) -> tuple[str, str] | None:
         return "M", "1mo"
     if unit == "W":
         return "W", "1wk"
-    if seconds is None:
-        return None
-    if seconds < 60:
-        return None
-    if seconds < 300:
-        return "1", "1m"
-    if seconds < 900:
-        return "5", "5m"
-    if seconds < 1800:
-        return "15", "15m"
-    if seconds < 3600:
-        return "30", "30m"
-    if seconds < 86400:
-        return "60", "60m"
-    if seconds < 7 * 86400:
+    if unit == "D":
+        if count > 1 and count % 7 == 0:
+            return "W", "1wk"
         return "D", "1d"
-    if seconds < 30 * 86400:
-        return "W", "1wk"
-    return "M", "1mo"
+    if seconds is None or seconds < 60:
+        return None
+    return _dividing_interval(seconds, _YAHOO_INTRADAY_CHOICES)
 
 
 def _eastmoney_interval(target: str) -> tuple[str, str] | None:
@@ -399,25 +415,13 @@ def _eastmoney_interval(target: str) -> tuple[str, str] | None:
         return "M", "1M"
     if unit == "W":
         return "W", "1W"
-    if seconds is None:
-        return None
-    if seconds < 60:
-        return None
-    if seconds < 300:
-        return "1", "1m"
-    if seconds < 900:
-        return "5", "5m"
-    if seconds < 1800:
-        return "15", "15m"
-    if seconds < 3600:
-        return "30", "30m"
-    if seconds < 86400:
-        return "60", "1H"
-    if seconds < 7 * 86400:
+    if unit == "D":
+        if count > 1 and count % 7 == 0:
+            return "W", "1W"
         return "D", "1D"
-    if seconds < 30 * 86400:
-        return "W", "1W"
-    return "M", "1M"
+    if seconds is None or seconds < 60:
+        return None
+    return _dividing_interval(seconds, _EASTMONEY_INTRADAY_CHOICES)
 
 
 def _base_ms(base_tf: str) -> int:
@@ -474,7 +478,15 @@ def _date_range(limit: int, base_ms: int, start_ms: int | None, end_ms: int | No
     return start_dt.isoformat(), end_dt.isoformat(), int(start / 1000), int(end / 1000)
 
 
-def _frame_rows(frame: Any, *, daily: bool, tz_name: str, interval_ms: int | None = None, now_ms: int | None = None) -> list[dict[str, Any]]:
+def _frame_rows(
+    frame: Any,
+    *,
+    daily: bool,
+    tz_name: str,
+    interval_ms: int | None = None,
+    now_ms: int | None = None,
+    period: str | None = None,
+) -> list[dict[str, Any]]:
     if frame is None or getattr(frame, "empty", True):
         return []
     rows: list[dict[str, Any]] = []
@@ -503,6 +515,22 @@ def _frame_rows(frame: Any, *, daily: bool, tz_name: str, interval_ms: int | Non
                     ms = int(datetime(local.year, local.month, local.day, tzinfo=timezone.utc).timestamp() * 1000)
         except Exception:  # noqa: BLE001
             continue
+        if daily:
+            if period == "M":
+                utc_dt = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc)
+                next_year = utc_dt.year + (1 if utc_dt.month == 12 else 0)
+                next_month = 1 if utc_dt.month == 12 else utc_dt.month + 1
+                next_ms = int(datetime(next_year, next_month, 1, tzinfo=timezone.utc).timestamp() * 1000)
+                closed = next_ms <= now
+            elif period == "W":
+                day = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).date()
+                next_week = day - timedelta(days=day.weekday()) + timedelta(days=7)
+                next_ms = int(datetime(next_week.year, next_week.month, next_week.day, tzinfo=timezone.utc).timestamp() * 1000)
+                closed = next_ms <= now
+            else:
+                closed = ms + 86400_000 <= now
+        else:
+            closed = True if interval_ms is None else ms + interval_ms <= now
         rows.append({
             "time": ms,
             "open": row.get("open"),
@@ -510,7 +538,7 @@ def _frame_rows(frame: Any, *, daily: bool, tz_name: str, interval_ms: int | Non
             "low": row.get("low"),
             "close": row.get("close"),
             "volume": row.get("volume"),
-            "closed": True if daily or interval_ms is None else ms + interval_ms <= now,
+            "closed": closed,
         })
     return rows
 
@@ -642,7 +670,7 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
                 next_month_ms = int(datetime(next_year, next_month, 1, tzinfo=timezone.utc).timestamp() * 1000)
                 closed = next_month_ms <= now_ms
             else:
-                closed = True
+                closed = ms + 86400_000 <= now_ms
         else:
             closed = ms + base_ms <= now_ms
         bar = {
@@ -684,7 +712,8 @@ def _fetch_eastmoney(symbol: str, interval: str, limit: int, start_ms: int | Non
     if frame is None and isinstance(frames, dict) and frames:
         frame = next(iter(frames.values()))
     daily = interval in {"1D", "1W", "1M"}
-    return _frame_rows(frame, daily=daily, tz_name=tz_name, interval_ms=None if daily else base_ms)
+    period = "M" if interval == "1M" else ("W" if interval == "1W" else ("D" if interval == "1D" else None))
+    return _frame_rows(frame, daily=daily, tz_name=tz_name, interval_ms=None if daily else base_ms, period=period)
 
 
 def _fetch_tencent(symbol: str, interval: str, limit: int, start_ms: int | None, end_ms: int | None, tz_name: str) -> list[dict[str, Any]]:
@@ -699,7 +728,7 @@ def _fetch_tencent(symbol: str, interval: str, limit: int, start_ms: int | None,
     frame = frames.get(symbol) if isinstance(frames, dict) else None
     if frame is None and isinstance(frames, dict) and frames:
         frame = next(iter(frames.values()))
-    return _frame_rows(frame, daily=True, tz_name=tz_name)
+    return _frame_rows(frame, daily=True, tz_name=tz_name, period="D")
 
 
 class EquityVenue:
@@ -724,6 +753,7 @@ class EquityVenue:
         limit: int = 500,
         start_ms: int | None = None,
         end_ms: int | None = None,
+        disabled: set[str] | None = None,
     ) -> dict[str, Any]:
         inst = instrument_for(raw)
         target = normalize_timeframe(timeframe)
@@ -747,6 +777,16 @@ class EquityVenue:
                 em_choice = _eastmoney_interval(target)
                 if em_choice is not None:
                     attempts.append(("eastmoney", lambda: _fetch_eastmoney(inst.symbol, em_choice[1], base_limit, start_ms, end_ms, inst.timezone)))
+        disabled_sources = {str(item).strip().lower() for item in (disabled or set()) if str(item).strip()}
+        primary_disabled = bool(attempts) and attempts[0][0] in disabled_sources
+        if disabled_sources:
+            attempts = [(source, fetcher) for source, fetcher in attempts if source not in disabled_sources]
+        if not attempts:
+            raise FeedError(
+                f"all equity data providers are disabled in settings for {inst.symbol}",
+                source="equities",
+                code="provider_disabled",
+            )
         errors: list[str] = []
         for index, (source, fetcher) in enumerate(attempts):
             try:
@@ -776,17 +816,26 @@ class EquityVenue:
                 "source": source,
                 "sourceLabel": label,
                 "delayMinutes": delay,
-                "failover": index > 0,
+                "failover": primary_disabled or index > 0,
                 "errors": errors,
             }
         raise FeedError(f"no equity bars for {inst.symbol}: {'; '.join(errors)}", source="equities")
 
-    def fetch_bars(self, raw: str, timeframe: str, *, limit: int = 500, start_ms: int | None = None, end_ms: int | None = None) -> list[dict[str, Any]]:
-        return self.fetch_bars_with_meta(raw, timeframe, limit=limit, start_ms=start_ms, end_ms=end_ms)["bars"]
+    def fetch_bars(
+        self,
+        raw: str,
+        timeframe: str,
+        *,
+        limit: int = 500,
+        start_ms: int | None = None,
+        end_ms: int | None = None,
+        disabled: set[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        return self.fetch_bars_with_meta(raw, timeframe, limit=limit, start_ms=start_ms, end_ms=end_ms, disabled=disabled)["bars"]
 
-    def fetch_quote(self, raw: str) -> dict[str, Any]:
+    def fetch_quote(self, raw: str, *, disabled: set[str] | None = None) -> dict[str, Any]:
         inst = instrument_for(raw)
-        meta = self.fetch_bars_with_meta(inst.symbol, "D", limit=3)
+        meta = self.fetch_bars_with_meta(inst.symbol, "D", limit=3, disabled=disabled)
         bars = meta["bars"]
         if not bars:
             raise FeedError(f"no quote bars for {inst.symbol}", source="equities")

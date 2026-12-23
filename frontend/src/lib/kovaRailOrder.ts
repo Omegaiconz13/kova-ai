@@ -8,6 +8,7 @@
 import type { WidgetContext } from "@luxalgo/vela/plugin";
 import {
   PAPER_EVENT,
+  QUOTE_MAX_AGE_MS,
   bareSymbol,
   computePaperStats,
   el,
@@ -164,6 +165,10 @@ export function mountOrderPanel(ctx: WidgetContext, body: HTMLElement) {
   ] as const) {
     const button = el("button", "kova-tab", label);
     button.type = "button";
+    if (id !== "market") {
+      button.disabled = true;
+      button.title = "Limit and stop paper orders are not supported yet";
+    }
     button.addEventListener("click", () => {
       orderType = id;
       clearPending();
@@ -461,6 +466,9 @@ export function mountOrderPanel(ctx: WidgetContext, body: HTMLElement) {
     const quote = await loadQuote(symbol);
     if (!quote.live || quote.source === "simulated") {
       return { ok: false, error: "Live quote unavailable — paper orders are blocked until a real price loads." };
+    }
+    if (Date.now() - quote.updatedAt > QUOTE_MAX_AGE_MS) {
+      return { ok: false, error: "Quote is stale — paper orders are blocked until a fresh price loads." };
     }
     quotes[symbol] = quote;
     seedQuoteCache([quote]);

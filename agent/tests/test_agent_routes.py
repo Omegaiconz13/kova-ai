@@ -144,3 +144,39 @@ def test_mcp_chart_tools_return_json(monkeypatch):
     assert levels["levels"] == liquidations_payload["levels"]
     screener_payload = json.loads(mcp_server.screener(["BTCUSDT"]))
     assert screener_payload["rows"][0]["symbol"] == "BTCUSDT"
+
+
+def test_journal_sync_runs_bridge_call_off_the_event_loop(monkeypatch):
+    import asyncio
+    import threading
+    import time
+
+    import httpx
+
+    from src.api import journal_routes
+
+    app = FastAPI()
+    journal_routes.register_journal_routes(app, lambda: None)
+    release = threading.Event()
+
+    def slow_bridge(path, *, method="GET", payload=None, timeout=4.0):
+        release.wait(timeout=3.0)
+        return 200, {"ok": True, "path": path, "method": method}
+
+    monkeypatch.setattr(journal_routes, "_call_bridge", slow_bridge)
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            tick = time.monotonic()
+            task = asyncio.create_task(client.post("/api/journal/broker/sync", json={"broker": "alpaca"}))
+            await asyncio.sleep(0.05)
+            elapsed = time.monotonic() - tick
+            release.set()
+            response = await task
+            return response, elapsed
+
+    response, elapsed = asyncio.run(scenario())
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "path": "/sync", "method": "POST"}
+    assert elapsed < 0.5

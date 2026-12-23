@@ -760,7 +760,120 @@ def test_frame_rows_marks_forming_intraday_bar_open():
     rows = equities._frame_rows(frame, daily=False, tz_name="America/New_York", interval_ms=3_600_000, now_ms=now_ms)
     assert [row["closed"] for row in rows] == [True, False]
     daily_rows = equities._frame_rows(frame, daily=True, tz_name="America/New_York", now_ms=now_ms)
-    assert all(row["closed"] is True for row in daily_rows)
+    assert [row["closed"] for row in daily_rows] == [False, False]
+    closed_rows = equities._frame_rows(frame, daily=True, tz_name="America/New_York", now_ms=now_ms + 86400_000)
+    assert all(row["closed"] is True for row in closed_rows)
+
+
+def test_custom_timeframes_pick_dividing_source_intervals():
+    assert equities._yahoo_interval("45") == ("15", "15m")
+    assert equities._yahoo_interval("90") == ("30", "30m")
+    assert equities._yahoo_interval("120") == ("60", "60m")
+    assert equities._yahoo_interval("45S") is None
+    assert equities._eastmoney_interval("45") == ("15", "15m")
+    assert equities._eastmoney_interval("90") == ("30", "30m")
+    assert equities._eastmoney_interval("120") == ("60", "1H")
+    assert equities._eastmoney_interval("45S") is None
+
+
+def test_frame_rows_marks_forming_daily_weekly_monthly_bars_open():
+    import pandas as pd
+
+    now_ms = _ms(2026, 1, 15, 12, 0)
+    frame = pd.DataFrame(
+        [{"open": 10, "high": 12, "low": 9, "close": 11, "volume": 100}],
+        index=pd.DatetimeIndex([pd.Timestamp("2026-01-15 00:00", tz="UTC")], name="trade_date"),
+    )
+    daily = equities._frame_rows(frame, daily=True, tz_name="UTC", now_ms=now_ms, period="D")
+    assert [row["closed"] for row in daily] == [False]
+    daily_closed = equities._frame_rows(frame, daily=True, tz_name="UTC", now_ms=now_ms + 86400_000, period="D")
+    assert [row["closed"] for row in daily_closed] == [True]
+
+    weekly = equities._frame_rows(frame, daily=True, tz_name="UTC", now_ms=now_ms, period="W")
+    assert [row["closed"] for row in weekly] == [False]
+    weekly_closed = equities._frame_rows(frame, daily=True, tz_name="UTC", now_ms=_ms(2026, 1, 19), period="W")
+    assert [row["closed"] for row in weekly_closed] == [True]
+
+    monthly = equities._frame_rows(frame, daily=True, tz_name="UTC", now_ms=now_ms, period="M")
+    assert [row["closed"] for row in monthly] == [False]
+    monthly_closed = equities._frame_rows(frame, daily=True, tz_name="UTC", now_ms=_ms(2026, 2, 1), period="M")
+    assert [row["closed"] for row in monthly_closed] == [True]
+
+
+def test_crypto_monthly_bar_closes_at_next_month_start():
+    jan = _ms(2026, 1, 1)
+    assert crypto._bar_closed(jan, "M", _ms(2026, 1, 31, 23, 59)) is False
+    assert crypto._bar_closed(jan, "M", _ms(2026, 2, 1)) is True
+    assert crypto._bar_closed(jan, "60", _ms(2026, 1, 1, 0, 59)) is False
+    assert crypto._bar_closed(jan, "60", _ms(2026, 1, 1, 1, 0)) is True
+
+
+def test_crypto_monthly_forming_bar_is_open(monkeypatch):
+    now_ms = _ms(2026, 1, 15, 12, 0)
+    monkeypatch.setattr(crypto, "_now_ms", lambda: now_ms)
+
+    def fake_binance(url, params=None, **kwargs):
+        if url.endswith("/klines"):
+            return [
+                [_ms(2025, 12, 1), "100", "110", "90", "105", "10", 0, "0", 0, "0", "0", "0"],
+                [_ms(2026, 1, 1), "105", "115", "100", "112", "20", 0, "0", 0, "0", "0", "0"],
+            ]
+        raise AssertionError(url)
+
+    monkeypatch.setattr(crypto.http, "get_json", fake_binance)
+    bars = crypto.BinanceSpotVenue().fetch_bars("BTCUSDT", "M", limit=10)
+    assert [bar["closed"] for bar in bars] == [True, False]
+
+
+def test_service_respects_disabled_crypto_sources(monkeypatch):
+    svc = service.MarketFeedService()
+    binance = crypto.VENUES["binance"]
+    bybit = crypto.VENUES["bybit"]
+    calls = {"binance": 0, "bybit": 0}
+
+    def fail_binance(*args, **kwargs):
+        calls["binance"] += 1
+        raise AssertionError("disabled binance should not be called")
+
+    def ok_bybit(symbol, timeframe, **kwargs):
+        calls["bybit"] += 1
+        return [{"time": _ms(2026, 1, 5), "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 10, "closed": True}]
+
+    monkeypatch.setattr(binance, "fetch_bars", fail_binance)
+    monkeypatch.setattr(bybit, "fetch_bars", ok_bybit)
+    monkeypatch.setenv("VIBE_TRADING_DISABLED_DATA_SOURCES", "binance")
+    payload = svc.get_bars("BTCUSDT", "D", limit=10)
+    assert payload["ok"] is True and payload["source"] == "bybit" and payload["failover"] is True
+    assert calls == {"binance": 0, "bybit": 1}
+
+    monkeypatch.setenv(
+        "VIBE_TRADING_DISABLED_DATA_SOURCES",
+        "binance,bybit,mexc,okx,kucoin",
+    )
+    with pytest.raises(FeedError) as excinfo:
+        svc.get_bars("BTCUSDT", "D", limit=10)
+    assert excinfo.value.code == "provider_disabled"
+
+
+def test_service_respects_disabled_equity_sources(monkeypatch):
+    svc = service.MarketFeedService()
+    monkeypatch.setenv("VIBE_TRADING_DISABLED_DATA_SOURCES", "yahoo")
+    monkeypatch.setattr(equities, "_fetch_yahoo", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("disabled yahoo")))
+    monkeypatch.setattr(
+        equities,
+        "_fetch_eastmoney",
+        lambda *args, **kwargs: [{"time": _ms(2026, 1, 5), "open": 10, "high": 12, "low": 9, "close": 11, "volume": 100, "closed": True}],
+    )
+    payload = svc.get_bars("AAPL", "D", limit=10)
+    assert payload["source"] == "eastmoney" and payload["failover"] is True
+
+    monkeypatch.setenv("VIBE_TRADING_DISABLED_DATA_SOURCES", "yahoo,eastmoney,tencent")
+    with pytest.raises(FeedError) as excinfo:
+        svc.get_bars("AAPL", "D", limit=10)
+    assert excinfo.value.code == "provider_disabled"
+    with pytest.raises(FeedError) as excinfo:
+        svc.get_quote("AAPL")
+    assert excinfo.value.code == "provider_disabled"
 
 
 def test_fetch_yahoo_anchors_weekly_monthly_and_merges_live_row(monkeypatch):

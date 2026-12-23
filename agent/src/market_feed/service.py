@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any
+
+from src.config.accessor import get_env_value
 
 from . import analytics, crypto, equities, public_endpoints
 from .http import FeedError
@@ -225,7 +226,7 @@ class BoundedCache:
 
 
 def _cache_bytes() -> int:
-    raw = os.environ.get("VIBE_CHART_CACHE_MB", "10")
+    raw = get_env_value("VIBE_CHART_CACHE_MB", "10")
     try:
         megabytes = float(raw)
     except ValueError:
@@ -282,6 +283,21 @@ def _resolve_crypto(raw: str) -> tuple[crypto.CryptoVenue, str] | None:
     return None
 
 
+def _disabled_sources() -> set[str]:
+    try:
+        from backtest.loaders import registry
+    except Exception:  # noqa: BLE001 - settings policy is optional outside the agent runtime
+        return set()
+    try:
+        return {str(item).strip().lower() for item in registry.disabled_data_sources() if str(item).strip()}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def _policy_key(disabled: set[str]) -> str:
+    return ",".join(sorted(disabled))
+
+
 class MarketFeedService:
     def __init__(self) -> None:
         self.cache = BoundedCache(_cache_bytes())
@@ -330,20 +346,30 @@ class MarketFeedService:
         except ValueError as exc:
             raise FeedError(str(exc), code="invalid_timeframe") from exc
         limit = max(1, min(5000, int(limit or 500)))
-        cache_key = f"bars:{inst.symbol}:{target}:{limit}:{start_ms}:{end_ms}"
+        disabled = _disabled_sources()
+        cache_key = f"bars:{inst.symbol}:{target}:{limit}:{start_ms}:{end_ms}:{_policy_key(disabled)}"
         cached = self.cache.get(cache_key)
         if cached is not None:
             return cached
         if venue is not None:
-            payload = self._crypto_bars(inst, venue, target, limit, start_ms, end_ms)
+            payload = self._crypto_bars(inst, venue, target, limit, start_ms, end_ms, disabled)
         else:
-            payload = self._equity_bars(inst, target, limit, start_ms, end_ms)
+            payload = self._equity_bars(inst, target, limit, start_ms, end_ms, disabled)
         payload["timeframe"] = target
         payload["fetchedAt"] = int(time.time() * 1000)
         self.cache.set(cache_key, payload, self._bars_ttl(target))
         return payload
 
-    def _crypto_bars(self, inst: Instrument, venue: crypto.CryptoVenue, target: str, limit: int, start_ms: int | None, end_ms: int | None) -> dict[str, Any]:
+    def _crypto_bars(
+        self,
+        inst: Instrument,
+        venue: crypto.CryptoVenue,
+        target: str,
+        limit: int,
+        start_ms: int | None,
+        end_ms: int | None,
+        disabled: set[str] | None = None,
+    ) -> dict[str, Any]:
         if not venue.supports_timeframe(target):
             raise FeedError(f"timeframe {target!r} is not served for {inst.symbol}", source=venue.name, code="unsupported_timeframe")
         base, quote = venue.base_quote(inst.venue_symbol)
@@ -351,6 +377,16 @@ class MarketFeedService:
         attempts: list[tuple[crypto.CryptoVenue, str]] = [(venue, inst.venue_symbol)]
         for fallback in crypto.fallback_venues(venue, inst.venue_symbol):
             attempts.append((fallback, fallback_raw))
+        disabled_sources = disabled or set()
+        primary_disabled = venue.name.lower() in disabled_sources
+        if disabled_sources:
+            attempts = [(adapter, symbol) for adapter, symbol in attempts if adapter.name.lower() not in disabled_sources]
+        if not attempts:
+            raise FeedError(
+                f"all crypto venues are disabled in settings for {inst.symbol}",
+                source=venue.name,
+                code="provider_disabled",
+            )
         errors: list[str] = []
         for index, (adapter, symbol) in enumerate(attempts):
             try:
@@ -371,14 +407,24 @@ class MarketFeedService:
                 "source": adapter.name,
                 "sourceLabel": adapter.display_name,
                 "delayMinutes": delay,
-                "failover": index > 0,
+                "failover": primary_disabled or index > 0,
                 "errors": errors,
                 "currency": inst.currency,
             }
         raise FeedError(f"no bars for {inst.symbol}: {'; '.join(errors)}", source=venue.name)
 
-    def _equity_bars(self, inst: Instrument, target: str, limit: int, start_ms: int | None, end_ms: int | None) -> dict[str, Any]:
-        meta = equities.EQUITY_VENUE.fetch_bars_with_meta(inst.symbol, target, limit=limit, start_ms=start_ms, end_ms=end_ms)
+    def _equity_bars(
+        self,
+        inst: Instrument,
+        target: str,
+        limit: int,
+        start_ms: int | None,
+        end_ms: int | None,
+        disabled: set[str] | None = None,
+    ) -> dict[str, Any]:
+        meta = equities.EQUITY_VENUE.fetch_bars_with_meta(
+            inst.symbol, target, limit=limit, start_ms=start_ms, end_ms=end_ms, disabled=disabled
+        )
         return {
             "ok": True,
             "symbol": inst.symbol,
@@ -396,7 +442,8 @@ class MarketFeedService:
     # -- quotes ---------------------------------------------------------
     def get_quote(self, raw: str) -> dict[str, Any]:
         inst, venue = self.resolve(raw)
-        cache_key = f"quote:{inst.symbol}"
+        disabled = _disabled_sources()
+        cache_key = f"quote:{inst.symbol}:{_policy_key(disabled)}"
         cached = self.quote_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -406,6 +453,15 @@ class MarketFeedService:
             attempts: list[tuple[crypto.CryptoVenue, str]] = [(venue, inst.venue_symbol)]
             for fallback in crypto.fallback_venues(venue, inst.venue_symbol):
                 attempts.append((fallback, fallback_raw))
+            primary_disabled = venue.name.lower() in disabled
+            if disabled:
+                attempts = [(adapter, symbol) for adapter, symbol in attempts if adapter.name.lower() not in disabled]
+            if not attempts:
+                raise FeedError(
+                    f"all crypto venues are disabled in settings for {inst.symbol}",
+                    source=venue.name,
+                    code="provider_disabled",
+                )
             errors: list[str] = []
             for index, (adapter, symbol) in enumerate(attempts):
                 try:
@@ -417,13 +473,13 @@ class MarketFeedService:
                     errors.append(f"{adapter.name}: empty")
                     continue
                 quote["symbol"] = inst.symbol
-                quote["failover"] = index > 0
+                quote["failover"] = primary_disabled or index > 0
                 quote["errors"] = errors
                 quote["ok"] = True
                 self.quote_cache.set(cache_key, quote, 10.0)
                 return quote
             raise FeedError(f"no quote for {inst.symbol}: {'; '.join(errors)}", source=venue.name)
-        quote = equities.EQUITY_VENUE.fetch_quote(inst.symbol)
+        quote = equities.EQUITY_VENUE.fetch_quote(inst.symbol, disabled=disabled)
         quote["symbol"] = inst.symbol
         quote["ok"] = True
         self.quote_cache.set(cache_key, quote, 15.0)

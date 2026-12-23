@@ -26,7 +26,7 @@ import type {
 import { ApiError, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { bareSymbol } from "@/lib/velaKovaMarket";
-import { getChartAiController } from "@/lib/chartAiBridge";
+import { getChartAiController, type ChartAiController } from "@/lib/chartAiBridge";
 import {
   CHART_AI_CHAT_KEY,
   DRAWING_TEMPLATES,
@@ -43,6 +43,16 @@ import {
   type DrawingTemplateInfo,
   type SavedDrawingTemplate,
 } from "@/lib/chartAi";
+
+function assertMarketUnchanged(
+  controller: ChartAiController,
+  expected: { symbol: string; timeframe: string },
+): void {
+  const current = controller.getMarket();
+  if (current.symbol !== expected.symbol || current.timeframe !== expected.timeframe) {
+    throw new Error("The active market changed while the AI request was running — the plan was not applied.");
+  }
+}
 
 type StepStatus = "pending" | "active" | "done" | "error" | "cancelled";
 
@@ -543,6 +553,7 @@ function ChartAiPanel() {
         const planToApply: ChartAiPlan = plan.drawings?.length
           ? { ...plan, drawings: optimizeDrawingLabels(plan.drawings, bars) }
           : plan;
+        assertMarketUnchanged(controller, chartMarket);
         const applied = controller.applyPlan(planToApply);
         if (!applied.ok) throw new Error(applied.error || "Could not apply the drawing plan.");
         const changed =
@@ -662,6 +673,7 @@ function ChartAiPanel() {
 
         setStep(assistantId, 2, "active");
         const plan: ChartAiPlan = buildTemplatePlan(templateId, bars);
+        assertMarketUnchanged(controller, chartMarket);
         const applied = controller.applyPlan(plan);
         if (!applied.ok) throw new Error(applied.error || "Could not apply the template.");
         const changed = planHasChanges(plan);

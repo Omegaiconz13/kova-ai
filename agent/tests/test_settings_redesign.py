@@ -183,6 +183,25 @@ def test_update_data_sources_rejects_unknown_disabled_sources(
     assert not (tmp_path / ".env").exists()
 
 
+def test_update_data_sources_accepts_provider_inventory_sources(
+    client: TestClient, tmp_path: Path,
+) -> None:
+    response = client.put(
+        "/settings/data-sources",
+        json={"disabled_sources": ["twelve_data", "oanda", "tqsdk"]},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["disabled_sources"] == ["oanda", "tqsdk", "twelve_data"]
+    assert _provider(body, "twelve_data")["enabled"] is False
+    assert _provider(body, "oanda")["enabled"] is False
+    assert _provider(body, "tqsdk")["enabled"] is False
+    assert "VIBE_TRADING_DISABLED_DATA_SOURCES=oanda,tqsdk,twelve_data" in (
+        tmp_path / ".env"
+    ).read_text(encoding="utf-8")
+
+
 def test_disabled_sources_filter_registry_and_history_candidates() -> None:
     from backtest.loaders import registry
     from src.data_gateway import history_router

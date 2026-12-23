@@ -301,6 +301,55 @@ describe("loadAiChartBars", () => {
     await expect(loadAiChartBars("EURUSD", "60", null, 10)).rejects.toThrow("no bars for EURUSD");
   });
 
+  it("requests the visible range and rejects when no candles fall inside it", async () => {
+    setApiAuthKey("token-abc");
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        ok: true,
+        bars: [
+          { time: 1_700_000_000_000, open: 100, high: 110, low: 90, close: 105, volume: 12 },
+          { time: 1_700_000_180_000, open: 105, high: 115, low: 100, close: 112, volume: 8 },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      loadAiChartBars("BTCUSDT.P", "3", { from: 1_800_000_000_000, to: 1_800_003_600_000 }, 300),
+    ).rejects.toThrow("No visible candles are available for BTCUSDT.P in the selected range.");
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain("from=1799999712000");
+    expect(url).toContain("to=1800003672000");
+  });
+
+  it("returns only the candles inside the visible range", async () => {
+    setApiAuthKey("token-abc");
+    const base = 1_700_000_000_000;
+    const bars = Array.from({ length: 30 }, (_, index) => ({
+      time: base + index * 180_000,
+      open: 100,
+      high: 110,
+      low: 90,
+      close: 105,
+      volume: 12,
+    }));
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true, bars }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const visible = await loadAiChartBars(
+      "BTCUSDT.P",
+      "3",
+      { from: base + 10 * 180_000, to: base + 25 * 180_000 },
+      300,
+    );
+    expect(visible).toHaveLength(17);
+    expect(visible[0]?.time).toBe(base + 9 * 180_000);
+    expect(visible[visible.length - 1]?.time).toBe(base + 25 * 180_000);
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain("from=");
+    expect(url).toContain("to=");
+  });
+
   it("labels all twelve chart timeframes", () => {
     expect(formatTimeframeLabel("3")).toBe("3m");
     expect(formatTimeframeLabel("120")).toBe("2h");

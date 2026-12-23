@@ -19,7 +19,7 @@ describe("Reports page", () => {
     apiMock.listRuns.mockResolvedValue([]);
     render(<Reports />, { wrapper: MemoryRouter });
     expect(await screen.findByText("No reports yet")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Start with the research assistant" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Start with the research assistant" })).toHaveAttribute("href", "/app");
   });
 
   it("lists backtest reports newest first with Full Report links and skips non-report runs", async () => {

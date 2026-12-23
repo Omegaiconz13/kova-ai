@@ -4,7 +4,7 @@
  */
 
 import type { WidgetContext } from "@luxalgo/vela/plugin";
-import { authHeaders } from "@/lib/apiAuth";
+import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
 import { el, formatPct, formatPrice } from "@/lib/velaKovaMarket";
 
 type ScreenerRow = {
@@ -119,9 +119,11 @@ export function mountScreener(ctx: WidgetContext, body: HTMLElement) {
     statusEl.textContent = "Scanning market…";
     statusEl.hidden = false;
     try {
-      const response = await fetch("/api/markets/feed/screener?limit=120", { headers: authHeaders() });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = (await response.json()) as ScreenerPayload;
+      const payload = await fetchJsonWithTimeout<ScreenerPayload>(
+        "/api/markets/feed/screener?limit=120",
+        {},
+        12_000,
+      );
       if (disposed) return;
       if (payload.ok === false) throw new Error(payload.error || "Screener unavailable");
       rows = (payload.rows ?? []).filter((row) => row && row.symbol && row.ok !== false);

@@ -5,7 +5,7 @@
  */
 
 import type { WidgetContext } from "@luxalgo/vela/plugin";
-import { authHeaders } from "@/lib/apiAuth";
+import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
 import { KOVA_MARKET_EVENT, bareSymbol, el } from "@/lib/velaKovaMarket";
 
 type NewsItem = {
@@ -114,12 +114,11 @@ export function mountNews(ctx: WidgetContext, body: HTMLElement) {
     statusEl.hidden = false;
     statusEl.textContent = "Loading headlines…";
     try {
-      const response = await fetch(
+      const payload = await fetchJsonWithTimeout<NewsPayload>(
         `/api/markets/feed/news?symbol=${encodeURIComponent(symbol)}&limit=20`,
-        { headers: authHeaders() },
+        {},
+        12_000,
       );
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = (await response.json()) as NewsPayload;
       if (disposed) return;
       if (payload.ok === false) throw new Error(payload.error || "News unavailable");
       statusEl.hidden = true;

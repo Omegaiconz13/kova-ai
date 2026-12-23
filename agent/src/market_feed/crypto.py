@@ -36,6 +36,30 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def _interval_ms(base_tf: str) -> int:
+    ms = timeframe_ms(base_tf)
+    if ms is not None:
+        return ms
+    count, unit = parse_timeframe(base_tf)
+    if unit == "M":
+        return count * 30 * 86400_000
+    return 60_000
+
+
+def _bar_closed(ts: int, base_tf: str, now_ms: int) -> bool:
+    ms = timeframe_ms(base_tf)
+    if ms is not None:
+        return ts + ms <= now_ms
+    count, unit = parse_timeframe(base_tf)
+    if unit == "M":
+        dt = datetime.fromtimestamp(ts / 1000.0, tz=timezone.utc)
+        month_index = dt.year * 12 + (dt.month - 1) + count
+        year, month0 = divmod(month_index, 12)
+        next_ms = int(datetime(year, month0 + 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+        return next_ms <= now_ms
+    return ts + 60_000 <= now_ms
+
+
 def _first(data: Any, *keys: str) -> Any:
     if not isinstance(data, dict):
         return None
@@ -308,7 +332,7 @@ class BinanceSpotVenue(CryptoVenue):
 
     def _fetch_native(self, venue_symbol: str, base_tf: str, limit: int | None, start_ms: int | None, end_ms: int | None) -> list[dict[str, Any]]:
         interval = self.native_timeframes[base_tf]
-        interval_ms = timeframe_ms(base_tf) or 60_000
+        interval_ms = _interval_ms(base_tf)
         want = limit or 500
         now = _now_ms()
         rows: list[dict[str, Any]] = []
@@ -319,7 +343,7 @@ class BinanceSpotVenue(CryptoVenue):
                 batch = self._get("/klines", {"symbol": venue_symbol, "interval": interval, "startTime": int(cursor), "endTime": int(end), "limit": min(1000, want - len(rows))})
                 if not isinstance(batch, list) or not batch:
                     break
-                rows.extend(self._parse_klines(batch, interval_ms=interval_ms, now_ms=now))
+                rows.extend(self._parse_klines(batch, interval_ms=interval_ms, now_ms=now, base_tf=base_tf))
                 last_time = int(batch[-1][0])
                 if last_time <= cursor:
                     break
@@ -333,7 +357,7 @@ class BinanceSpotVenue(CryptoVenue):
                 batch = self._get("/klines", {"symbol": venue_symbol, "interval": interval, "endTime": int(end), "limit": min(1000, remaining)})
                 if not isinstance(batch, list) or not batch:
                     break
-                parsed = self._parse_klines(batch, interval_ms=interval_ms, now_ms=now)
+                parsed = self._parse_klines(batch, interval_ms=interval_ms, now_ms=now, base_tf=base_tf)
                 rows = parsed + rows
                 remaining -= len(parsed)
                 oldest = int(batch[0][0])
@@ -343,13 +367,19 @@ class BinanceSpotVenue(CryptoVenue):
         return rows
 
     @staticmethod
-    def _parse_klines(batch: Iterable[Any], interval_ms: int | None = None, now_ms: int | None = None) -> list[dict[str, Any]]:
+    def _parse_klines(
+        batch: Iterable[Any],
+        interval_ms: int | None = None,
+        now_ms: int | None = None,
+        base_tf: str | None = None,
+    ) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         now = now_ms if now_ms is not None else _now_ms()
         for item in batch:
             if not isinstance(item, (list, tuple)) or len(item) < 6:
                 continue
             ts = int(item[0])
+            closed = _bar_closed(ts, base_tf, now) if base_tf else (True if interval_ms is None else ts + interval_ms <= now)
             out.append({
                 "time": ts,
                 "open": item[1],
@@ -357,7 +387,7 @@ class BinanceSpotVenue(CryptoVenue):
                 "low": item[3],
                 "close": item[4],
                 "volume": item[5],
-                "closed": True if interval_ms is None else ts + interval_ms <= now,
+                "closed": closed,
             })
         return out
 
@@ -538,7 +568,7 @@ class BybitVenue(CryptoVenue):
 
     def _fetch_native(self, venue_symbol: str, base_tf: str, limit: int | None, start_ms: int | None, end_ms: int | None) -> list[dict[str, Any]]:
         interval = self.native_timeframes[base_tf]
-        interval_ms = timeframe_ms(base_tf) or 60_000
+        interval_ms = _interval_ms(base_tf)
         want = limit or 500
         now = _now_ms()
         rows: list[dict[str, Any]] = []
@@ -561,7 +591,7 @@ class BybitVenue(CryptoVenue):
                     "low": item[3],
                     "close": item[4],
                     "volume": item[5],
-                    "closed": ts + interval_ms <= now,
+                    "closed": _bar_closed(ts, base_tf, now),
                 })
             rows = parsed + rows
             oldest = min(int(item[0]) for item in batch if isinstance(item, list) and item)
@@ -700,7 +730,7 @@ class MexcVenue(CryptoVenue):
 
     def _fetch_native(self, venue_symbol: str, base_tf: str, limit: int | None, start_ms: int | None, end_ms: int | None) -> list[dict[str, Any]]:
         interval = self.native_timeframes[base_tf]
-        interval_ms = timeframe_ms(base_tf) or 60_000
+        interval_ms = _interval_ms(base_tf)
         want = limit or 500
         now = _now_ms()
         rows: list[dict[str, Any]] = []
@@ -711,7 +741,7 @@ class MexcVenue(CryptoVenue):
                 batch = self._get("/klines", {"symbol": venue_symbol, "interval": interval, "startTime": int(cursor), "endTime": int(end), "limit": min(1000, want - len(rows))})
                 if not isinstance(batch, list) or not batch:
                     break
-                rows.extend(BinanceSpotVenue._parse_klines(batch, interval_ms=interval_ms, now_ms=now))
+                rows.extend(BinanceSpotVenue._parse_klines(batch, interval_ms=interval_ms, now_ms=now, base_tf=base_tf))
                 last_time = int(batch[-1][0])
                 if last_time <= cursor:
                     break
@@ -725,7 +755,7 @@ class MexcVenue(CryptoVenue):
                 batch = self._get("/klines", {"symbol": venue_symbol, "interval": interval, "endTime": int(end), "limit": min(1000, remaining)})
                 if not isinstance(batch, list) or not batch:
                     break
-                parsed = BinanceSpotVenue._parse_klines(batch, interval_ms=interval_ms, now_ms=now)
+                parsed = BinanceSpotVenue._parse_klines(batch, interval_ms=interval_ms, now_ms=now, base_tf=base_tf)
                 rows = parsed + rows
                 remaining -= len(parsed)
                 if len(batch) < 1000:
@@ -834,7 +864,7 @@ class OkxVenue(CryptoVenue):
 
     def _fetch_native(self, venue_symbol: str, base_tf: str, limit: int | None, start_ms: int | None, end_ms: int | None) -> list[dict[str, Any]]:
         bar = self.native_timeframes[base_tf]
-        interval_ms = timeframe_ms(base_tf) or 60_000
+        interval_ms = _interval_ms(base_tf)
         want = limit or 500
         now = _now_ms()
         rows: list[dict[str, Any]] = []
@@ -862,7 +892,7 @@ class OkxVenue(CryptoVenue):
                     "low": item[3],
                     "close": item[4],
                     "volume": item[5],
-                    "closed": str(item[8]) == "1" if len(item) > 8 else ts + interval_ms <= now,
+                    "closed": str(item[8]) == "1" if len(item) > 8 else _bar_closed(ts, base_tf, now),
                 })
             rows = parsed + rows
             oldest = min(int(item[0]) for item in batch if isinstance(item, list) and item)
@@ -1394,7 +1424,7 @@ class DeribitVenue(CryptoVenue):
 
     def _fetch_native(self, venue_symbol: str, base_tf: str, limit: int | None, start_ms: int | None, end_ms: int | None) -> list[dict[str, Any]]:
         resolution = self.native_timeframes[base_tf]
-        interval_ms = timeframe_ms(base_tf) or 60_000
+        interval_ms = _interval_ms(base_tf)
         want = limit or 500
         now = _now_ms()
         end = end_ms if end_ms is not None else now
@@ -1425,7 +1455,7 @@ class DeribitVenue(CryptoVenue):
                 "low": lows[index],
                 "close": closes[index],
                 "volume": volumes[index] if index < len(volumes) else 0,
-                "closed": int(ts) + interval_ms <= now,
+                "closed": _bar_closed(int(ts), base_tf, now),
             })
         return rows
 
@@ -1542,7 +1572,7 @@ class HyperliquidVenue(CryptoVenue):
 
     def _fetch_native(self, venue_symbol: str, base_tf: str, limit: int | None, start_ms: int | None, end_ms: int | None) -> list[dict[str, Any]]:
         interval = self.native_timeframes[base_tf]
-        interval_ms = timeframe_ms(base_tf) or 60_000
+        interval_ms = _interval_ms(base_tf)
         want = limit or 500
         now = _now_ms()
         end = end_ms if end_ms is not None else now
@@ -1560,7 +1590,7 @@ class HyperliquidVenue(CryptoVenue):
                 "low": item.get("l"),
                 "close": item.get("c"),
                 "volume": item.get("v"),
-                "closed": ts + interval_ms <= now,
+                "closed": _bar_closed(ts, base_tf, now),
             })
         return rows
 
@@ -1671,7 +1701,7 @@ class KucoinVenue(CryptoVenue):
 
     def _fetch_native(self, venue_symbol: str, base_tf: str, limit: int | None, start_ms: int | None, end_ms: int | None) -> list[dict[str, Any]]:
         interval = self.native_timeframes[base_tf]
-        interval_ms = timeframe_ms(base_tf) or 60_000
+        interval_ms = _interval_ms(base_tf)
         want = limit or 500
         now = _now_ms()
         rows: list[dict[str, Any]] = []
@@ -1694,7 +1724,7 @@ class KucoinVenue(CryptoVenue):
                     "high": item[3],
                     "low": item[4],
                     "volume": item[5],
-                    "closed": ts + interval_ms <= now,
+                    "closed": _bar_closed(ts, base_tf, now),
                 })
             rows = parsed + rows
             oldest = min(int(item[0]) * 1000 for item in batch if isinstance(item, list) and item)

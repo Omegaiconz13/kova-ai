@@ -6,7 +6,7 @@
  */
 
 import type { WidgetContext } from "@luxalgo/vela/plugin";
-import { authHeaders } from "@/lib/apiAuth";
+import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
 import { bareSymbol, el, formatCompact, formatPrice } from "@/lib/velaKovaMarket";
 
 type OrderFlowMetrics = {
@@ -170,15 +170,18 @@ export function mountOrderFlow(ctx: WidgetContext, body: HTMLElement) {
     statusEl.textContent = "Loading order flow…";
     try {
       const timeframe = ctx.timeframe || "60";
-      const [flowResponse, derivativesResponse] = await Promise.all([
-        fetch(
+      const [payload, derivatives] = await Promise.all([
+        fetchJsonWithTimeout<OrderFlowPayload>(
           `/api/markets/feed/orderflow?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}&limit=100`,
-          { headers: authHeaders() },
+          {},
+          12_000,
         ),
-        fetch(`/api/markets/feed/derivatives?symbol=${encodeURIComponent(symbol)}`, { headers: authHeaders() }).catch(() => null),
+        fetchJsonWithTimeout<DerivativesPayload>(
+          `/api/markets/feed/derivatives?symbol=${encodeURIComponent(symbol)}`,
+          {},
+          12_000,
+        ).catch(() => null),
       ]);
-      if (!flowResponse.ok) throw new Error(`HTTP ${flowResponse.status}`);
-      const payload = (await flowResponse.json()) as OrderFlowPayload;
       if (disposed) return;
       if (payload.ok === false) throw new Error(payload.error || "Order flow unavailable");
       sourceLabel.textContent = payload.sourceLabel ?? "";
@@ -187,14 +190,6 @@ export function mountOrderFlow(ctx: WidgetContext, body: HTMLElement) {
       renderMetrics(payload.metrics ?? {});
       renderDepth(payload.depth);
       renderTrades(payload.trades);
-      let derivatives: DerivativesPayload | null = null;
-      if (derivativesResponse?.ok) {
-        try {
-          derivatives = (await derivativesResponse.json()) as DerivativesPayload;
-        } catch {
-          derivatives = null;
-        }
-      }
       renderDerivatives(derivatives);
     } catch (error) {
       if (disposed) return;

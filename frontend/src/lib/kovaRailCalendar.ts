@@ -155,6 +155,7 @@ export function mountCalendar(_ctx: WidgetContext, body: HTMLElement) {
     return Math.round((now.getTime() - weekStart.getTime()) / 86_400_000);
   };
   let selectedOffset = Math.min(6, Math.max(0, todayOffset()));
+  let showSample = false;
 
   const tabsRow = el("div", "kova-tabs kova-cal-tabs");
   const tabButtons = new Map<CalCategory, HTMLButtonElement>();
@@ -210,12 +211,22 @@ export function mountCalendar(_ctx: WidgetContext, body: HTMLElement) {
   });
   countBar.append(selectedLabel, todayBtn, countLabel);
 
+  const sampleBar = el("div", "kova-cal-sample-bar");
+  const sampleNote = el("p", "kova-cal-sample-note");
+  const sampleToggle = el("button", "kova-btn kova-cal-sample-toggle");
+  sampleToggle.type = "button";
+  sampleToggle.addEventListener("click", () => {
+    showSample = !showSample;
+    render();
+  });
+  sampleBar.append(sampleNote, sampleToggle);
+
   const list = el("div", "kova-cal-list");
   const footer = el("p", "kova-cal-footer");
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   footer.textContent = `Times shown in ${timezone} (local time)`;
 
-  root.append(tabsRow, monthRow, strip, countBar, list, footer);
+  root.append(tabsRow, monthRow, strip, countBar, sampleBar, list, footer);
 
   const selectedDate = () => {
     const selected = new Date(weekStart);
@@ -254,13 +265,26 @@ export function mountCalendar(_ctx: WidgetContext, body: HTMLElement) {
 
   const renderList = () => {
     const selected = selectedDate();
-    const seeds = seedsForDay();
     selectedLabel.textContent = selected.toLocaleDateString(undefined, {
       weekday: "long",
       month: "short",
       day: "numeric",
     });
-    countLabel.textContent = `${seeds.length} events`;
+    if (!showSample) {
+      countLabel.textContent = "Not connected";
+      sampleNote.textContent = "Live economic calendar is not connected. Sample events are available for layout preview only.";
+      sampleToggle.textContent = "Show sample events";
+      sampleToggle.setAttribute("aria-pressed", "false");
+      list.replaceChildren(
+        el("p", "kova-panel-empty kova-cal-empty", "Live economic calendar is not connected."),
+      );
+      return;
+    }
+    const seeds = seedsForDay();
+    countLabel.textContent = `${seeds.length} sample events`;
+    sampleNote.textContent = "Sample data — illustrative events, not live economic data.";
+    sampleToggle.textContent = "Hide sample events";
+    sampleToggle.setAttribute("aria-pressed", "true");
     if (!seeds.length) {
       const categoryLabel: Record<CalCategory, string> = {
         economic: "economic",

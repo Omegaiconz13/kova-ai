@@ -6,7 +6,7 @@
  * `/api/charts/ai-draw` route; this module never places orders.
  */
 
-import { authHeaders } from "@/lib/apiAuth";
+import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
 import { bareSymbol } from "@/lib/velaKovaMarket";
 
 export type ChartAiBar = {
@@ -707,13 +707,30 @@ async function fetchFeedBars(
   timeframe: string,
   limit: number,
   signal?: AbortSignal,
+  range?: { from: number; to: number } | null,
 ): Promise<ChartAiBar[]> {
-  const response = await fetch(
-    `/api/markets/feed/bars?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}&limit=${limit}`,
-    { headers: authHeaders(), signal },
-  );
-  if (!response.ok) throw new Error(`Could not load ${symbol} candles (HTTP ${response.status}).`);
-  const payload = (await response.json()) as FeedBarsResponse;
+  const params = new URLSearchParams({
+    symbol,
+    timeframe,
+    limit: String(limit),
+  });
+  if (range) {
+    params.set("from", String(Math.round(range.from)));
+    params.set("to", String(Math.round(range.to)));
+  }
+  let payload: FeedBarsResponse;
+  try {
+    payload = await fetchJsonWithTimeout<FeedBarsResponse>(
+      `/api/markets/feed/bars?${params.toString()}`,
+      { signal },
+      15_000,
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("HTTP ")) {
+      throw new Error(`Could not load ${symbol} candles (${error.message}).`);
+    }
+    throw error;
+  }
   if (payload.ok === false) {
     throw new Error(payload.error || payload.message || `No candles are available for ${symbol}.`);
   }
@@ -751,15 +768,19 @@ export async function loadAiChartBars(
 ): Promise<ChartAiBar[]> {
   const symbol = bareSymbol(rawSymbol) || rawSymbol.trim().toUpperCase();
   if (!symbol) throw new Error("The chart has no active market yet.");
-  const fetched = await fetchFeedBars(symbol, timeframe, limit, signal);
+  const hasRange = Boolean(
+    visibleRange && Number.isFinite(visibleRange.from) && Number.isFinite(visibleRange.to),
+  );
+  const span = hasRange ? Math.max(visibleRange!.to - visibleRange!.from, 1) : 0;
+  const from = hasRange ? visibleRange!.from - span * 0.08 : 0;
+  const to = hasRange ? visibleRange!.to + span * 0.02 : 0;
+  const fetched = await fetchFeedBars(symbol, timeframe, limit, signal, hasRange ? { from, to } : null);
   const sorted = cleanBars(fetched);
   if (!sorted.length) throw new Error(`No visible candles are available for ${symbol}.`);
-  if (visibleRange && Number.isFinite(visibleRange.from) && Number.isFinite(visibleRange.to)) {
-    const span = Math.max(visibleRange.to - visibleRange.from, 1);
-    const from = visibleRange.from - span * 0.08;
-    const to = visibleRange.to + span * 0.02;
+  if (hasRange) {
     const inView = sorted.filter((bar) => bar.time >= from && bar.time <= to);
     if (inView.length >= 12) return inView.slice(-280);
+    throw new Error(`No visible candles are available for ${symbol} in the selected range.`);
   }
   return sorted.slice(-220);
 }
