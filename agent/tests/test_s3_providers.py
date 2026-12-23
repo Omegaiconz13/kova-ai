@@ -405,3 +405,75 @@ def test_diagnostics_reports_anthropic_auth_token_source() -> None:
         }
     )
     assert diagnostics["http_header_env"]["authorization"]["source"] == "ANTHROPIC_AUTH_TOKEN"
+
+
+# KOVA-12 P1: the SSRF guard must not reject the legitimate local provider workflow.
+
+
+def test_validate_model_base_url_allows_local_only_when_opted_in() -> None:
+    assert discovery._validate_model_base_url("http://localhost:11434", allow_local=True) == (
+        "http://localhost:11434"
+    )
+    assert discovery._validate_model_base_url("http://192.168.1.50:11434/v1/", allow_local=True) == (
+        "http://192.168.1.50:11434/v1"
+    )
+    for forbidden in (
+        "http://metadata.google.internal/v1",
+        "http://169.254.169.254/v1",
+        "http://[fe80::1]/v1",
+        "http://0.0.0.0/v1",
+    ):
+        with pytest.raises(ValueError):
+            discovery._validate_model_base_url(forbidden, allow_local=True)
+
+
+def test_provider_allows_local_for_local_provider_or_configured_endpoints() -> None:
+    ollama = _provider_option("ollama")
+    openai = _provider_option("openai")
+    assert discovery.provider_allows_local_base_url(ollama, "http://192.168.1.50:11434")
+    assert discovery.provider_allows_local_base_url(ollama, "http://localhost:11434")
+    assert discovery.provider_allows_local_base_url(openai, "https://api.openai.com/v1")
+    assert not discovery.provider_allows_local_base_url(openai, "http://127.0.0.1:1234/v1")
+    assert discovery.provider_allows_local_base_url(
+        openai, "http://127.0.0.1:1234/v1", saved_base_url="http://127.0.0.1:1234/v1"
+    )
+
+
+def test_model_discovery_for_local_provider_skips_public_only_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _no_proxy_env(monkeypatch)
+    real_client = httpx.AsyncClient
+    calls: list[dict[str, Any]] = []
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"data": [{"id": "qwen2.5:32b"}]})
+
+    def fake_client(**kwargs: Any) -> httpx.AsyncClient:
+        calls.append(kwargs)
+        return real_client(
+            transport=httpx.MockTransport(handler),
+            timeout=kwargs.get("timeout"),
+            follow_redirects=kwargs.get("follow_redirects", False),
+        )
+
+    def fail_guard(**kwargs: Any) -> httpx.AsyncClient:
+        raise AssertionError("public-only guard must not be used for an allowed local endpoint")
+
+    monkeypatch.setattr(discovery, "public_only_async_client", fail_guard)
+    monkeypatch.setattr(discovery.httpx, "AsyncClient", fake_client)
+    result = asyncio.run(
+        discovery._list_provider_models(
+            _provider_option("ollama"),
+            base_url="http://localhost:11434",
+            api_key="ollama",
+            allow_local=True,
+        )
+    )
+
+    assert result.source == "provider"
+    assert "qwen2.5:32b" in result.models
+    assert seen == ["http://localhost:11434/v1/models"]
+    assert calls and "transport" in calls[0]

@@ -47,6 +47,7 @@ from src.providers.discovery import (
     _list_openai_codex_models,
     _list_provider_models,
     _validate_model_base_url,
+    provider_allows_local_base_url,
 )
 from src.providers.registry import CATALOG_PATH
 from src.providers.selection import (
@@ -427,8 +428,17 @@ def register_settings_routes(
                     status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
                 ) from exc
         elif provider.auth_type != "claude_cli" or base_url:
+            validation_url = base_url or provider.default_base_url
             try:
-                _validate_model_base_url(base_url)
+                _validate_model_base_url(
+                    validation_url,
+                    allow_local=bool(not base_url)
+                    or provider_allows_local_base_url(
+                        provider,
+                        validation_url,
+                        saved_base_url=current_values.get(provider.base_url_env, ""),
+                    ),
+                )
             except ValueError as exc:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -486,11 +496,14 @@ def register_settings_routes(
 
         current_values = _settings_store().read()
         requested_base_url = (payload.base_url or "").strip()
-        saved_base_url = (
-            current_values.get(provider.base_url_env) or provider.default_base_url
-        ).strip()
+        saved_env_base_url = (current_values.get(provider.base_url_env) or "").strip()
+        saved_base_url = (saved_env_base_url or provider.default_base_url).strip()
+        candidate_base_url = requested_base_url or saved_base_url
+        allow_local = provider_allows_local_base_url(
+            provider, candidate_base_url, saved_base_url=saved_env_base_url
+        )
         try:
-            base_url = _validate_model_base_url(requested_base_url or saved_base_url)
+            base_url = _validate_model_base_url(candidate_base_url, allow_local=allow_local)
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -506,7 +519,7 @@ def register_settings_routes(
                 if not candidate.strip():
                     continue
                 try:
-                    trusted_base_urls.add(_validate_model_base_url(candidate))
+                    trusted_base_urls.add(_validate_model_base_url(candidate, allow_local=True))
                 except ValueError:
                     continue
             if not requested_base_url or base_url in trusted_base_urls:
@@ -523,6 +536,7 @@ def register_settings_routes(
             base_url=base_url,
             api_key=api_key,
             disable_proxy=discovery_options.vibe_trading_disable_http_proxy,
+            allow_local=allow_local,
         )
 
     @app.get(

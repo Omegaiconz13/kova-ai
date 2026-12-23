@@ -465,7 +465,7 @@ def test_model_list_skips_invalid_saved_base_url(
     )
     observed: dict[str, str] = {}
 
-    async def fake_list(provider, *, base_url: str, api_key: str, disable_proxy: bool):
+    async def fake_list(provider, *, base_url: str, api_key: str, disable_proxy: bool, allow_local: bool = False):
         del disable_proxy
         observed.update(base_url=base_url, api_key=api_key)
         return settings_routes.LLMModelsResponse(
