@@ -421,6 +421,9 @@
   border-color: rgba(56, 189, 248, 0.45);
   background: rgba(56, 189, 248, 0.12);
 }
+.kova-vela.kova-vela .kova-wl-row.is-loading .kova-wl-price,
+.kova-vela.kova-vela .kova-wl-row.is-loading .kova-wl-pct,
+.kova-vela.kova-vela .kova-wl-row.is-loading .kova-wl-exchange { opacity: 0.55; }
 .kova-vela.kova-vela .kova-wl-remove {
   flex: none;
   width: 18px;

@@ -1047,7 +1047,7 @@ describe("velaKovaMarket quote loading", () => {
       source: "binance",
       sourceLabel: "Binance",
     });
-    expect(loaded.spark).toEqual([80, 90, 100]);
+    await vi.waitFor(() => expect(loaded.spark).toEqual([80, 90, 100]));
     expect(fetchMock.mock.calls.some((call) => String(call[0]).startsWith("/api/markets/feed/bars"))).toBe(true);
   });
 
@@ -1897,7 +1897,7 @@ describe("quote provenance and batching", () => {
     expect(calls.some((url) => url.includes("api.binance.com"))).toBe(false);
   });
 
-  it("shows unavailable placeholders instead of catalogue prices when a live quote fails", async () => {
+  it("shows a loading state before the first quote load and unavailable placeholders when it fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     writeWatchlist(["MSFT"]);
     const body = document.createElement("div");
@@ -1908,12 +1908,22 @@ describe("quote provenance and batching", () => {
     panels.push(panel);
     expect(body.querySelector(".kova-wl-price")?.textContent).toBe("—");
     expect(body.querySelector(".kova-wl-pct")?.textContent).toBe("—");
-    expect(body.querySelector(".kova-wl-exchange")?.textContent).toBe("NASDAQ · Unavailable");
+    expect(body.querySelector(".kova-wl-exchange")?.textContent).toBe("NASDAQ · Loading…");
+    expect(body.querySelector(".kova-wl-row")?.classList.contains("is-loading")).toBe(true);
     expect(body.querySelector(".kova-wl-details-last")?.textContent).toBe("—");
     expect(body.querySelector(".kova-wl-details-change")?.textContent).toBe("—");
-    expect(body.querySelector(".kova-wl-detail-status")?.textContent).toBe("Unavailable");
+    expect(body.querySelector(".kova-wl-detail-status")?.textContent).toBe("Loading…");
     expect(body.querySelector(".kova-wl-spark")).toBeNull();
     expect(body.textContent).not.toContain("428.2");
+    panel.onOpen!();
+    await vi.waitFor(() => expect(body.querySelector(".kova-wl-exchange")?.textContent).toBe("NASDAQ · Unavailable"));
+    expect(body.querySelector(".kova-wl-detail-status")?.textContent).toBe("Unavailable");
+    expect(body.querySelector(".kova-wl-row")?.classList.contains("is-loading")).toBe(false);
+  });
+
+  it("uses a cached live quote when the feed fails", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    writeWatchlist(["MSFT"]);
     seedQuoteCache([
       {
         ...fallbackQuote("MSFT"),
@@ -1929,10 +1939,117 @@ describe("quote provenance and batching", () => {
         spark: [424.1, 430.5],
       },
     ]);
+    const body = document.createElement("div");
+    document.body.appendChild(body);
+    const slot = document.createElement("div");
+    const { ctx } = makeCtx("MSFT");
+    const panel = mountWatchlist(ctx, body, { slot } as unknown as SidePanelHeader);
+    panels.push(panel);
     panel.onOpen!();
     await vi.waitFor(() => expect(body.querySelector(".kova-wl-price")?.textContent).toBe("430.5"));
     expect(body.querySelector(".kova-wl-exchange")?.textContent).toBe("NASDAQ · Yahoo Finance");
     expect(body.querySelector(".kova-wl-detail-status")?.textContent).toBe("Yahoo Finance");
+  });
+
+  it("publishes quote prices before sparklines hydrate and reports partial batches", async () => {
+    seedQuoteCache([fallbackQuote("BTCUSDT"), fallbackQuote("ETHUSDT")]);
+    let releaseBars: (() => void) | null = null;
+    const barsGate = new Promise<void>((resolve) => {
+      releaseBars = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/markets/feed/quotes")) {
+          const symbols = decodeURIComponent(url.split("symbols=")[1] ?? "").split(",");
+          return jsonResponse({
+            ok: true,
+            quotes: symbols.map((symbol) => ({
+              symbol,
+              price: 100,
+              open: 99,
+              high: 101,
+              low: 98,
+              volume: 10,
+              changePercent: 1,
+              source: "kova",
+              sourceLabel: "Kova Unified",
+            })),
+          });
+        }
+        if (url.startsWith("/api/markets/feed/bars")) {
+          await barsGate;
+          return jsonResponse({
+            ok: true,
+            bars: [
+              { time: 1, close: 99 },
+              { time: 2, close: 100 },
+            ],
+          });
+        }
+        return jsonResponse({ ok: false });
+      }),
+    );
+    const updates: Array<Record<string, Quote>> = [];
+    const loaded = await loadQuotes(["BTCUSDT", "ETHUSDT"], { onUpdate: (partial) => updates.push(partial) });
+    expect(loaded.BTCUSDT).toMatchObject({ price: 100, live: true, spark: [100] });
+    expect(loaded.ETHUSDT).toMatchObject({ price: 100, live: true, spark: [100] });
+    expect(updates.length).toBeGreaterThanOrEqual(1);
+    expect(updates[0]!.BTCUSDT).toMatchObject({ price: 100, live: true });
+    releaseBars!();
+    await vi.waitFor(() => expect(loaded.BTCUSDT!.spark).toEqual([99, 100]));
+    expect(loaded.ETHUSDT!.spark).toEqual([99, 100]);
+  });
+
+  it("renders live watchlist prices as soon as a quote batch lands", async () => {
+    seedQuoteCache([fallbackQuote("MSFT")]);
+    let releaseBars: (() => void) | null = null;
+    const barsGate = new Promise<void>((resolve) => {
+      releaseBars = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/markets/feed/quotes")) {
+          return jsonResponse({
+            ok: true,
+            quotes: [
+              {
+                symbol: "MSFT",
+                price: 430.5,
+                open: 424.1,
+                high: 432,
+                low: 423,
+                volume: 1000,
+                changePercent: 1.5,
+                source: "kova",
+                sourceLabel: "Kova Unified",
+              },
+            ],
+          });
+        }
+        if (url.startsWith("/api/markets/feed/bars")) {
+          await barsGate;
+          return jsonResponse({ ok: true, bars: [{ time: 1, close: 424.1 }, { time: 2, close: 430.5 }] });
+        }
+        return jsonResponse({ ok: false });
+      }),
+    );
+    writeWatchlist(["MSFT"]);
+    const body = document.createElement("div");
+    document.body.appendChild(body);
+    const slot = document.createElement("div");
+    const { ctx } = makeCtx("MSFT");
+    const panel = mountWatchlist(ctx, body, { slot } as unknown as SidePanelHeader);
+    panels.push(panel);
+    expect(body.querySelector(".kova-wl-exchange")?.textContent).toBe("NASDAQ · Loading…");
+    panel.onOpen!();
+    await vi.waitFor(() => expect(body.querySelector(".kova-wl-price")?.textContent).toBe("430.5"));
+    expect(body.querySelector(".kova-wl-exchange")?.textContent).toBe("NASDAQ");
+    expect(body.querySelector(".kova-wl-detail-status")?.textContent).toBe("Kova Unified");
+    expect(body.querySelector(".kova-wl-row")?.classList.contains("is-loading")).toBe(false);
+    releaseBars!();
+    await vi.waitFor(() => expect(body.querySelector(".kova-wl-spark")).not.toBeNull());
   });
 
   it("follows chart symbol changes from the window market event", () => {

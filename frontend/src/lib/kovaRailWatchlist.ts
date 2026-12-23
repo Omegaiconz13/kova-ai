@@ -10,6 +10,7 @@ import {
   DEFAULT_WATCHLIST,
   GROUP_LABELS,
   KOVA_MARKET_EVENT,
+  KOVA_QUOTE_EVENT,
   SYMBOL_CATALOG,
   bareSymbol,
   catalogEntry,
@@ -270,7 +271,6 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
   let symbols = readWatchlist();
   if (!symbols.length) symbols = [...DEFAULT_WATCHLIST];
   const quotes: Record<string, Quote> = {};
-  seedQuoteCache(Object.fromEntries(symbols.map((symbol) => [symbol, getCachedQuote(symbol) ?? fallbackQuote(symbol)])));
   const prefs = loadPrefs();
   let filter: FilterTab = "all";
   let search = "";
@@ -281,6 +281,8 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
   let started = false;
   let disposed = false;
   let busy = false;
+  let quotesLoaded = false;
+  let quoteRenderQueued = false;
   let timer: number | null = null;
   let chartOff: (() => void) | null = null;
   let countdownTimer: number | null = null;
@@ -474,14 +476,22 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
   };
 
   const ensureQuote = (symbol: string): Quote => {
-    const cached = quotes[symbol] ?? getCachedQuote(symbol);
-    if (cached) {
+    const current = quotes[symbol];
+    if (current && current.live && current.source !== "simulated") return current;
+    const cached = getCachedQuote(symbol);
+    if (cached && cached.live && cached.source !== "simulated") {
       quotes[symbol] = cached;
       return cached;
     }
+    if (current) return current;
     const fallback = fallbackQuote(symbol);
     quotes[symbol] = fallback;
     return fallback;
+  };
+
+  const applyQuotes = (loaded: Record<string, Quote>) => {
+    seedQuoteCache(loaded);
+    for (const [symbol, quote] of Object.entries(loaded)) quotes[symbol] = quote;
   };
 
   const refreshQuotes = async (only?: string[]) => {
@@ -489,14 +499,26 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     busy = true;
     try {
       const targets = only ?? symbols;
-      const loaded = await loadQuotes(targets);
-      seedQuoteCache(loaded);
-      for (const [symbol, quote] of Object.entries(loaded)) quotes[symbol] = quote;
+      const loaded = await loadQuotes(targets, {
+        onUpdate: (partial) => {
+          if (disposed) return;
+          applyQuotes(partial);
+          renderList();
+          renderDetails();
+        },
+      });
+      applyQuotes(loaded);
       if (disposed) return;
+      quotesLoaded = true;
       renderList();
       renderDetails();
     } catch {
-      if (!disposed) showStatus("Live quotes are unavailable — showing cached values.");
+      if (!disposed) {
+        quotesLoaded = true;
+        showStatus("Live quotes are unavailable — showing cached values.");
+        renderList();
+        renderDetails();
+      }
     } finally {
       busy = false;
     }
@@ -651,9 +673,10 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     const quote = ensureQuote(symbol);
     const meta = catalogEntry(symbol) ?? symbolMeta(symbol);
     const live = quote.live && quote.source !== "simulated";
+    const pending = !live && !quotesLoaded;
     const up = quote.pct >= 0;
     const wrap = el("div", "kova-wl-row-wrap");
-    const row = el("button", `kova-wl-row${symbol === active ? " is-active" : ""}`);
+    const row = el("button", `kova-wl-row${symbol === active ? " is-active" : ""}${pending ? " is-loading" : ""}`);
     row.type = "button";
     row.dataset.symbol = symbol;
     row.setAttribute("aria-pressed", String(symbol === active));
@@ -669,7 +692,9 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
       ? sourceLabel && !quote.exchange.toLowerCase().includes(sourceLabel.toLowerCase())
         ? ` · ${sourceLabel}`
         : ""
-      : " · Unavailable";
+      : pending
+        ? " · Loading…"
+        : " · Unavailable";
     name.append(el("span", "kova-wl-symbol", symbol), el("span", "kova-wl-exchange", `${meta.exchange}${statusSuffix}`));
     row.append(badge, name);
 
@@ -734,8 +759,9 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     const filtered = symbols.filter((symbol) => {
       const quote = ensureQuote(symbol);
       const meta = catalogEntry(symbol) ?? symbolMeta(symbol);
-      if (filter === "gainers" && !(quote.pct > 0)) return false;
-      if (filter === "losers" && !(quote.pct < 0)) return false;
+      const live = quote.live && quote.source !== "simulated";
+      if (filter === "gainers" && !(live && quote.pct > 0)) return false;
+      if (filter === "losers" && !(live && quote.pct < 0)) return false;
       if (!search) return true;
       return (
         symbol.toLowerCase().includes(search) ||
@@ -859,7 +885,9 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
       countdownEl.textContent = dailyCloseCountdown(symbol);
       closeWrap.append(el("span", undefined, "Daily candle closes in "), countdownEl);
       const detailStatus = !live
-        ? "Unavailable"
+        ? quotesLoaded
+          ? "Unavailable"
+          : "Loading…"
         : quote.sourceLabel || sourceLabelFor(quote.source) || "Live";
       const statusEl = el("span", `kova-wl-detail-status${live ? " is-live" : ""}`, detailStatus);
       foot.append(closeWrap, statusEl);
@@ -877,6 +905,18 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     if (next) void refreshQuotes([next]);
   };
   window.addEventListener(KOVA_MARKET_EVENT, syncActiveSymbol);
+
+  const onQuoteUpdated = () => {
+    if (disposed || quoteRenderQueued) return;
+    quoteRenderQueued = true;
+    queueMicrotask(() => {
+      quoteRenderQueued = false;
+      if (disposed) return;
+      renderList();
+      renderDetails();
+    });
+  };
+  window.addEventListener(KOVA_QUOTE_EVENT, onQuoteUpdated);
 
   const start = () => {
     if (started) return;
@@ -930,6 +970,7 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
       resizeObserver = null;
       document.removeEventListener("mousedown", onDocPointer);
       window.removeEventListener(KOVA_MARKET_EVENT, syncActiveSymbol);
+      window.removeEventListener(KOVA_QUOTE_EVENT, onQuoteUpdated);
       chartOff?.();
       chartOff = null;
     },

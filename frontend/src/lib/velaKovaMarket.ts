@@ -13,6 +13,7 @@ export const PAPER_KEY = "kova_paper_account_v1";
 export const JOURNAL_EVENT = "kova:journal-changed";
 export const PAPER_EVENT = "kova:paper-changed";
 export const KOVA_MARKET_EVENT = "kova:market-change";
+export const KOVA_QUOTE_EVENT = "kova:quote-updated";
 
 export type MarketGroup = "crypto" | "stocks" | "forex" | "commodities";
 
@@ -627,9 +628,9 @@ type FeedQuoteRow = {
 type FeedQuotesResponse = { ok?: boolean; quotes?: FeedQuoteRow[] };
 
 const UNIFIED_QUOTE_BATCH_SIZE = 4;
-const UNIFIED_QUOTE_TIMEOUT_MS = 8_000;
+const UNIFIED_QUOTE_TIMEOUT_MS = 10_000;
 const UNIFIED_QUOTE_SINGLE_TIMEOUT_MS = 5_000;
-const UNIFIED_SPARK_TIMEOUT_MS = 4_000;
+const UNIFIED_SPARK_TIMEOUT_MS = 6_000;
 
 async function loadUnifiedSpark(symbol: string, price: number): Promise<number[]> {
   for (const timeframe of ["60", "D"]) {
@@ -650,12 +651,25 @@ async function loadUnifiedSpark(symbol: string, price: number): Promise<number[]
   return [price];
 }
 
-async function applyFeedQuoteRow(row: FeedQuoteRow | null | undefined, result: Record<string, Quote>): Promise<void> {
-  if (!row || row.ok === false) return;
+function hydrateUnifiedSpark(symbol: string, quote: Quote): void {
+  void loadUnifiedSpark(symbol, quote.price).then((spark) => {
+    if (spark.length < 2) return;
+    spark[spark.length - 1] = quote.price;
+    quote.spark = spark;
+    const cached = quoteCache.get(symbol);
+    if (cached === quote) cached.spark = spark;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(KOVA_QUOTE_EVENT, { detail: { symbol } }));
+    }
+  });
+}
+
+function applyFeedQuoteRow(row: FeedQuoteRow | null | undefined, result: Record<string, Quote>): Quote | null {
+  if (!row || row.ok === false) return null;
   const price = Number(row.price);
-  if (!Number.isFinite(price) || price <= 0) return;
+  if (!Number.isFinite(price) || price <= 0) return null;
   const sym = bareSymbol(String(row.symbol ?? ""));
-  if (!sym) return;
+  if (!sym) return null;
   const meta = symbolMeta(sym);
   const open = Number(row.open) || price;
   const high = Number(row.high) || price;
@@ -667,10 +681,9 @@ async function applyFeedQuoteRow(row: FeedQuoteRow | null | undefined, result: R
       ? ((price - open) / open) * 100
       : 0;
   const cached = quoteCache.get(sym);
-  let spark = cached && cached.live && cached.source !== "simulated" && cached.spark?.length ? cached.spark : [];
-  if (spark.length < 2) spark = await loadUnifiedSpark(sym, price);
+  const spark = cached && cached.live && cached.source !== "simulated" && cached.spark?.length ? [...cached.spark] : [price];
   if (spark.length >= 2) spark[spark.length - 1] = price;
-  result[sym] = {
+  const quote: Quote = {
     symbol: sym,
     name: meta.name,
     exchange: row.sourceLabel || meta.exchange,
@@ -689,9 +702,16 @@ async function applyFeedQuoteRow(row: FeedQuoteRow | null | undefined, result: R
     delayMinutes: Number(row.delayMinutes) || 0,
     failover: row.failover === true,
   };
+  result[sym] = quote;
+  if (spark.length < 2) hydrateUnifiedSpark(sym, quote);
+  return quote;
 }
 
-async function loadUnifiedQuotes(symbols: string[], result: Record<string, Quote>): Promise<void> {
+async function loadUnifiedQuotes(
+  symbols: string[],
+  result: Record<string, Quote>,
+  onUpdate?: (quotes: Record<string, Quote>) => void,
+): Promise<void> {
   if (!symbols.length) return;
   const batches: string[][] = [];
   for (let index = 0; index < symbols.length; index += UNIFIED_QUOTE_BATCH_SIZE) {
@@ -705,7 +725,12 @@ async function loadUnifiedQuotes(symbols: string[], result: Record<string, Quote
           UNIFIED_QUOTE_TIMEOUT_MS,
         );
         const rows = Array.isArray(payload.quotes) ? payload.quotes : [];
-        await Promise.all(rows.map((row) => applyFeedQuoteRow(row, result)));
+        const applied: Record<string, Quote> = {};
+        for (const row of rows) {
+          const quote = applyFeedQuoteRow(row, result);
+          if (quote) applied[quote.symbol] = quote;
+        }
+        if (Object.keys(applied).length) onUpdate?.(applied);
       } catch {
         /* this batch falls through to the per-symbol and legacy loaders */
       }
@@ -713,7 +738,11 @@ async function loadUnifiedQuotes(symbols: string[], result: Record<string, Quote
   );
 }
 
-async function loadUnifiedQuoteSingles(symbols: string[], result: Record<string, Quote>): Promise<void> {
+async function loadUnifiedQuoteSingles(
+  symbols: string[],
+  result: Record<string, Quote>,
+  onUpdate?: (quotes: Record<string, Quote>) => void,
+): Promise<void> {
   if (!symbols.length) return;
   await Promise.all(
     symbols.map(async (symbol) => {
@@ -722,7 +751,8 @@ async function loadUnifiedQuoteSingles(symbols: string[], result: Record<string,
           `/api/markets/feed/quote?symbol=${encodeURIComponent(symbol)}`,
           UNIFIED_QUOTE_SINGLE_TIMEOUT_MS,
         );
-        await applyFeedQuoteRow({ ...payload, symbol: payload.symbol ?? symbol }, result);
+        const quote = applyFeedQuoteRow({ ...payload, symbol: payload.symbol ?? symbol }, result);
+        if (quote) onUpdate?.({ [quote.symbol]: quote });
       } catch {
         /* fall through to the cached/fallback quote */
       }
@@ -730,15 +760,20 @@ async function loadUnifiedQuoteSingles(symbols: string[], result: Record<string,
   );
 }
 
+export type LoadQuotesOptions = {
+  onUpdate?: (quotes: Record<string, Quote>) => void;
+};
+
 /** Load live quotes for a set of symbols. The unified backend feed is tried
  *  first in small batches (crypto venues, equities, indices, futures, FX);
  *  missing crypto symbols get one short per-symbol retry, and legacy LSE/
  *  Twelve/Yahoo paths fill any remaining non-crypto gaps. Simulated quotes are
  *  marked `live:false` and must never drive alerts or paper fills. */
-export async function loadQuotes(symbols: string[]): Promise<Record<string, Quote>> {
+export async function loadQuotes(symbols: string[], opts?: LoadQuotesOptions): Promise<Record<string, Quote>> {
   const unique = Array.from(new Set(symbols.map(bareSymbol).filter(Boolean)));
   const result: Record<string, Quote> = {};
-  await loadUnifiedQuotes(unique, result);
+  const onUpdate = opts?.onUpdate;
+  await loadUnifiedQuotes(unique, result, onUpdate);
   const missing = unique.filter((symbol) => !result[symbol]);
   const cryptoMissing = missing.filter((symbol) => isCryptoSymbol(symbol));
   const other = missing.filter((symbol) => !isCryptoSymbol(symbol));
@@ -746,16 +781,23 @@ export async function loadQuotes(symbols: string[]): Promise<Record<string, Quot
     other.length
       ? loadLseQuotes(other)
       : Promise.resolve({ quotes: {} as Record<string, Quote>, needsApiKey: false }),
-    cryptoMissing.length ? loadUnifiedQuoteSingles(cryptoMissing, result) : Promise.resolve(),
+    cryptoMissing.length ? loadUnifiedQuoteSingles(cryptoMissing, result, onUpdate) : Promise.resolve(),
   ]);
-  for (const [symbol, quote] of Object.entries(lse.quotes)) result[symbol] = quote;
+  if (Object.keys(lse.quotes).length) {
+    for (const [symbol, quote] of Object.entries(lse.quotes)) result[symbol] = quote;
+    onUpdate?.(lse.quotes);
+  }
+  const fallbackLoaded: Record<string, Quote> = {};
   await Promise.all(
     other
       .filter((symbol) => !result[symbol])
       .map(async (symbol) => {
-        result[symbol] = await loadOneNonCrypto(symbol);
+        const quote = await loadOneNonCrypto(symbol);
+        result[symbol] = quote;
+        if (quote.live && quote.source !== "simulated") fallbackLoaded[symbol] = quote;
       }),
   );
+  if (Object.keys(fallbackLoaded).length) onUpdate?.(fallbackLoaded);
   for (const symbol of unique) {
     let quote = result[symbol];
     if (!quote || (!quote.live && quote.source === "simulated")) {
