@@ -367,7 +367,7 @@ def _fetch_lse_bars(
         payload.update(
             {
                 "needsPackage": True,
-                "error": 'The lse-data package is not installed. Run: pip install "lse-data[frames]"',
+                "error": 'The lse-data package is not installed. Run: pip install "vibe-trading-ai[lse]"',
                 "bars": [],
             }
         )

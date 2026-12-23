@@ -203,7 +203,7 @@ _DATA_PROVIDER_DEFS: tuple[dict[str, Any], ...] = (
         "id": "lse", "label": "LSE Data", "group": "keyed",
         "description": "Stocks and FX charts, macro series, and option chains from London Strategic Edge Data 3.0.",
         "credential_env": "LSE_API_KEY", "credential_label": "London Strategic Edge API key",
-        "package": "lse", "package_hint": 'pip install "lse-data[frames]"',
+        "package": "lse", "package_hint": 'pip install "vibe-trading-ai[lse]"',
     },
     {
         "id": "tushare", "label": "Tushare", "group": "keyed",

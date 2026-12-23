@@ -153,7 +153,9 @@ jobs:
         # tests skip without statsmodels/arch, and skipped is not tested.
         # BaoStock-backed history contract tests exercise the real SDK with
         # controlled replies, so install the existing optional source extra.
-        run: pip install -e ".[dev,openbb,stats,anthropic,matrix]"
+        # `lse` is included so the LSE loader tests exercise the real SDK
+        # instead of skipping; the desktop runtime keeps it out of the base.
+        run: pip install -e ".[dev,openbb,stats,anthropic,matrix,lse]"
 
       - name: Verify optional extras under test are importable
         if: needs.change-scope.outputs.scope == 'full'
@@ -166,6 +168,7 @@ jobs:
           python -c "import arch; print('arch', arch.__version__)"
           python -c "import baostock; print('baostock imported')"
           python -c "import langchain_anthropic; print('langchain-anthropic', langchain_anthropic.__version__)"
+          python -c "import lse, importlib.metadata as m; print('lse-data', m.version('lse-data'))"
 
       - name: Repository safety gates
         if: needs.change-scope.outputs.scope == 'full'
