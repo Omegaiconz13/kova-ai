@@ -771,3 +771,66 @@ def test_stale_impossible_cron_marks_failed_without_dispatch(
         assert "cron schedule has no matching time" in (bad.last_error or "")
     finally:
         reset_env_config()
+
+
+def test_stale_valid_schedule_skips_without_dispatch(tmp_path: Path, monkeypatch) -> None:
+    from src.config.accessor import reset_env_config
+
+    monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path))
+    reset_env_config()
+    try:
+        store = ScheduledResearchJobStore()
+        now = _ms(2026, 2, 1, 0, 0)
+        store.upsert(_job("valid", schedule="0 12 * * *", next_run_at=10))
+        calls: list[str] = []
+
+        async def dispatch(job: ScheduledResearchJob) -> None:
+            calls.append(job.id)
+
+        async def scenario() -> None:
+            executor = ScheduledResearchExecutor(store, dispatch)
+            await executor.tick(now)
+
+        asyncio.run(scenario())
+
+        saved = store.get("valid")
+        assert saved is not None
+        assert calls == []
+        assert saved.execution_result == "skipped"
+        assert saved.next_run_at == next_due("0 12 * * *", now)
+        assert saved.status == JobStatus.PENDING
+    finally:
+        reset_env_config()
+
+
+def test_stale_job_with_unresolvable_timezone_fails_without_dispatch(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from src.config.accessor import reset_env_config
+
+    monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path))
+    reset_env_config()
+    try:
+        store = ScheduledResearchJobStore()
+        now = _ms(2026, 2, 1, 0, 0)
+        store.upsert(_job("bad-tz", schedule="0 12 * * *", next_run_at=10, timezone="Not/AZone"))
+        calls: list[str] = []
+
+        async def dispatch(job: ScheduledResearchJob) -> None:
+            calls.append(job.id)
+
+        async def scenario() -> None:
+            executor = ScheduledResearchExecutor(store, dispatch)
+            await executor.tick(now)
+
+        asyncio.run(scenario())
+
+        saved = store.get("bad-tz")
+        assert saved is not None
+        assert calls == []
+        assert saved.status == JobStatus.FAILED
+        assert saved.failure_kind == "schedule"
+        assert saved.last_run_at == now
+        assert "not a recognized IANA timezone" in (saved.last_error or "")
+    finally:
+        reset_env_config()

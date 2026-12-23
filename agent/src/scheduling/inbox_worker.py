@@ -27,6 +27,9 @@ from src.tools.redaction import redact_tool_result
 
 log = logging.getLogger(__name__)
 
+_WRITE_ATTEMPTS = 3
+_WRITE_RETRY_DELAY = 0.05
+
 _STRATEGY = """class SignalEngine:
     def __init__(self, **kwargs):
         pass
@@ -287,6 +290,23 @@ def _run(row, cancel=None):
     return report
 
 
+def _retry_terminal_write(row_id, state, reason, result):
+    for attempt in range(_WRITE_ATTEMPTS):
+        try:
+            with _db(True) as db:
+                db.execute(
+                    "UPDATE tickets SET updated=?,state=?,reason=?,result=? WHERE id=?",
+                    (time.time(), state, reason, result, row_id),
+                )
+            return True
+        except Exception:
+            if attempt + 1 == _WRITE_ATTEMPTS:
+                log.exception("Research ticket %s could not be marked %s", row_id, state)
+            else:
+                time.sleep(_WRITE_RETRY_DELAY * (2 ** attempt))
+    return False
+
+
 def _complete(row, cancel=None):
     try:
         result = _run(row, cancel)
@@ -301,37 +321,43 @@ def _complete(row, cancel=None):
             else "execution_error"
         )
     try:
-        with _db(True) as db:
-            if row["kind"] == "agent":
-                from src.scheduling.inbox import _continuation
-
-                if db.execute("SELECT state FROM tickets WHERE id=?", (row["id"],)).fetchone()[0] == "cancelling":
-                    state, reason, result = "cancelled", "cancel", None
-                elif state == "completed":
-                    # Serialize the last model response with an instruction racing it.
-                    late = db.execute(
-                        "SELECT message FROM research_inputs WHERE ticket=? AND delivered=0 ORDER BY seq", (row["id"],)
-                    ).fetchall()
-                    if late:
-                        child = _continuation(db, row, late[0][0], result)
-                        db.execute("UPDATE research_inputs SET delivered=1 WHERE ticket=?", (row["id"],))
-                        db.executemany(
-                            "INSERT INTO research_inputs(ticket,message) VALUES(?,?)", [(child, m[0]) for m in late[1:]]
-                        )
-            db.execute(
-                "UPDATE tickets SET updated=?,state=?,reason=?,result=? WHERE id=?",
-                (time.time(), state, reason, json.dumps(result, allow_nan=False), row["id"]),
-            )
-    except Exception:
-        log.exception("Research ticket %s could not record its result", row["id"])
+        payload = json.dumps(result, allow_nan=False)
+    except (TypeError, ValueError):
+        log.exception("Research ticket %s result could not be serialized", row["id"])
+        state, reason, payload = "failed", "execution_error", "null"
+    for attempt in range(_WRITE_ATTEMPTS):
         try:
             with _db(True) as db:
+                if row["kind"] == "agent":
+                    from src.scheduling.inbox import _continuation
+
+                    if db.execute("SELECT state FROM tickets WHERE id=?", (row["id"],)).fetchone()[0] == "cancelling":
+                        state, reason, payload = "cancelled", "cancel", "null"
+                    elif state == "completed":
+                        # Serialize the last model response with an instruction racing it.
+                        late = db.execute(
+                            "SELECT message FROM research_inputs WHERE ticket=? AND delivered=0 ORDER BY seq", (row["id"],)
+                        ).fetchall()
+                        if late:
+                            child = _continuation(db, row, late[0][0], result)
+                            db.execute("UPDATE research_inputs SET delivered=1 WHERE ticket=?", (row["id"],))
+                            db.executemany(
+                                "INSERT INTO research_inputs(ticket,message) VALUES(?,?)", [(child, m[0]) for m in late[1:]]
+                            )
                 db.execute(
                     "UPDATE tickets SET updated=?,state=?,reason=?,result=? WHERE id=?",
-                    (time.time(), "failed", "execution_error", "null", row["id"]),
+                    (time.time(), state, reason, payload, row["id"]),
                 )
+            return
         except Exception:
-            log.exception("Research ticket %s could not be marked failed", row["id"])
+            if attempt + 1 == _WRITE_ATTEMPTS:
+                log.exception("Research ticket %s could not record its result", row["id"])
+            else:
+                time.sleep(_WRITE_RETRY_DELAY * (2 ** attempt))
+    if _retry_terminal_write(row["id"], "failed", "execution_error", "null"):
+        return
+    if not _retry_terminal_write(row["id"], "queued", row["reason"], "null"):
+        log.error("Research ticket %s left running after failed terminal writes", row["id"])
 
 
 def _emit():
@@ -380,7 +406,12 @@ def _emit():
                         continue
                 ingest(event, internal=True)
         except Exception:
-            log.exception("Could not emit result for ticket %s", row["id"])
+            log.exception("Could not emit result for ticket %s; removing it from the outbox", row["id"])
+            try:
+                with _db(True) as db:
+                    db.execute("UPDATE tickets SET emitted=-1 WHERE id=?", (row["id"],))
+            except Exception:
+                log.exception("Could not remove ticket %s from the outbox", row["id"])
             continue
         with _db(True) as db:
             db.execute("UPDATE tickets SET emitted=1 WHERE id=?", (row["id"],))

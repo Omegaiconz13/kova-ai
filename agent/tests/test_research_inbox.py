@@ -1,5 +1,7 @@
 """Durability, event decisions, API and ownership for the research inbox."""
 
+import json
+import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -350,6 +352,66 @@ def test_complete_records_failure_when_result_cannot_be_serialized(monkeypatch):
     assert saved["result"] == "null"
 
 
+def test_complete_retries_a_busy_post_run_write(monkeypatch):
+    key = i.submit(i.Request(kind="research", symbol="AAPL.US", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute("UPDATE tickets SET state='running',tries=1 WHERE id=?", (key,))
+        row = db.execute("SELECT * FROM tickets WHERE id=?", (key,)).fetchone()
+    monkeypatch.setattr(w, "_run", lambda *_: {"AAPL.US": {"return_pct": 1.0}})
+    real_db = i._db
+    writes = []
+
+    def flaky_db(write=False):
+        if write:
+            writes.append(1)
+            if len(writes) == 1:
+                raise sqlite3.OperationalError("database is locked")
+        return real_db(write=write)
+
+    monkeypatch.setattr(w, "_db", flaky_db)
+    monkeypatch.setattr(w, "_WRITE_RETRY_DELAY", 0)
+
+    w._complete(row)
+
+    with i._db() as db:
+        saved = db.execute("SELECT state,reason,result,tries FROM tickets WHERE id=?", (key,)).fetchone()
+    assert len(writes) == 2
+    assert saved["state"] == "completed"
+    assert saved["reason"] == "manual"
+    assert json.loads(saved["result"]) == {"AAPL.US": {"return_pct": 1.0}}
+    assert saved["tries"] == 1
+
+
+def test_complete_requeues_ticket_when_post_run_writes_keep_failing(monkeypatch):
+    key = i.submit(i.Request(kind="research", symbol="AAPL.US", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute("UPDATE tickets SET state='running',tries=1 WHERE id=?", (key,))
+        row = db.execute("SELECT * FROM tickets WHERE id=?", (key,)).fetchone()
+    monkeypatch.setattr(w, "_run", lambda *_: {"AAPL.US": {"return_pct": 1.0}})
+    real_db = i._db
+    failing = w._WRITE_ATTEMPTS * 2
+    writes = []
+
+    def busy_db(write=False):
+        if write:
+            writes.append(1)
+            if len(writes) <= failing:
+                raise sqlite3.OperationalError("database is locked")
+        return real_db(write=write)
+
+    monkeypatch.setattr(w, "_db", busy_db)
+    monkeypatch.setattr(w, "_WRITE_RETRY_DELAY", 0)
+
+    w._complete(row)
+
+    with i._db() as db:
+        saved = db.execute("SELECT state,result,tries FROM tickets WHERE id=?", (key,)).fetchone()
+    assert len(writes) == failing + 1
+    assert saved["state"] == "queued"
+    assert saved["result"] == "null"
+    assert saved["tries"] == 1
+
+
 def test_emit_skips_malformed_result_and_continues():
     i.subscribe(rule(mode="auto", source="local", topic="return_pct"))
     bad = i.submit(i.Request(symbol="MSFT.US", kind="research", start="2025-01-02", end="2025-12-31"))
@@ -363,9 +425,31 @@ def test_emit_skips_malformed_result_and_continues():
     with i._db() as db:
         emitted = dict(db.execute("SELECT id,emitted FROM tickets WHERE id IN (?,?)", (bad, good)).fetchall())
     assert emitted[good] == 1
-    assert emitted[bad] == 0
+    assert emitted[bad] == -1
     (child,) = i.snapshot("active")["items"]
     assert child["symbol"] == "AAPL.US"
+
+
+def test_emit_marks_malformed_row_out_of_outbox_once(monkeypatch):
+    bad = i.submit(i.Request(symbol="MSFT.US", kind="research", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute("UPDATE tickets SET state='completed',result=? WHERE id=?", ("not-json", bad))
+    logged = []
+
+    class FakeLog:
+        @staticmethod
+        def exception(*args, **kwargs):
+            logged.append(args)
+
+    monkeypatch.setattr(w, "log", FakeLog())
+
+    w._emit()
+    w._emit()
+
+    with i._db() as db:
+        emitted = db.execute("SELECT emitted FROM tickets WHERE id=?", (bad,)).fetchone()[0]
+    assert emitted == -1
+    assert len(logged) == 1
 
 
 def test_worker_loop_survives_iteration_errors(monkeypatch):

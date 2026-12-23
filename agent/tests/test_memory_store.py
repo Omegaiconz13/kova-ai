@@ -315,3 +315,18 @@ def test_long_names_with_same_prefix_get_distinct_files(store: MemoryStore) -> N
     assert first != second
     assert store.find(prefix + " one").body == "first body"
     assert store.find(prefix + " two").body == "second body"
+
+
+def test_existing_truncated_long_name_note_is_adopted_without_duplicate(store: MemoryStore) -> None:
+    name = "a" * 60 + " one"
+    legacy = store.notes_dir / f"context_{'a' * 60}.md"
+    legacy.write_text(f"---\nname: {name}\nkind: context\nsource: agent\n---\n\nold body\n", encoding="utf-8")
+
+    path = store.save(name, "new body", "context")
+
+    assert path != legacy
+    assert path.name.startswith(f"context_{'a' * 60}_")
+    assert path.exists() and not legacy.exists()
+    assert len(store.notes()) == 1
+    note = store.find(name)
+    assert note is not None and note.body == "new body"

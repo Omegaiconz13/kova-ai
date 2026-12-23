@@ -273,7 +273,8 @@ _NUM = r"(?<![\w.-])(-?\d+(?:\.\d+)?)"
 # each state a delta; reading one as the level fabricates a number the paper
 # never claimed, which is the exact failure this module's gate exists to
 # prevent. The guard sits immediately after the alias and consumes nothing, so
-# the scan simply moves on to the next alias in the sentence.
+# the scan simply moves on to the next alias in the sentence. The rise/grow/fall
+# verbs require "by"/"from" delta syntax so "rose to 18%" stays a level.
 _NOT_DELTA = (
     r"(?!\s*[-–]?\s*(?:"
     r"improv(?:ement|ements|ed|es|ing)|"
@@ -292,9 +293,7 @@ _NOT_DELTA = (
     r"los(?:s|ses|t|ing)|"
     r"eros(?:ion|ions|ed|es|ing)|"
     r"differential(?:s)?|"
-    r"grew|grown|grow(?:s|ing)?|"
-    r"fell|fallen|fall(?:s|ing)?|"
-    r"rose|risen|ris(?:e|es|ing)"
+    r"(?:grew|grown|grow(?:s|ing)?|fell|fallen|fall(?:s|ing)?|rose|risen|ris(?:e|es|ing))\s+(?:by|from)"
     r")\b)"
 )
 
