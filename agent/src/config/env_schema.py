@@ -43,12 +43,17 @@ __all__ = [
 # ---------------------------------------------------------------------------
 
 
+_PYDANTIC_ONLY_BOOL_TOKENS: frozenset[str] = frozenset({"t", "f", "y", "n"})
+
+
 def _parse_env_bool(v: Any) -> Any:
     """Coerce environment string values to ``bool``.
 
     Accepts ``"1"``, ``"true"``, ``"yes"``, ``"on"`` (case-insensitive) as
     ``True`` and ``"0"``, ``"false"``, ``"no"``, ``"off"``, ``""`` as ``False``.
-    Non-string values pass through for Pydantic's built-in coercion.
+    Non-string values pass through for Pydantic's built-in coercion. Pydantic's
+    extra one-letter bool tokens (``"t"``/``"y"``/``"f"``/``"n"``) are rejected
+    so only the documented tokens are accepted.
     """
     if isinstance(v, str):
         low = v.strip().lower()
@@ -56,6 +61,10 @@ def _parse_env_bool(v: Any) -> Any:
             return True
         if low in {"0", "false", "no", "off", ""}:
             return False
+        if low in _PYDANTIC_ONLY_BOOL_TOKENS:
+            raise ValueError(
+                f"Invalid boolean value {v!r}; expected one of 1/true/yes/on or 0/false/no/off"
+            )
     return v
 
 
