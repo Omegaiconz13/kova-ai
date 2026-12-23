@@ -414,7 +414,7 @@ def test_complete_requeues_ticket_when_post_run_writes_keep_failing(monkeypatch)
     assert saved["tries"] == 1
 
 
-def test_complete_records_delivery_failure_when_requeue_write_also_fails(monkeypatch):
+def test_complete_retries_requeue_when_lock_outlasts_first_requeue(monkeypatch):
     key = i.submit(i.Request(kind="research", symbol="AAPL.US", start="2025-01-02", end="2025-12-31"))
     with i._db(True) as db:
         db.execute("UPDATE tickets SET state='running',tries=1 WHERE id=?", (key,))
@@ -439,8 +439,74 @@ def test_complete_records_delivery_failure_when_requeue_write_also_fails(monkeyp
     with i._db() as db:
         saved = db.execute("SELECT state,reason,result FROM tickets WHERE id=?", (key,)).fetchone()
     assert len(writes) == failing + 1
-    assert saved["state"] == "failed"
-    assert saved["reason"] == "result_delivery_failed"
+    assert saved["state"] == "queued"
+    assert saved["reason"] == "manual"
+    assert saved["result"] == "null"
+
+
+def test_complete_leaves_ticket_running_when_every_terminal_write_fails(monkeypatch):
+    key = i.submit(i.Request(kind="research", symbol="AAPL.US", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute("UPDATE tickets SET state='running',tries=1 WHERE id=?", (key,))
+        row = db.execute("SELECT * FROM tickets WHERE id=?", (key,)).fetchone()
+    monkeypatch.setattr(w, "_run", lambda *_: {"AAPL.US": {"return_pct": 1.0}})
+    real_db = i._db
+    failing = w._WRITE_ATTEMPTS * 3
+    writes = []
+
+    def busy_db(write=False):
+        if write:
+            writes.append(1)
+            if len(writes) <= failing:
+                raise sqlite3.OperationalError("database is locked")
+        return real_db(write=write)
+
+    monkeypatch.setattr(w, "_db", busy_db)
+    monkeypatch.setattr(w, "_WRITE_RETRY_DELAY", 0)
+
+    w._complete(row)
+
+    with i._db() as db:
+        saved = db.execute("SELECT state,reason,result FROM tickets WHERE id=?", (key,)).fetchone()
+    assert len(writes) == failing
+    assert saved["state"] == "running"
+    assert saved["reason"] == "manual"
+    assert saved["result"] is None
+
+
+def test_complete_requeue_respects_cancelling(monkeypatch):
+    key = i.submit(i.Request(kind="agent", symbol="AAPL.US", objective="o", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute("UPDATE tickets SET state='running',tries=1 WHERE id=?", (key,))
+        row = db.execute("SELECT * FROM tickets WHERE id=?", (key,)).fetchone()
+
+    def stop_run(*_args, **_kwargs):
+        with i._db(True) as db:
+            db.execute("UPDATE tickets SET state='cancelling' WHERE id=?", (key,))
+        raise ValueError("user stopped the turn")
+
+    monkeypatch.setattr(w, "_run", stop_run)
+    real_db = i._db
+    failing = w._WRITE_ATTEMPTS
+    writes = []
+
+    def busy_db(write=False):
+        if write:
+            writes.append(1)
+            if len(writes) <= failing:
+                raise sqlite3.OperationalError("database is locked")
+        return real_db(write=write)
+
+    monkeypatch.setattr(w, "_db", busy_db)
+    monkeypatch.setattr(w, "_WRITE_RETRY_DELAY", 0)
+
+    w._complete(row)
+
+    with i._db() as db:
+        saved = db.execute("SELECT state,reason,result FROM tickets WHERE id=?", (key,)).fetchone()
+    assert len(writes) == failing + 1
+    assert saved["state"] == "cancelled"
+    assert saved["reason"] == "cancel"
     assert saved["result"] == "null"
 
 

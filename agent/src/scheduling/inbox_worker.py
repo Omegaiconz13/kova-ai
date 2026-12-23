@@ -310,6 +310,26 @@ def _retry_terminal_write(row_id, state, reason, result):
     return False
 
 
+def _retry_requeue(row_id, reason):
+    for attempt in range(_WRITE_ATTEMPTS):
+        try:
+            with _db(True) as db:
+                db.execute(
+                    """UPDATE tickets SET updated=?,
+                        state=CASE WHEN state='cancelling' THEN 'cancelled' ELSE 'queued' END,
+                        reason=CASE WHEN state='cancelling' THEN 'cancel' ELSE ? END,
+                        result='null' WHERE id=?""",
+                    (time.time(), reason, row_id),
+                )
+            return True
+        except Exception:
+            if attempt + 1 == _WRITE_ATTEMPTS:
+                log.exception("Research ticket %s could not be requeued", row_id)
+            else:
+                time.sleep(_WRITE_RETRY_DELAY * (2 ** attempt))
+    return False
+
+
 def _complete(row, cancel=None):
     try:
         result = _run(row, cancel)
@@ -357,7 +377,9 @@ def _complete(row, cancel=None):
                 log.exception("Research ticket %s could not record its result", row["id"])
             else:
                 time.sleep(_WRITE_RETRY_DELAY * (2 ** attempt))
-    if (row["tries"] or 0) + 1 < _MAX_TRIES and _retry_terminal_write(row["id"], "queued", row["reason"], "null"):
+    if (row["tries"] or 0) + 1 < _MAX_TRIES:
+        if not (_retry_requeue(row["id"], row["reason"]) or _retry_requeue(row["id"], row["reason"])):
+            log.error("Research ticket %s left running after failed terminal writes", row["id"])
         return
     if not _retry_terminal_write(row["id"], "failed", "result_delivery_failed", "null"):
         log.error("Research ticket %s left running after failed terminal writes", row["id"])
