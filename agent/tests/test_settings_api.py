@@ -212,6 +212,18 @@ def test_model_discovery_direct_option_bypasses_environment_proxy(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     disable_proxy: str, expected_direct: bool, exported: bool,
 ) -> None:
+    import httpx
+
+    from src.providers import discovery
+
+    # The local fixture is loopback; exercise proxy selection without the SSRF guard.
+    monkeypatch.setattr(settings_routes, "_validate_model_base_url", lambda url: url.strip().rstrip("/"))
+    monkeypatch.setattr(discovery, "_validate_model_base_url", lambda url: url.strip().rstrip("/"))
+    monkeypatch.setattr(
+        discovery,
+        "public_only_async_client",
+        lambda **kwargs: httpx.AsyncClient(trust_env=False, **kwargs),
+    )
     if exported:
         monkeypatch.setenv("VIBE_TRADING_DISABLE_HTTP_PROXY", disable_proxy)
         (tmp_path / ".env").write_text("")
