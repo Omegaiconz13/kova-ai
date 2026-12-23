@@ -62,6 +62,14 @@ class TestMicrostructureMetrics:
         assert np.all(res >= 0.0)
         assert np.all(res <= 1.0)
 
+    def test_vpin_warmup_uses_the_full_window_denominator(self) -> None:
+        # One full-imbalance bucket followed by balanced buckets. The first
+        # row is one bucket's imbalance over N*V = 3*100, not over 1*V.
+        buy = np.array([100.0, 100.0, 100.0])
+        sell = np.array([0.0, 100.0, 100.0])
+        res = vpin(buy, sell, bucket_size=100.0, n_buckets=3)
+        np.testing.assert_allclose(res, [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, 0.0, 0.0])
+
     def test_validation_errors(self) -> None:
         with pytest.raises(ValueError, match="at least 4 points"):
             roll_effective_spread([10.0, 11.0])

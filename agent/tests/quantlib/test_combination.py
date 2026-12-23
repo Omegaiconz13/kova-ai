@@ -77,8 +77,8 @@ def test_weights_never_use_the_return_of_the_row_they_apply_to():
     changed = returns.copy()
     changed.iloc[20:] = changed.iloc[20:] * -3.0
     altered = combine_factors({"a": first, "b": second}, changed, method="ic", min_periods=10, window=20)
-    pd.testing.assert_frame_equal(baseline.weights.iloc[:20], altered.weights.iloc[:20])
-    assert not baseline.weights.iloc[20:].equals(altered.weights.iloc[20:])
+    pd.testing.assert_frame_equal(baseline.weights.iloc[:21], altered.weights.iloc[:21])
+    assert not baseline.weights.iloc[21:].equals(altered.weights.iloc[21:])
 
 
 @pytest.mark.parametrize("method", ["ic", "icir"])

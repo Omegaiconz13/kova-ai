@@ -237,6 +237,16 @@ class FactorRiskDecomposition:
     specific_pcr: pd.Series
     unmatched_weight: float = 0.0
 
+
+class _UnusableCharacteristic(ValueError):
+    """A characteristic that cannot be standardised on its own.
+
+    Raised for too few finite values or no cross-sectional variation, which
+    :func:`build_style_exposures` skips per characteristic. Configuration and
+    alignment errors stay plain ``ValueError`` so they are not swallowed.
+    """
+
+
 def standardise_exposures(
     values: pd.Series,
     market_caps: pd.Series | None = None,
@@ -260,17 +270,20 @@ def standardise_exposures(
         Standardised exposures on the input index.
 
     Raises:
-        ValueError: If ``winsorise`` is outside ``[0, 0.5)``, if fewer than
-            :data:`MIN_CROSS_SECTION` finite values are present, or if
-            ``market_caps`` does not cover the same index.
+        ValueError: If ``winsorise`` is outside ``[0, 0.5)``, if ``values``
+            holds an infinite entry, if fewer than :data:`MIN_CROSS_SECTION`
+            finite values are present, or if ``market_caps`` does not cover
+            the same index or holds a non-finite or non-positive value.
     """
     if not 0.0 <= winsorise < 0.5:
         raise ValueError(f"winsorise must be in [0, 0.5), got {winsorise}")
 
     series = pd.Series(values, dtype=float)
+    if np.isinf(series.to_numpy()).any():
+        raise ValueError("values contains an infinite entry")
     finite = series.dropna()
     if finite.size < MIN_CROSS_SECTION:
-        raise ValueError(
+        raise _UnusableCharacteristic(
             f"a cross-section needs at least {MIN_CROSS_SECTION} finite values to "
             f"standardise, got {finite.size}"
         )
@@ -291,15 +304,15 @@ def standardise_exposures(
                 f"market_caps is missing {len(missing)} asset(s) present in values"
             )
         aligned_caps = caps.reindex(clipped.index)
-        usable = clipped.notna() & aligned_caps.notna() & (aligned_caps > 0)
-        if not usable.any():
-            raise ValueError("no asset has both a finite value and a positive market cap")
+        if not np.isfinite(aligned_caps.to_numpy()).all() or (aligned_caps <= 0).any():
+            raise ValueError("market_caps must be finite and positive")
+        usable = clipped.notna()
         weights = aligned_caps[usable]
         centre = float((clipped[usable] * weights).sum() / weights.sum())
 
     spread = float(clipped.dropna().std(ddof=1))
     if not np.isfinite(spread) or spread <= 0.0:
-        raise ValueError(
+        raise _UnusableCharacteristic(
             "the characteristic has no cross-sectional variation, so a z-score "
             "would divide by zero"
         )
@@ -332,14 +345,31 @@ def build_style_exposures(
         filled is not a measurement and the caller must be able to see that.
 
     Raises:
-        ValueError: If ``characteristics`` is empty, or if no factor at all can
-            be built from the columns supplied.
+        ValueError: If ``characteristics`` is empty, if ``winsorise`` is
+            outside ``[0, 0.5)``, if ``market_caps`` does not cover the
+            same index or holds a non-finite or non-positive value, or if no
+            factor at all can be built from the columns supplied. When no
+            factor can be built, the error names the characteristics that were
+            skipped and why.
     """
     if characteristics.empty:
         raise ValueError("characteristics frame is empty")
+    if not 0.0 <= winsorise < 0.5:
+        raise ValueError(f"winsorise must be in [0, 0.5), got {winsorise}")
+    if market_caps is not None:
+        caps = pd.Series(market_caps, dtype=float)
+        missing = characteristics.index.difference(caps.index)
+        if len(missing):
+            raise ValueError(
+                f"market_caps is missing {len(missing)} asset(s) present in characteristics"
+            )
+        aligned_caps = caps.reindex(characteristics.index)
+        if not np.isfinite(aligned_caps.to_numpy()).all() or (aligned_caps <= 0).any():
+            raise ValueError("market_caps must be finite and positive")
 
     columns: dict[str, pd.Series] = {}
     filled: dict[str, int] = {}
+    skipped: list[str] = []
 
     for factor, recipe in definitions.items():
         available = {c: s for c, s in recipe.items() if c in characteristics.columns}
@@ -353,23 +383,25 @@ def build_style_exposures(
                 standardised = standardise_exposures(
                     raw, market_caps=market_caps, winsorise=winsorise
                 )
-            except ValueError:
+            except _UnusableCharacteristic as exc:
                 # A single unusable characteristic must not take the whole factor
                 # down when the factor has other inputs.
+                skipped.append(f"{factor}.{characteristic}: {exc}")
                 continue
             parts.append(standardised * sign)
 
         if not parts:
             continue
 
-        combined = pd.concat(parts, axis=1).mean(axis=1)
-        filled[factor] = int(combined.isna().sum())
-        columns[factor] = combined.fillna(0.0)
+        parts_frame = pd.concat(parts, axis=1)
+        filled[factor] = int(parts_frame.isna().any(axis=1).sum())
+        columns[factor] = parts_frame.fillna(0.0).mean(axis=1)
 
     if not columns:
+        detail = f"; skipped: {'; '.join(skipped)}" if skipped else ""
         raise ValueError(
             "no factor could be built; characteristics carries none of the "
-            f"columns any definition needs: {sorted(characteristics.columns)}"
+            f"columns any definition needs: {sorted(characteristics.columns)}{detail}"
         )
     return pd.DataFrame(columns), filled
 
@@ -400,9 +432,14 @@ def cross_sectional_factor_returns(
 
     Raises:
         ValueError: If fewer than :data:`MIN_CROSS_SECTION` assets are common to
-            the inputs, if the design matrix has more columns than rows, or if
-            the exposures are perfectly collinear.
+            the inputs, if ``returns`` or ``exposures`` holds an infinite
+            value, if the design matrix has at least as many columns as rows,
+            or if the exposures are perfectly collinear.
     """
+    if np.isinf(returns.to_numpy(dtype=float)).any():
+        raise ValueError("returns contains an infinite value")
+    if np.isinf(exposures.to_numpy(dtype=float)).any():
+        raise ValueError("exposures contains an infinite value")
     common = returns.dropna().index.intersection(exposures.dropna(how="any").index)
     if len(common) < MIN_CROSS_SECTION:
         raise ValueError(
@@ -417,19 +454,19 @@ def cross_sectional_factor_returns(
     )
     names = [MARKET_FACTOR, *factor_names]
 
-    if design.shape[1] > design.shape[0]:
+    if design.shape[1] >= design.shape[0]:
         raise ValueError(
             f"{design.shape[1]} regressors but only {design.shape[0]} assets; "
-            "the fit would be exactly determined and meaningless"
+            "the fit would be exactly determined or underdetermined and meaningless"
         )
 
     if market_caps is None:
         weights = np.ones(len(common))
     else:
         caps = pd.Series(market_caps, dtype=float).reindex(common)
-        if caps.isna().any() or (caps <= 0).any():
+        if not np.isfinite(caps.to_numpy()).all() or (caps <= 0).any():
             raise ValueError(
-                "market_caps must be positive and defined for every asset in the "
+                "market_caps must be positive and finite for every asset in the "
                 "regression"
             )
         weights = np.sqrt(caps.to_numpy(dtype=float))
@@ -631,8 +668,9 @@ def factor_risk_decomposition(
 
     Raises:
         ValueError: If weights or matrices are empty, contain non-finite values,
-            share no common assets or factors, or a specific variance is
-            negative.
+            share no common assets or factors, a factor or asset is missing
+            from the covariance or specific-variance inputs, or a specific
+            variance is negative.
     """
     w_series = pd.Series(portfolio_weights, dtype=float)
     if w_series.empty:
@@ -667,6 +705,11 @@ def factor_risk_decomposition(
         raise ValueError(
             f"No matching factors between exposures ({sorted(X.columns)}) and factor_cov ({sorted(factor_cov.index)})"
         )
+    missing_factors = [c for c in X.columns if c not in factors]
+    if missing_factors:
+        raise ValueError(
+            f"factor_cov is missing factor(s) present in exposures: {missing_factors}"
+        )
 
     X = X[factors]
     F = factor_cov.loc[factors, factors]
@@ -689,7 +732,13 @@ def factor_risk_decomposition(
             raise ValueError(
                 f"specific_variances must be non-negative, got {negative.to_dict()}"
             )
-        d = spec_var_s.reindex(assets, fill_value=0.0).clip(lower=0.0)
+        missing_specific = [a for a in assets if a not in spec_var_s.index]
+        if missing_specific:
+            raise ValueError(
+                f"specific_variances is missing {len(missing_specific)} portfolio "
+                f"asset(s): {missing_specific}"
+            )
+        d = spec_var_s.reindex(assets).clip(lower=0.0)
     else:
         d = pd.Series(0.0, index=assets, dtype=float)
 

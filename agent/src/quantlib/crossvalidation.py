@@ -437,7 +437,8 @@ def purged_walk_forward_splits(
         embargo_fraction: Retained for signature symmetry with
             :func:`purged_kfold_splits`. An embargo *after* the test block is
             vacuous here because nothing after the test block is ever trained
-            on, so this only affects the reported ``embargoed`` count.
+            on, so this parameter has no effect: every yielded split reports
+            ``embargoed=0``.
         expanding: True for an expanding training window (all history so far),
             False for a rolling window the size of one fold.
 
