@@ -6,7 +6,7 @@ Only the API lifespan owns research dispatch. Standalone workers own tracking on
 from __future__ import annotations
 
 import sqlite3
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 import json
 import logging
 import os
@@ -225,12 +225,25 @@ class ScheduledResearchJobStore:
         tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
-            os.write(fd, payload.encode("utf-8"))
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-        os.replace(tmp, target)
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    fd = -1
+                    view = memoryview(payload.encode("utf-8"))
+                    while view:
+                        written = handle.write(view)
+                        if not written:
+                            raise OSError("short write while saving scheduled research store")
+                        view = view[written:]
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            finally:
+                if fd >= 0:
+                    os.close(fd)
+            os.replace(tmp, target)
+        except BaseException:
+            with suppress(OSError):
+                os.unlink(tmp)
+            raise
         self._fsync_dir(target.parent)
 
     def upsert(self, job: ScheduledResearchJob, *, validate: bool = True) -> None:

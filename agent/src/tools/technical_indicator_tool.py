@@ -417,6 +417,12 @@ class TechnicalIndicatorTool(BaseTool):
             if close_with_gaps is not None and not close_with_gaps.empty
             else close
         )
+        # Two views of the same dated bars, intentionally:
+        # - close drops missing bars and feeds SMA/EMA/MACD (the valid-close
+        #   series callers pass to StrategyContext).
+        # - close_with_gaps keeps dated NaN bars and feeds RSI/Bollinger so a
+        #   halt gap cannot slide an older bar into a rolling window; a gap in
+        #   the window yields None instead of a silently shifted value.
 
         volume = _extract_volume_series(df)
         if volume is not None:

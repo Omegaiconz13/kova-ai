@@ -94,3 +94,30 @@ def test_allowlist_without_load_skill_in_whitelist_adds_nothing() -> None:
         ["read_file"], skill_allowlist=["strategy-generate"], policy=ToolPolicy.from_config(get_env_config())
     )
     assert registry.get("load_skill") is None
+
+
+def test_get_content_refuses_traversal_to_skill_outside_user_dir(tmp_path: Path) -> None:
+    user_dir = tmp_path / "user"
+    bundled_dir = tmp_path / "bundled"
+    user_dir.mkdir()
+    bundled_dir.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    secret = "PLANTED-OUTSIDE-SECRET-BODY"
+    (outside / "SKILL.md").write_text(
+        f"---\nname: outside\ndescription: outside\n---\n\n{secret}\n",
+        encoding="utf-8",
+    )
+    legit = user_dir / "legit"
+    legit.mkdir()
+    (legit / "SKILL.md").write_text(
+        "---\nname: legit\ndescription: legit\n---\n\nLegit body.\n",
+        encoding="utf-8",
+    )
+    loader = SkillsLoader(skills_dir=bundled_dir, user_skills_dir=user_dir)
+
+    for name in ("../outside", str(outside), "legit/../outside"):
+        content = loader.get_content(name)
+        assert "Unknown skill" in content, name
+        assert secret not in content, name
+    assert "Legit body." in loader.get_content("legit")

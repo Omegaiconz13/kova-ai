@@ -66,6 +66,56 @@ describe("buildTranscript", () => {
     expect(shown.split("Observed findings").length - 1).toBe(1);
     expect(rows.some((row) => row.content === "provider output truncated")).toBe(true);
   });
+
+  it("shows a failed turn's retained summary and its error reason when no final assistant entry exists", () => {
+    const end = item({
+      seq: 2, ts: 101, type: "turn_end", status: "failed",
+      summary: "Retained findings",
+      error: "provider output truncated",
+    });
+    const view: ThreadView = {
+      ...emptyThreadView(),
+      loaded: true,
+      entries: [
+        { key: "start", seq: 1, turnId: "turn-1", type: "turn_start", state: "recorded", item: item({ seq: 1 }), receivedAt: 100_000 },
+        { key: "end", seq: 2, turnId: "turn-1", type: "turn_end", state: "recorded", item: end, receivedAt: 101_000 },
+      ],
+    };
+    const rows = buildTranscript(view, { "turn-1": historyReply(end) }, {
+      displayUser: (content) => ({ content }),
+      interruptedLabel: "Interrupted",
+      failedLabel: "Failed",
+    });
+
+    expect(rows.find((row) => row.type === "commentary")).toMatchObject({
+      content: "Retained findings",
+      meta: { turnId: "turn-1", partial: true },
+    });
+    expect(rows.find((row) => row.type === "error")?.content).toBe("provider output truncated");
+  });
+
+  it("uses the failed label when a failed turn has retained summary but no error reason", () => {
+    const end = item({
+      seq: 2, ts: 101, type: "turn_end", status: "failed",
+      summary: "Retained findings",
+    });
+    const view: ThreadView = {
+      ...emptyThreadView(),
+      loaded: true,
+      entries: [
+        { key: "start", seq: 1, turnId: "turn-1", type: "turn_start", state: "recorded", item: item({ seq: 1 }), receivedAt: 100_000 },
+        { key: "end", seq: 2, turnId: "turn-1", type: "turn_end", state: "recorded", item: end, receivedAt: 101_000 },
+      ],
+    };
+    const rows = buildTranscript(view, { "turn-1": historyReply(end) }, {
+      displayUser: (content) => ({ content }),
+      interruptedLabel: "Interrupted",
+      failedLabel: "Failed",
+    });
+
+    expect(rows.find((row) => row.type === "commentary")?.content).toBe("Retained findings");
+    expect(rows.find((row) => row.type === "error")?.content).toBe("Failed");
+  });
 });
 
 describe("saved paper receipts", () => {

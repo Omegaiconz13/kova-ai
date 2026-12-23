@@ -241,7 +241,8 @@ function BrokerRuntimeCard({
   const runnerAlive = broker.runner?.alive ?? false;
   const halted = globalHalted || broker.halted;
   const mandate = broker.mandate ?? null;
-  const risk = deriveRiskState(broker, globalHalted, t);
+  const expired = mandateExpired(mandate, nowMs);
+  const risk = deriveRiskState(broker, globalHalted, t, expired);
   const mandateCountdown = formatCountdown(mandate?.expires_at, t, nowMs);
 
   if (broker.auth.transport === "broker_sdk") {
@@ -282,7 +283,7 @@ function BrokerRuntimeCard({
           {mandate ? (
             <>
               <KeyValue label={t("runtime.account")} value={mandate.account_ref || t("runtime.unrecorded")} />
-              <KeyValue label={t("runtime.expiry")} value={mandate.expired ? t("runtime.expired") : mandateCountdown} />
+              <KeyValue label={t("runtime.expiry")} value={expired ? t("runtime.expired") : mandateCountdown} />
               <KeyValue label={t("runtime.limits")} value={summarizeLimits(mandate.limits, t)} />
             </>
           ) : (
@@ -561,7 +562,7 @@ function sortBrokersByStatus(status: LiveStatus | null): LiveBrokerStatus[] {
   return [...(status?.brokers || [])].sort((a, b) => connectorRank(a, globalHalted) - connectorRank(b, globalHalted));
 }
 
-function deriveRiskState(broker: LiveBrokerStatus, globalHalted: boolean, t: TFunction): {
+function deriveRiskState(broker: LiveBrokerStatus, globalHalted: boolean, t: TFunction, expired: boolean): {
   label: string;
   tone: "success" | "danger" | "warning" | "neutral";
   icon: typeof Activity;
@@ -575,7 +576,7 @@ function deriveRiskState(broker: LiveBrokerStatus, globalHalted: boolean, t: TFu
       description: t("runtime.riskHaltedDesc"),
     };
   }
-  if (broker.runner?.alive && broker.mandate && !broker.mandate.expired) {
+  if (broker.runner?.alive && broker.mandate && !expired) {
     return {
       label: t("runtime.riskActive"),
       tone: "success",
@@ -583,7 +584,7 @@ function deriveRiskState(broker: LiveBrokerStatus, globalHalted: boolean, t: TFu
       description: t("runtime.riskActiveDesc"),
     };
   }
-  if (broker.auth.oauth_token_present && broker.mandate && !broker.mandate.expired) {
+  if (broker.auth.oauth_token_present && broker.mandate && !expired) {
     return {
       label: t("runtime.riskIdle"),
       tone: "warning",
@@ -612,6 +613,15 @@ function summarizeLimits(limits: LiveMandateLimits | undefined, t: TFunction): s
 
 function formatUsd(value: number): string {
   return `$${value.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+}
+
+function mandateExpired(mandate: LiveBrokerStatus["mandate"], nowMs: number): boolean {
+  if (!mandate) return false;
+  if (mandate.expires_at) {
+    const target = new Date(mandate.expires_at).getTime();
+    if (Number.isFinite(target)) return Math.round((target - nowMs) / 1000) <= 0;
+  }
+  return Boolean(mandate.expired);
 }
 
 function formatCountdown(iso: string | undefined, t: TFunction, nowMs: number): string {

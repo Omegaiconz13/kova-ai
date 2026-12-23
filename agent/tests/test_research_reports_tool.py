@@ -12,6 +12,8 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from src.tools import research_reports_tool as rrt
 from src.tools.research_reports_tool import ResearchReportsTool
 
@@ -205,6 +207,17 @@ def test_explicit_window_is_forwarded_verbatim():
 def test_malformed_date_returns_error_without_http():
     with patch.object(rrt, "get_json") as mock_em, patch.object(rrt, "throttled_get") as mock_ths:
         out = ResearchReportsTool().execute(code="600519.SH", beginTime="2024-01-01")
+    payload = json.loads(out)
+    assert payload["ok"] is False
+    assert "YYYYMMDD" in payload["error"]
+    mock_em.assert_not_called()
+    mock_ths.assert_not_called()
+
+
+@pytest.mark.parametrize("bad_date", ["202411", "2024111", "2024010", "202401011", "20241301", "20240230"])
+def test_lenient_or_impossible_date_is_rejected_without_http(bad_date):
+    with patch.object(rrt, "get_json") as mock_em, patch.object(rrt, "throttled_get") as mock_ths:
+        out = ResearchReportsTool().execute(code="600519.SH", beginTime=bad_date)
     payload = json.loads(out)
     assert payload["ok"] is False
     assert "YYYYMMDD" in payload["error"]

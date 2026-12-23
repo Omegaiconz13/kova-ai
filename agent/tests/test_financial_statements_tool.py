@@ -10,7 +10,13 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
-from src.tools.financial_statements_tool import FinancialStatementsTool
+import pytest
+
+from src.tools.financial_statements_tool import (
+    FinancialStatementsTool,
+    _classify_market,
+    _eastmoney_filter,
+)
 
 # Eastmoney datacenter report success body: result.data is a list of rows.
 _EM_PAYLOAD = {
@@ -359,6 +365,43 @@ class TestErrorEnvelope:
         )
         assert payload["ok"] is False
         assert "period" in payload["error"]
+
+    @pytest.mark.parametrize(
+        "code",
+        [
+            'X" OR SECUCODE="600519.SH',
+            '600519" OR SECUCODE="600519.SH',
+            "600519\\SH",
+            "12345.SH",
+            "1234567.SH",
+            "123456.HK",
+            "ABCDE.HK",
+        ],
+    )
+    def test_malformed_a_share_or_hk_code_rejected_before_http(self, code):
+        with patch(
+            "src.tools.financial_statements_tool.get_json"
+        ) as mock_get:
+            payload = json.loads(
+                FinancialStatementsTool().execute(code=code, statement="balance")
+            )
+        assert payload["ok"] is False
+        mock_get.assert_not_called()
+
+    def test_eastmoney_filter_rejects_injection(self):
+        with pytest.raises(ValueError):
+            _eastmoney_filter("a", 'X" OR SECUCODE="600519.SH', "1.600519")
+        with pytest.raises(ValueError):
+            _eastmoney_filter("hk", "00700.HK", '116.00700" OR SECURITY_CODE="1')
+        assert _eastmoney_filter("a", "600519.SH", "1.600519") == '(SECUCODE="600519.SH")'
+        assert _eastmoney_filter("hk", "00700.HK", "116.00700") == '(SECURITY_CODE="00700")'
+
+    def test_classify_market_validates_code_shape(self):
+        assert _classify_market("600519.SH") == "a_share"
+        assert _classify_market("00700.HK") == "hk"
+        assert _classify_market('X" OR SECUCODE="600519.SH') is None
+        assert _classify_market("12345.SH") is None
+        assert _classify_market("123456.HK") is None
 
 
 class TestUKYahooStatements:

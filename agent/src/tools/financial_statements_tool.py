@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import date, timedelta
 from typing import Any
 
@@ -215,9 +216,15 @@ def _eastmoney_filter(group: str, code: str, secid: str) -> str:
     Returns:
         The Eastmoney ``filter`` query-parameter string.
     """
+    if any(ch in code for ch in ('"', "'", "\\")):
+        raise ValueError("symbol contains characters not allowed in an Eastmoney filter")
     if group == "a":
+        if not re.fullmatch(r"\d{6}\.(?:SH|SZ|BJ|SS)", code.upper()):
+            raise ValueError("A-share symbol must be a 6-digit code with an exchange suffix")
         return f'(SECUCODE="{code.upper()}")'
     bare_code = secid.split(".", 1)[1]
+    if not re.fullmatch(r"\d{1,5}", bare_code):
+        raise ValueError("Hong Kong symbol must be a 1-5 digit code")
     return f'(SECURITY_CODE="{bare_code}")'
 
 
@@ -271,10 +278,15 @@ def _fetch_eastmoney_statement(
     if group is None:
         return {"error": "symbol is not an A-share or Hong Kong instrument"}
 
+    try:
+        filter_clause = _eastmoney_filter(group, code, secid)
+    except ValueError as exc:
+        return {"error": str(exc)}
+
     params = {
         "reportName": _EM_REPORT_NAME[group][statement],
         "columns": "ALL",
-        "filter": _eastmoney_filter(group, code, secid),
+        "filter": filter_clause,
         "sortColumns": "REPORT_DATE",
         "sortTypes": "-1",
         "pageNumber": "1",
@@ -787,13 +799,20 @@ def _classify_market(code: str) -> str | None:
     Returns:
         The market label, or ``None`` when the suffix is unrecognized.
     """
-    suffix = code.rpartition(".")[2].strip().upper()
+    raw = code.strip()
+    if any(ch in raw for ch in ('"', "'", "\\")):
+        return None
+    bare, sep, suffix = raw.rpartition(".")
+    if not sep:
+        return None
+    suffix = suffix.strip().upper()
+    bare = bare.strip()
     if suffix in ("SH", "SZ", "BJ", "SS"):
-        return "a_share"
+        return "a_share" if re.fullmatch(r"\d{6}", bare) else None
     if suffix == "US":
         return "us"
     if suffix == "HK":
-        return "hk"
+        return "hk" if re.fullmatch(r"\d{1,5}", bare) else None
     if suffix == "L":
         # London Stock Exchange (#1206).
         return "uk"

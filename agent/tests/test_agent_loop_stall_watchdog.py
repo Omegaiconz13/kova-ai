@@ -65,7 +65,7 @@ def test_watchdog_fails_a_run_with_no_forward_progress(
     agent.activity.last_activity = time.time() - 10_000
     trace = recorder_at(run_dir)
 
-    agent._watchdog.watch(trace, run_dir, RunStateStore(), timeout=1.0)
+    agent._watchdog.watch(trace, run_dir, RunStateStore(), timeout=1.0, run_done=agent.activity.done)
     trace.close()
 
     names = [name for name, _ in captured]
@@ -114,7 +114,7 @@ def test_forward_progress_clears_the_pending_warning(
         return original_wait(timeout)
 
     agent.activity.done.wait = _wait  # type: ignore[method-assign]
-    agent._watchdog.watch(trace, run_dir, RunStateStore(), timeout=1.0)
+    agent._watchdog.watch(trace, run_dir, RunStateStore(), timeout=1.0, run_done=agent.activity.done)
     trace.close()
 
     assert [name for name, _ in captured] == ["run.stall_warning", "run.stall_warning"]
@@ -133,7 +133,7 @@ def test_watchdog_exits_when_the_run_completes(
     agent.activity.done.set()
     trace = recorder_at(run_dir)
 
-    agent._watchdog.watch(trace, run_dir, RunStateStore(), timeout=1.0)
+    agent._watchdog.watch(trace, run_dir, RunStateStore(), timeout=1.0, run_done=agent.activity.done)
     trace.close()
 
     assert captured == []
@@ -144,40 +144,47 @@ def test_watchdog_exits_when_the_run_completes(
 
 def test_watchdog_of_a_finished_run_does_not_fail_the_next_one(
     loop_and_run_dir: tuple[AgentRuntime, Path],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A reused AgentRuntime must not let run N's watchdog kill run N+1.
 
-    The thread captures its done-event locally, so replacing
-    ``self._run_done`` for the next run leaves the old watchdog watching the
-    old event -- which is already set.
+    The watchdog thread may start after the next turn has replaced
+    ``activity.done``; ``start()`` must capture the completion event it was
+    created for so the delayed thread sees run N already finished.
     """
+    import src.agent.loop_watchdog as watchdog_mod
+
     agent, run_dir = loop_and_run_dir
     captured = _events(agent)
     first_run_done = agent.activity.done
     agent.activity.last_activity = time.time() - 10_000
     trace = recorder_at(run_dir)
 
-    original_wait = first_run_done.wait
-    polls = {"n": 0}
+    started: list[tuple] = []
 
-    def _wait(timeout: float | None = None) -> bool:
-        # Poll 1: run 2 has started and installed its own event, but run 1's
-        # event is not set yet -- the window in which watching
-        # ``self._run_done`` instead of the captured local would hand run 1's
-        # idle clock to run 2 and fail it.
-        polls["n"] += 1
-        if polls["n"] == 1:
-            agent.activity.done = _FastEvent()
-        else:
-            first_run_done.set()
-        return original_wait(timeout)
+    class _DeferredThread:
+        def __init__(self, *, target, args, name=None, daemon=None) -> None:
+            started.append((target, args))
 
-    first_run_done.wait = _wait  # type: ignore[method-assign]
-    agent._watchdog.watch(trace, run_dir, RunStateStore(), timeout=1.0)
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        watchdog_mod, "threading", SimpleNamespace(Thread=_DeferredThread)
+    )
+
+    agent._watchdog.start(trace, run_dir, RunStateStore(), timeout=1.0)
+    # Run N finishes, then run N+1 starts and installs its own unset event.
+    first_run_done.set()
+    agent.activity.start()
+    agent.activity.done = _FastEvent()
+    agent.activity.last_activity = time.time() - 10_000
+
+    target, args = started[0]
+    target(*args)
     trace.close()
 
-    # One warning is fine; ending a run that is no longer this thread's is not.
-    assert [name for name, _ in captured] == ["run.stall_warning"]
+    assert captured == []
     assert agent.activity.stall_reason is None
     assert not agent.activity.cancel.is_set()
     assert not (run_dir / "state.json").exists()

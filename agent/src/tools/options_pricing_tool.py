@@ -139,7 +139,17 @@ class OptionsPricingTool(BaseTool):
 
         T = expiry_days / 365.0
 
-        result = _bs_price_and_greeks(spot, strike, T, r, sigma, option_type)
+        try:
+            result = _bs_price_and_greeks(spot, strike, T, r, sigma, option_type)
+        except ArithmeticError:
+            result = {
+                "price": None,
+                "delta": None,
+                "gamma": None,
+                "theta": None,
+                "vega": None,
+                "rho": None,
+            }
         result["inputs"] = {
             "spot": spot,
             "strike": strike,
@@ -149,9 +159,12 @@ class OptionsPricingTool(BaseTool):
             "option_type": option_type,
             "T_years": round(T, 6),
         }
-        nonfinite = any(
-            k not in result or not math.isfinite(float(result[k])) for k in ("price", "delta", "gamma", "theta", "vega")
-        )
+        nonfinite = False
+        for key in ("price", "delta", "gamma", "theta", "vega", "rho"):
+            value = result.get(key)
+            if value is None or not math.isfinite(float(value)):
+                result[key] = None
+                nonfinite = True
         if T == 0.0 or nonfinite:
             result["status"] = "degenerate"
             result["degenerate"] = True

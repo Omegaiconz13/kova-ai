@@ -191,4 +191,66 @@ describe("swarmStatus user stop", () => {
     });
     expect(echoed.status).toBe("cancelled");
   });
+
+  it("cancels agents waiting to retry", () => {
+    const initial = buildSwarmStatusFromStarted({
+      run_id: "run-retry",
+      status: "running",
+      agents: [{ id: "analyst" }],
+      tasks: [{ id: "task-1", agent_id: "analyst", status: "pending" }],
+    })!;
+    const retrying = applySwarmEvent(initial, {
+      type: "task_retry",
+      agent_id: "analyst",
+      task_id: "task-1",
+      data: { attempt: 2 },
+    });
+    expect(retrying.agents[0].status).toBe("retry");
+
+    const stopped = stopSwarmRun(retrying, 1_700_000_005_000);
+    expect(stopped.agents[0].status).toBe("cancelled");
+  });
+});
+
+describe("swarmStatus tool.started iterations", () => {
+  const initial = () => buildSwarmStatusFromStarted({
+    run_id: "run-iter",
+    status: "running",
+    agents: [{ id: "analyst" }],
+    tasks: [{ id: "task-1", agent_id: "analyst", status: "in_progress" }],
+  })!;
+
+  it("counts iterations from iter instead of every tool call", () => {
+    let status = applySwarmEvent(initial(), {
+      type: "item.started",
+      agent_id: "analyst",
+      task_id: "task-1",
+      data: { kind: "tool.started", iter: 1, item: { name: "read_file" } },
+    });
+    status = applySwarmEvent(status, {
+      type: "item.started",
+      agent_id: "analyst",
+      task_id: "task-1",
+      data: { kind: "tool.started", iter: 1, item: { name: "search" } },
+    });
+    expect(status.agents[0].iterations).toBe(1);
+
+    status = applySwarmEvent(status, {
+      type: "item.started",
+      agent_id: "analyst",
+      task_id: "task-1",
+      data: { kind: "tool.started", iter: 2, item: { name: "read_file" } },
+    });
+    expect(status.agents[0].iterations).toBe(2);
+  });
+
+  it("still accepts the legacy iteration field", () => {
+    const status = applySwarmEvent(initial(), {
+      type: "item.started",
+      agent_id: "analyst",
+      task_id: "task-1",
+      data: { kind: "tool.started", iteration: 3, item: { name: "read_file" } },
+    });
+    expect(status.agents[0].iterations).toBe(3);
+  });
 });

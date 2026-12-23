@@ -42,11 +42,13 @@ def _locked(directory: Path):
 
 
 def _timestamp(value: Any, default: float = 0.0) -> float:
-    if isinstance(value, (int, float)):
-        return float(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        number = float(value)
+        # Legacy tool trails store epoch milliseconds; normalize to seconds.
+        return number / 1000.0 if number >= 1e11 else number
     try:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
-    except ValueError:
+    except (TypeError, ValueError):
         return default
 
 
@@ -133,7 +135,9 @@ def _append_turn(log: ThreadLog, record: Mapping[str, Any], index: int, attempts
         candidate = record.get("attempt_id")
         attempt_id = candidate if isinstance(candidate, str) else None
     attempt = attempts.get(attempt_id or "")
-    turn_id = _turn_id(prompt, index, attempt_id)
+    turn_id = record.get("turn_id")
+    if not isinstance(turn_id, str) or not turn_id:
+        turn_id = _turn_id(prompt, index, attempt_id)
     provider = metadata.get("provider") or metadata.get("configured_provider")
     model = metadata.get("model") or metadata.get("configured_model")
     stamp = _timestamp(user.get("created_at"), _timestamp((attempt or {}).get("created_at")))
@@ -170,7 +174,7 @@ def _append_turn(log: ThreadLog, record: Mapping[str, Any], index: int, attempts
         })
     if calls:
         for entry, call in zip(trail, calls):
-            stamp = _timestamp(entry.get("timestamp"), stamp * 1000) / 1000
+            stamp = _timestamp(entry.get("timestamp"), stamp)
             log.append("assistant", turn_id, content=None, tool_calls=[call], phase="commentary", provider=provider, model=model)
             if not isinstance(entry, Mapping):
                 continue
@@ -236,10 +240,15 @@ def migrate_session(session_dir: Path, *, session_id: str | None = None) -> Migr
         session_id: Session identifier override, when supplied.
 
     Returns:
-        The migration outcome for that directory.
+        The migration outcome for that directory. A removed session directory is
+        never recreated.
     """
-    with _locked(Path(session_dir)):
-        return _migrate_session(Path(session_dir), session_id=session_id)
+    directory = Path(session_dir)
+    sid = session_id or directory.name
+    if not directory.is_dir():
+        return MigrationResult(sid, False, 0, 0)
+    with _locked(directory):
+        return _migrate_session(directory, session_id=session_id)
 
 
 def _migrate_session(session_dir: Path, *, session_id: str | None = None) -> MigrationResult:
@@ -274,18 +283,24 @@ def _migrate_session(session_dir: Path, *, session_id: str | None = None) -> Mig
             current = None
     if current is not None:
         records.append(current)
+    seen = {
+        record.get("assistant", {}).get("linked_attempt_id")
+        for record in records
+        if isinstance(record.get("assistant"), Mapping)
+    }
+    seen = {attempt_id for attempt_id in seen if isinstance(attempt_id, str) and attempt_id}
     for record in records:
         if record.get("assistant") is not None:
             continue
         prompt = (record.get("user") or {}).get("content")
         match = next(((key, attempt) for key, attempt in attempts.items()
-                      if attempt.get("prompt") == prompt), None)
+                      if key not in seen and attempt.get("prompt") == prompt), None)
         if match:
             record["attempt_id"], record["attempt"] = match
+            seen.add(match[0])
             partial_path = session_dir / "attempts" / match[0] / "partial_response.json"
             if partial_path.exists():
                 record["partial"] = json.loads(partial_path.read_text()).get("content")
-    seen = {record.get("assistant", {}).get("linked_attempt_id") for record in records if isinstance(record.get("assistant"), Mapping)}
     for attempt_id, attempt in attempts.items():
         if attempt_id in seen or any(record.get("attempt_id") == attempt_id for record in records):
             continue
@@ -293,11 +308,21 @@ def _migrate_session(session_dir: Path, *, session_id: str | None = None) -> Mig
         partial = json.loads(partial_path.read_text()).get("content") if partial_path.exists() else None
         records.append({"attempt_id": attempt_id, "attempt": attempt, "partial": partial})
     records.sort(key=lambda record: str((record.get("user") or record.get("assistant") or record.get("attempt") or {}).get("created_at") or ""))
+    used_turn_ids: set[str] = set()
     for index, record in enumerate(records):
         prompt = str((record.get("user") or {}).get("content") or (record.get("attempt") or {}).get("prompt") or "")
         attempt_id = (record.get("assistant") or {}).get("linked_attempt_id") or record.get("attempt_id")
-        record["attempt_id"] = _turn_id(prompt, index, attempt_id)
-    records = [record for record in records if record["attempt_id"] not in existing_turns]
+        turn_id = _turn_id(prompt, index, attempt_id)
+        if turn_id in used_turn_ids:
+            base = _turn_id(prompt, index, None)
+            turn_id = base
+            suffix = 1
+            while turn_id in used_turn_ids:
+                turn_id = f"{base}-{suffix}"
+                suffix += 1
+        used_turn_ids.add(turn_id)
+        record["turn_id"] = turn_id
+    records = [record for record in records if record["turn_id"] not in existing_turns]
     # Publish the thread atomically so interruption leaves an exact retry source.
     with tempfile.TemporaryDirectory(dir=session_dir, prefix=".migration-") as scratch:
         staged = Path(scratch) / "thread.jsonl"

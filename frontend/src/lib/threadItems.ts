@@ -735,9 +735,9 @@ export function buildTranscript(
           timestamp: entryTime(finalEntry),
         });
       }
-      if (status === "interrupted" && !finalEntry && turnMeta?.content?.trim()) {
+      if (!finalEntry && turnMeta?.content?.trim()) {
         push({
-          id: `${turn.turnId}:interrupted:reply`,
+          id: `${turn.turnId}:${status === "failed" ? "failed" : "interrupted"}:reply`,
           type: "commentary",
           content: turnMeta.content.trim(),
           meta: { turnId: turn.turnId, partial: true },
@@ -748,7 +748,7 @@ export function buildTranscript(
         push({
           id: `${turn.turnId}:error`,
           type: "error",
-          content: turnMeta?.error || turnMeta?.content || options.failedLabel,
+          content: turnMeta?.error || options.failedLabel,
           meta: { turnId: turn.turnId },
           timestamp: lastTs,
         });

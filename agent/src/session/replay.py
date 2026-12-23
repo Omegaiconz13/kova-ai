@@ -362,10 +362,14 @@ def diagnostic_records(items: Sequence[ThreadItem]) -> list[dict[str, Any]]:
                     args = json.loads(function.get("arguments", "{}"))
                 except (TypeError, ValueError):
                     args = function.get("arguments")
+                execution = {
+                    key: value for key, value in executions.get(call.get("id"), {}).items()
+                    if key != "type"
+                }
                 records.append({
                     "type": "tool_call", "ts": item.ts, "tool": function.get("name"),
                     "call_id": call.get("id"), "args": args, "_line": item.seq,
-                    **executions.get(call.get("id"), {}),
+                    **execution,
                 })
             if item.get("content") is not None:
                 records.append({"type": "answer" if item.get("phase") == "final" else "message", "role": "assistant", "content": item.get("content"), "_line": item.seq})
@@ -379,9 +383,13 @@ def diagnostic_records(items: Sequence[ThreadItem]) -> list[dict[str, Any]]:
         elif item.type == "event":
             data = item.get("data") or {}
             if item.get("name") == "identity_dependency":
+                execution = {
+                    key: value for key, value in executions.get(data.get("call_id"), {}).items()
+                    if key != "type"
+                }
                 records.append({"type": "tool_call", "ts": item.ts, "tool": data.get("tool"),
                                 "call_id": data.get("call_id"), "args": {"query": data.get("query")},
-                                "_line": item.seq, **executions.get(data.get("call_id"), {})})
+                                "_line": item.seq, **execution})
             if isinstance(data, dict) and item.get("name") != "tool_execution":
                 records.append({"type": item.get("name", "event"), "ts": item.ts, **data, "_line": item.seq})
         elif item.type == "turn_end":

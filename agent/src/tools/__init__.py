@@ -543,6 +543,7 @@ def _filter_registry(
     filtered = ToolRegistry(policy=full.policy)
     filtered.background = getattr(full, "background", None)
     filtered.hooks = getattr(full, "hooks", None)
+    filtered.sandbox = getattr(full, "sandbox", None)
     for name in tool_names:
         tool = full.get(name)
         if tool is not None and excluded is not None and excluded(tool):

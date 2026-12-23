@@ -184,3 +184,37 @@ it("leaves the decision to the server when readiness cannot be loaded", async ()
   expect(mock.setFormError).not.toHaveBeenCalled();
   expect(mock.submit).toHaveBeenCalledWith({ zoo: "alpha101", universe: "sp500", period: "2020-2025", top: 5 });
 });
+
+it("keeps the result limit valid when the input is cleared", async () => {
+  renderAt("/alpha-zoo/bench?universe=sp500");
+  await screen.findByText("Uses public data. Availability is checked when the task runs.");
+  const limit = screen.getByLabelText("Rows to display (does not reduce computation)");
+  fireEvent.change(limit, { target: { value: "" } });
+  expect(limit).toHaveValue(5);
+  fireEvent.change(limit, { target: { value: "9" } });
+  expect(limit).toHaveValue(5);
+  fireEvent.click(screen.getByRole("button", { name: "Run benchmark" }));
+  expect(mock.submit).toHaveBeenCalledWith({ zoo: "alpha101", universe: "sp500", period: "2020-2025", top: 5 });
+});
+
+it("maps a string universe in detail metadata to its benchmark panel", async () => {
+  mock.detail.mockResolvedValue({ status: "ok", alpha: { id: "alpha101_001", zoo: "alpha101", meta: { universe: "equity_us" } }, source_code: "# synthetic detail fixture" });
+  renderAt("/alpha-zoo/alpha101_001");
+  fireEvent.click(await screen.findByRole("button", { name: "Evaluate this factor" }));
+  expect(await screen.findByLabelText("Universe")).toHaveValue("sp500");
+});
+
+it("drops hidden alphas from the selection when a filter hides them", async () => {
+  mock.list.mockResolvedValue({ status: "ok", alphas: [
+    { id: "alpha101_001", zoo: "alpha101", theme: ["reversal"], universe: ["equity_cn"] },
+    { id: "alpha101_002", zoo: "alpha101", theme: ["reversal"], universe: ["equity_us"] },
+  ], total: 2, returned: 2, truncated: false });
+  renderAt("/alpha-zoo");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select alpha101_001 for compare" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select alpha101_002 for compare" }));
+  expect(screen.getByRole("link", { name: /Evaluate selected/ })).toHaveTextContent("Evaluate selected (2)");
+  fireEvent.change(screen.getByLabelText("Universe"), { target: { value: "equity_us" } });
+  const link = screen.getByRole("link", { name: /Evaluate selected/ });
+  expect(link).toHaveTextContent("Evaluate selected (1)");
+  expect(link).toHaveAttribute("href", "/alpha-zoo/bench?alpha_id=alpha101_002&zoo=alpha101&universe=sp500");
+});

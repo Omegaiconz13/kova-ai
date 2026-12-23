@@ -140,6 +140,9 @@ class Mandate:
             ``True`` is an explicit per-mandate opt-in the user makes at commit.
             Read by ``src.live.runtime.flatten`` on a halt trip (SPEC §7.5 #6
             "optionally, per mandate").
+        selected_ordinal: 1-based ordinal of the proposal profile the user
+            committed, when recorded. ``None`` on an old ``mandate.json``
+            lacking the field; the UI then falls back to matching limits.
     """
 
     schema_version: int
@@ -147,3 +150,4 @@ class Mandate:
     universe: UniverseConstraint
     consent: ConsentMeta
     flatten_on_halt: bool = False
+    selected_ordinal: int | None = None

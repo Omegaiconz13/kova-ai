@@ -6,12 +6,15 @@ avoid redundant ``list_tools`` RPC calls across Swarm workers.
 
 from __future__ import annotations
 
+import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.config.schema import MCPServerConfig
+import src.tools.mcp as mcp_module
 from src.tools.mcp import (
     MCPRemoteToolSpec,
     MCPServerAdapter,
@@ -212,6 +215,25 @@ class TestMakeCacheKey:
         )
         key = _make_cache_key("srv", config)
         assert all(secret not in str(part) for part in key)
+
+    def test_raw_env_secret_not_present_in_key(self):
+        """A stdio server env value must never appear as plaintext in the cache key."""
+        secret = "super-secret-env-value"
+        config = _make_server_config(env={"API_KEY": secret})
+        key = _make_cache_key("srv", config)
+        assert all(secret not in str(part) for part in key)
+
+    def test_raw_arg_secret_not_present_in_key(self):
+        """A stdio server argument must never appear as plaintext in the cache key."""
+        secret = "super-secret-arg-token"
+        config = _make_server_config(args=["--token", secret])
+        key = _make_cache_key("srv", config)
+        assert all(secret not in str(part) for part in key)
+
+    def test_env_in_different_insertion_order_produce_same_key(self):
+        config1 = _make_server_config(env={"A": "1", "B": "2"})
+        config2 = _make_server_config(env={"B": "2", "A": "1"})
+        assert _make_cache_key("srv", config1) == _make_cache_key("srv", config2)
 
     def test_different_transport_type_produces_different_key(self):
         """Same url on a different transport type must not share a cache entry."""
@@ -420,3 +442,43 @@ class TestMCPSpecsCache:
         assert tools[1].name == "mcp_srv_valid_beta"
         assert "Tool alpha" in tools[0].description
         assert "Tool beta" in tools[1].description
+
+
+def test_stdio_env_logs_dropped_names_once_without_values(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    with mcp_module._DROPPED_STDIO_ENV_LOCK:
+        mcp_module._DROPPED_STDIO_ENV.clear()
+    try:
+        monkeypatch.setenv("GITHUB_TOKEN", "super-secret-token-value")
+        monkeypatch.setenv("PYTHONPATH", "/some/private/path")
+        captured: dict[str, object] = {}
+
+        def fake_stdio_transport(**kwargs: object) -> object:
+            captured.update(kwargs)
+            return object()
+
+        monkeypatch.setattr("src.tools.mcp.StdioTransport", fake_stdio_transport)
+        monkeypatch.setattr("src.tools.mcp.Client", lambda transport, **kwargs: object())
+        config = MCPServerConfig(
+            command="uvx", args=["demo"], env={"EXPLICIT": "configured-value"}
+        )
+        adapter = MCPServerAdapter("w1-envlog", config)
+        with caplog.at_level(logging.INFO, logger="src.tools.mcp"):
+            adapter._build_client()
+            adapter._build_client()
+
+        messages = [record.getMessage() for record in caplog.records if record.name == "src.tools.mcp"]
+        dropped_logs = [message for message in messages if "GITHUB_TOKEN" in message]
+        assert len(dropped_logs) == 1
+        assert "PYTHONPATH" in dropped_logs[0]
+        assert "super-secret-token-value" not in dropped_logs[0]
+        assert "/some/private/path" not in dropped_logs[0]
+        env = captured.get("env")
+        assert isinstance(env, dict)
+        assert env.get("EXPLICIT") == "configured-value"
+        assert "GITHUB_TOKEN" not in env
+        assert "PYTHONPATH" not in env
+    finally:
+        with mcp_module._DROPPED_STDIO_ENV_LOCK:
+            mcp_module._DROPPED_STDIO_ENV.clear()

@@ -142,6 +142,19 @@ def test_session_scope_excludes_other_sessions_and_the_active_run(runs: Path) ->
     )  # No session filter, but a turn with no backtest is not a backtest run.
 
 
+def test_session_scope_with_unknown_current_session_returns_no_runs(runs: Path) -> None:
+    _turn(runs, "20261026_100000_aaaaaa", session="sessionaaaa1")
+    _turn(runs, "20261026_110000_bbbbbb", session="sessionbbbb2")
+    current = runs / "20261026_120000_cccccc"
+    current.mkdir()
+
+    assert _list(current)["runs"] == []
+    (current / "req.json").write_text(
+        json.dumps({"prompt": "x", "context": {}}), encoding="utf-8"
+    )
+    assert _list(current)["runs"] == []
+
+
 def _walk(**kwargs) -> tuple[list[str], list[int]]:
     seen, sizes, offset = [], [], 0
     while offset is not None:

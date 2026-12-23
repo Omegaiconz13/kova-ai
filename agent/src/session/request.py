@@ -97,7 +97,7 @@ class SessionRequest:
             self.cancel.wait(delay)
             if self.should_stop():
                 return None
-            return attempt()
+            result = attempt()
         self._failure_streak = 0
         return result
 

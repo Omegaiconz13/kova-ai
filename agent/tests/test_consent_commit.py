@@ -129,6 +129,9 @@ def test_propose_select_commit_activates_mandate(live_runtime: Path) -> None:
     assert mandate.hard_caps.max_order_notional_usd == picked["max_order_usd"]
     assert mandate.hard_caps.max_trades_per_day == picked["daily_trade_cap"]
     assert mandate.consent.account_ref == "rh_acct_opaque"
+    assert mandate.selected_ordinal == 2
+    doc = json.loads((paths.broker_dir("robinhood") / "mandate.json").read_text(encoding="utf-8"))
+    assert doc["selected_ordinal"] == 2
     # 30-day default lifetime.
     created = datetime.fromisoformat(mandate.consent.created_at.replace("Z", "+00:00"))
     expires = datetime.fromisoformat(mandate.consent.expires_at.replace("Z", "+00:00"))
@@ -142,6 +145,25 @@ def test_propose_select_commit_activates_mandate(live_runtime: Path) -> None:
     assert record["proposal_id"] == proposal["proposal_id"]
     assert record["selected_ordinal"] == 2
     assert record["consent_ack"] is True
+
+
+def test_active_mandate_state_exposes_selected_ordinal(live_runtime: Path) -> None:
+    """GET /live/status carries the committed profile ordinal for rebuilt cards."""
+    from src.api.live_routes import _active_mandate_state
+
+    proposal = _propose()
+    commit_mandate(
+        proposal_id=proposal["proposal_id"],
+        ordinal=2,
+        adjustments=None,
+        consent_ack=True,
+        broker="robinhood",
+    )
+
+    state = _active_mandate_state("robinhood")
+
+    assert state is not None
+    assert state.selected_ordinal == 2
 
 
 def test_commit_consumes_proposal_no_replay(live_runtime: Path) -> None:
@@ -297,6 +319,45 @@ def test_reauth_seeded_proposal_round_trip(live_runtime: Path) -> None:
     )
     assert result["mandate_id"]
     assert load_mandate("robinhood") is not None
+
+
+def test_reauth_seed_biases_top_profile_toward_attempted_value(live_runtime: Path) -> None:
+    """A breach seed scales the profiles so the top option reaches the attempt."""
+    proposal = _propose(
+        reauth_for={"breach_id": "be_1", "limit": "max_order_notional_usd", "attempted_value": 1200.0}
+    )
+    top = max(proposal["profiles"], key=lambda p: p["ordinal"])
+    assert top["max_order_usd"] == pytest.approx(1200.0)
+    assert top["max_order_usd"] < _CEILINGS["max_order_usd"]
+
+
+def test_reauth_seed_above_ceiling_still_clamps(live_runtime: Path) -> None:
+    proposal = _propose(
+        reauth_for={"breach_id": "be_1", "limit": "max_order_notional_usd", "attempted_value": 9999.0}
+    )
+    top = max(proposal["profiles"], key=lambda p: p["ordinal"])
+    assert top["max_order_usd"] == pytest.approx(_CEILINGS["max_order_usd"])
+
+
+def test_propose_string_instruments_is_not_split_into_characters(live_runtime: Path) -> None:
+    tool = ProposeMandateProfilesTool()
+    payload = json.loads(
+        tool.execute(
+            broker="robinhood",
+            ceilings={**_CEILINGS, "instruments": "equity"},
+        )
+    )
+    for profile in payload["profiles"]:
+        assert profile["instruments"] == ["equity"]
+
+
+def test_account_type_reads_max_leverage_alias(live_runtime: Path) -> None:
+    tool = ProposeMandateProfilesTool()
+    ceilings = {k: v for k, v in _CEILINGS.items() if k != "leverage"}
+    ceilings["max_leverage"] = 2
+    payload = json.loads(tool.execute(broker="robinhood", ceilings=ceilings))
+    assert payload["account"]["type"] == "margin"
+    assert payload["profiles"][0]["leverage"] == 2
 
 
 # ---------------------------------------------------------------------------

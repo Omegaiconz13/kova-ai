@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.tools.trade_journal_parsers import parse_file, records_to_dataframe
+from src.tools.trade_journal_parsers import parse_eastmoney, parse_file, records_to_dataframe
 
 
 def test_generic_comma_decimal_without_grouping(tmp_path) -> None:
@@ -70,3 +70,33 @@ def test_futu_uses_qualified_symbol_when_market_column_missing(
 
     assert fmt == "futu"
     assert records[0].market == market
+
+
+@pytest.mark.parametrize("raw_time", [float("nan"), "", "nan", "NaN", None])
+def test_eastmoney_blank_or_nan_time_keeps_the_date(raw_time) -> None:
+    import pandas as pd
+
+    df = pd.DataFrame([{
+        "成交日期": "20260115",
+        "成交时间": raw_time,
+        "股票代码": "600519",
+        "买卖标志": "B",
+        "成交数量": 1,
+        "成交均价": 100,
+    }])
+    records = parse_eastmoney(df)
+    assert records[0].datetime == "2026-01-15"
+    assert records_to_dataframe(records)["datetime"].notna().all()
+
+
+def test_eastmoney_missing_time_cell_in_csv_keeps_the_date(tmp_path) -> None:
+    path = tmp_path / "eastmoney_blank_time.csv"
+    path.write_text(
+        "成交日期,成交时间,股票代码,买卖标志,成交数量,成交均价\n"
+        "20260115,,600519,B,1,100\n",
+        encoding="utf-8",
+    )
+    fmt, records = parse_file(path)
+    assert fmt == "eastmoney"
+    assert records[0].datetime == "2026-01-15"
+    assert records_to_dataframe(records)["datetime"].notna().all()

@@ -310,6 +310,7 @@ def save_thesis(
     if current:
         meta, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
         meta["status"] = status or current.status
+        meta["source"] = source
         meta["updated_at"] = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
         reviews = current.reviews
     else:

@@ -200,6 +200,11 @@ def list_backtest_runs(
         return json.dumps({"status": "error", "error": str(exc)})
     current = Path(current_run_dir).resolve() if current_run_dir else None
     session = _session_of(current) if current and scope == "session" else None
+    if scope == "session" and current is not None and session is None:
+        return json.dumps(
+            {"status": "ok", "runs": [], "next_offset": None},
+            ensure_ascii=False,
+        )
 
     page: list[dict[str, Any]] = []
     skipped, more = 0, False

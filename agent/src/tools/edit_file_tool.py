@@ -7,7 +7,9 @@ from typing import Any
 
 from src.agent.tools import BaseTool, FileBoundTool
 from src.tools.path_utils import allowed_write_roots
+from src.tools.path_utils import atomic_write_text
 from src.tools.path_utils import resolve_safe_path
+from src.tools.path_utils import runtime_write_rejection
 from src.tools.redaction import redact_internal_paths
 
 
@@ -113,6 +115,10 @@ class EditFileTool(FileBoundTool, BaseTool):
                 ensure_ascii=False,
             )
 
+        rejection = runtime_write_rejection(resolved, run_dir, roots=self.roots)
+        if rejection is not None:
+            return _error(rejection)
+
         if not resolved.exists():
             return json.dumps(
                 {
@@ -140,8 +146,7 @@ class EditFileTool(FileBoundTool, BaseTool):
             # replace_all replaces non-overlapping occurrences left to right.
             count = content.count(old_text) if replace_all else 1
             new_content = content.replace(old_text, new_text, count)
-            with resolved.open("w", encoding="utf-8", newline="") as handle:
-                handle.write(new_content)
+            atomic_write_text(resolved, new_content, newline="")
             return json.dumps(
                 {
                     "status": "ok",

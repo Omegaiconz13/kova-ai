@@ -108,3 +108,31 @@ it("downloads restored walk-forward CSV exports and hides them for other reports
   expect(screen.queryByRole("button",{name:"OOS CSV"})).not.toBeInTheDocument();
   expect(screen.queryByRole("button",{name:"Folds CSV"})).not.toBeInTheDocument();
 });
+
+it("keeps commas inside JSON string parameter choices", async () => {
+  mock.getResearchLabCatalog.mockResolvedValue({
+    ...catalog,
+    runs: [{ id: "baseline", codes: ["AAPL.US"], start_date: "2026-01-01", end_date: "2026-06-01", has_prices: true, has_trace: false, parameters: { fast: 10, slow: 40, mode: "a,b" } }],
+  });
+  render(<ResearchLab />, { wrapper: MemoryRouter });
+  await screen.findByRole("option", { name: /AAPL.US/ });
+  fireEvent.click(screen.getByRole("tab", { name: "Out-of-sample testing" }));
+  expect(screen.getByLabelText("mode · Parameter choices")).toHaveValue('"a,b"');
+  fireEvent.click(screen.getByRole("button", { name: "Run study" }));
+  await waitFor(() => expect(mock.startResearchLabJob).toHaveBeenCalledWith("walk_forward", expect.objectContaining({
+    candidates: [{ name: "candidate-1", parameters: { fast: 10, slow: 40, mode: "a,b" } }],
+  })));
+});
+
+it("clears a restored source run that is no longer in the catalog", async () => {
+  history.replaceState(null, "", "/?job=pruned");
+  mock.getResearchLabJob.mockResolvedValue({
+    id: "pruned", action: "replay", status: "completed",
+    request: { run_dir: "pruned-run", case_ids: ["research.window_boundary.v1"] },
+    result: { kind: "replay", evaluation_status: "passed", summary: { evaluation_coverage: 1 }, reports: [] },
+  });
+  render(<ResearchLab />, { wrapper: MemoryRouter });
+  expect(await screen.findByText(/no longer available/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Saved run")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Run study" })).toBeDisabled();
+});

@@ -304,7 +304,7 @@ def broadening(close: pd.Series, window: int = 20) -> pd.Series:
 
 def _trend_slope_summary(df: pd.DataFrame, window: int) -> dict:
     """Mean rolling slope, or 0 when no finite window exists (e.g. halt gaps)."""
-    if len(df) <= window:
+    if len(df) < window:
         return {"mean_slope": 0.0}
     mean = trend_line_slope(df["close"], window=window).dropna().mean()
     # dropna().mean() is NaN when every window contains a NaN close; bare NaN
@@ -347,16 +347,29 @@ def run_pattern(run_dir: str, patterns: str = "all", window: int = 10, *, roots:
         return json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
 
     arts = run_path / "artifacts"
-    ohlcv_files = list(arts.glob("ohlcv_*.csv"))
+    ohlcv_files = [
+        f
+        for f in arts.glob("ohlcv_*.csv")
+        if f.is_file() and f.resolve().is_relative_to(run_path)
+    ]
     if not ohlcv_files:
         return json.dumps({"status": "error", "error": "No OHLCV data found; run backtest first"}, ensure_ascii=False)
 
     if patterns == "all":
         selected = list(_PATTERN_FUNCS.keys())
     else:
-        selected = [p.strip() for p in patterns.split(",") if p.strip() in _PATTERN_FUNCS]
-        if not selected:
-            return json.dumps({"status": "error", "error": f"Invalid pattern name(s). Available: {', '.join(_PATTERN_FUNCS.keys())}"}, ensure_ascii=False)
+        requested = [p.strip() for p in patterns.split(",") if p.strip()]
+        unknown = [p for p in requested if p not in _PATTERN_FUNCS]
+        if not requested or unknown:
+            bad = ", ".join(unknown) if unknown else repr(patterns)
+            return json.dumps(
+                {
+                    "status": "error",
+                    "error": f"Invalid pattern name(s): {bad}. Available: {', '.join(_PATTERN_FUNCS.keys())}",
+                },
+                ensure_ascii=False,
+            )
+        selected = requested
 
     if window < 1:
         return json.dumps(
@@ -369,12 +382,31 @@ def run_pattern(run_dir: str, patterns: str = "all", window: int = 10, *, roots:
             ensure_ascii=False,
         )
 
+    required_columns = {"close"}
+    if "candlestick" in selected:
+        required_columns.update({"open", "high", "low"})
+
     results: Dict[str, Any] = {}
     for f in ohlcv_files:
         code = f.stem.replace("ohlcv_", "")
-        df = pd.read_csv(f, index_col=0, parse_dates=True)
+        try:
+            df = pd.read_csv(f, index_col=0, parse_dates=True)
+        except (OSError, ValueError) as exc:
+            return json.dumps(
+                {"status": "error", "error": f"Failed to read {f.name}: {exc}"},
+                ensure_ascii=False,
+            )
         if df.empty:
             continue
+        missing = sorted(required_columns - set(df.columns))
+        if missing:
+            return json.dumps(
+                {
+                    "status": "error",
+                    "error": f"{f.name} missing required column(s): {', '.join(missing)}",
+                },
+                ensure_ascii=False,
+            )
         code_results: Dict[str, Any] = {}
         for pattern_name in selected:
             func = _PATTERN_FUNCS[pattern_name]

@@ -66,8 +66,8 @@ function recomputeRunTokenTotals(status: SwarmRunStatus): SwarmRunStatus {
   };
   return {
     ...status,
-    total_input_tokens: sum((agent) => agent.input_tokens),
-    total_output_tokens: sum((agent) => agent.output_tokens),
+    total_input_tokens: sum((agent) => agent.input_tokens) ?? status.total_input_tokens,
+    total_output_tokens: sum((agent) => agent.output_tokens) ?? status.total_output_tokens,
   };
 }
 
@@ -216,7 +216,7 @@ export function stopSwarmRun(status: SwarmRunStatus, at = Date.now()): SwarmRunS
     status: "cancelled",
     completedAt: status.completedAt ?? at,
     agents: status.agents.map((agent) => (
-      agent.status === "running" || agent.status === "waiting"
+      agent.status === "running" || agent.status === "waiting" || agent.status === "retry"
         ? { ...agent, status: "cancelled" }
         : agent
     )),
@@ -283,12 +283,17 @@ export function applySwarmEvent(current: SwarmRunStatus, rawEvent: unknown): Swa
   }
 
   if (type === "item.started" && data.kind === "tool.started") {
-    return updateAgent(current, { agentId, taskId }, (agent) => ({
-      ...agent,
-      status: "running",
-      tool: asString(asRecord(data.item).name, agent.tool || "?"),
-      iterations: Math.max(agent.iterations ?? 0, (asNumber(data.iteration) ?? (agent.iterations ?? 0)) + 1),
-    }));
+    return updateAgent(current, { agentId, taskId }, (agent) => {
+      const iter = asNumber(data.iter) ?? asNumber(data.iteration);
+      return {
+        ...agent,
+        status: "running",
+        tool: asString(asRecord(data.item).name, agent.tool || "?"),
+        iterations: iter !== undefined
+          ? Math.max(agent.iterations ?? 0, iter)
+          : (agent.iterations ?? 0) + 1,
+      };
+    });
   }
 
   if (type === "item.completed" && ["tool.completed", "tool.failed"].includes(String(data.kind))) {
@@ -502,7 +507,7 @@ export function mergeSwarmRunRoster(
         agentId,
         taskId: asString(task.id) || existing?.taskId,
         status: existing ? advancedStatus(existing.status, authoritative) : authoritative,
-        iterations: existing?.iterations ?? asNumber(task.worker_iterations) ?? 0,
+        iterations: Math.max(existing?.iterations ?? 0, asNumber(task.worker_iterations) ?? 0),
         lastText: existing?.lastText ?? (asString(task.summary) || undefined),
         error: existing?.error ?? (asString(task.error) || undefined),
       };
@@ -549,6 +554,9 @@ export function mergeSwarmRunUsage(
   payload: Record<string, unknown>,
 ): SwarmRunStatus {
   const withRoster = mergeSwarmRunRoster(status, payload);
+  const inputTokens = asNumber(payload.total_input_tokens);
+  const outputTokens = asNumber(payload.total_output_tokens);
+  const hasTotals = inputTokens !== undefined || outputTokens !== undefined;
   return {
     ...withRoster,
     ...cardFields(payload),
@@ -556,10 +564,12 @@ export function mergeSwarmRunUsage(
     reportIsPartial: typeof payload.report_is_partial === "boolean" ? payload.report_is_partial : withRoster.reportIsPartial,
     can_resume: typeof payload.can_resume === "boolean" ? payload.can_resume : withRoster.can_resume,
     can_retry: typeof payload.can_retry === "boolean" ? payload.can_retry : withRoster.can_retry,
-    total_input_tokens: asNumber(payload.total_input_tokens) ?? withRoster.total_input_tokens,
-    total_output_tokens: asNumber(payload.total_output_tokens) ?? withRoster.total_output_tokens,
+    total_input_tokens: inputTokens ?? withRoster.total_input_tokens,
+    total_output_tokens: outputTokens ?? withRoster.total_output_tokens,
     provider: asString(payload.provider) || withRoster.provider,
     model: asString(payload.model) || withRoster.model,
-    token_source: asTokenSource(payload.token_source) ?? withRoster.token_source,
+    token_source: hasTotals
+      ? mergeTokenSource(withRoster.token_source, payload.token_source)
+      : withRoster.token_source,
   };
 }

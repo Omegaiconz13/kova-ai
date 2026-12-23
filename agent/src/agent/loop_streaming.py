@@ -29,7 +29,7 @@ class TurnStream:
         self.iteration = iteration
         self.heartbeat_interval = heartbeat_interval
         self.reasoning_interval = reasoning_interval
-        self.thinking_chunks: list[str] = []
+        self.text_chunks: list[str] = []
         self.reasoning_chars = 0
         self.reasoning_tail = ""
         self.last_reasoning_emit: float | None = None
@@ -57,7 +57,7 @@ class TurnStream:
         Args:
             delta: Provider text fragment to add to the assistant stream.
         """
-        self.thinking_chunks.append(delta)
+        self.text_chunks.append(delta)
         self.emit(vocabulary.ITEM_DELTA, {"kind": vocabulary.TEXT_DELTA, "delta": delta, "iter": self.iteration})
         self.streamed_chars += len(delta)
 
@@ -69,7 +69,7 @@ class TurnStream:
         Args:
             content: Complete provider text. A changed prefix resets the live text.
         """
-        shown = "".join(self.thinking_chunks)[:self.streamed_chars]
+        shown = "".join(self.text_chunks)[:self.streamed_chars]
         if not content.startswith(shown):
             # Some adapters normalize final text, requiring a reset of the partial stream.
             self.emit(vocabulary.ITEM_DELTA, {"kind": vocabulary.TEXT_RESET, "iter": self.iteration, "reason": "provider_final_text"})
@@ -113,7 +113,9 @@ class TurnStream:
 
     def reset_for_retry(self) -> None:
         """Discard the failed text attempt with the existing retry semantics."""
-        self.thinking_chunks.clear()
+        self.text_chunks.clear()
         self.streamed_chars = 0
         self.reasoning_chars = 0
+        self.reasoning_tail = ""
         self.last_reasoning_emit = None
+        self.last_waiting_emit = None

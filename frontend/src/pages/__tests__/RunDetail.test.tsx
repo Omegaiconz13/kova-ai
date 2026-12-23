@@ -23,7 +23,10 @@ vi.mock("@/components/charts/StrategyResearchDashboard", async (importOriginal) 
   const actual = await importOriginal<typeof import("@/components/charts/StrategyResearchDashboard")>();
   return {
     ...actual,
-    StrategyResearchDashboard: ({ run }: { run: RunData }) => <div data-testid="strategy-dashboard">{run.run_id}</div>,
+    StrategyResearchDashboard: ({ run }: { run: RunData }) => {
+      if (run.prompt === "Explode dashboard") throw new Error("dashboard exploded");
+      return <div data-testid="strategy-dashboard">{run.run_id}</div>;
+    },
   };
 });
 
@@ -583,4 +586,89 @@ describe("RunDetail page", () => {
 
     await screen.findByText("Plain run");
     expect(screen.queryByRole("tab", { name: "Portfolio Studio" })).not.toBeInTheDocument();
+  });
+
+  it("catches a failed chart load, surfaces it, and keeps bulk loading other symbols", async () => {
+    let failAaa = true;
+    apiMock.getRun.mockImplementation((runId: string, params: Record<string, string>) => {
+      if (params?.chart_payload === "summary") {
+        return Promise.resolve({ status: "success", run_id: runId, prompt: "Chart run", chart_symbols: ["AAA", "BBB"] });
+      }
+      if (params?.chart_symbol === "AAA") {
+        if (failAaa) return Promise.reject(new Error("boom"));
+        return Promise.resolve({ status: "success", run_id: runId, price_series: { AAA: [{ time: "2026-01-02", open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 }] } });
+      }
+      if (params?.chart_symbol === "BBB") {
+        return Promise.resolve({ status: "success", run_id: runId, price_series: { BBB: [{ time: "2026-01-02", open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 }] } });
+      }
+      return Promise.resolve({ status: "success", run_id: runId, prompt: "Chart run" });
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+
+    renderRunDetail("/runs/chart-run");
+    expect(await screen.findByRole("alert")).toHaveTextContent("AAA: boom");
+
+    fireEvent.click(screen.getByRole("button", { name: "Load all" }));
+    expect(await screen.findByTestId("candlestick-chart")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("AAA: boom");
+
+    failAaa = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getAllByTestId("candlestick-chart")).toHaveLength(2);
+  });
+
+  it("resets the tab error boundary when switching tabs", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    apiMock.getRun.mockResolvedValue({ status: "success", run_id: "boom-run", prompt: "Explode dashboard", chart_symbols: ["AAA"] });
+    apiMock.getRunCode.mockResolvedValue({});
+    try {
+      renderRunDetail("/runs/boom-run?view=dashboard");
+      expect(await screen.findByText("dashboard exploded")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("tab", { name: "Chart" }));
+      expect(screen.queryByText("dashboard exploded")).not.toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Chart" })).toHaveAttribute("aria-selected", "true");
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("renders missing concentration metrics as dashes instead of crashing", async () => {
+    apiMock.getRun.mockResolvedValue({
+      status: "success",
+      run_id: "null-concentration",
+      prompt: "Null concentration",
+      risk_xray: {
+        concentration: { hhi: null, effective_n: null } as unknown as NonNullable<NonNullable<RunData["risk_xray"]>["concentration"]>,
+        volatility: { annualized_vol: 0.2 },
+        drawdown: { max_drawdown: -0.1 },
+      },
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/null-concentration");
+    await screen.findByText("Null concentration");
+    fireEvent.click(screen.getByRole("tab", { name: "Portfolio Studio" }));
+    expect(await screen.findByText("Risk X-Ray")).toBeInTheDocument();
+    expect(screen.getByText("HHI").parentElement).toHaveTextContent("-");
+    expect(screen.getByText("Effective N").parentElement).toHaveTextContent("-");
+  });
+
+  it("does not fabricate realized turnover for legacy rebalance notes", async () => {
+    apiMock.getRun.mockResolvedValue({
+      status: "success",
+      run_id: "legacy-turnover",
+      prompt: "Legacy turnover",
+      rebalance_notes: {
+        rebalances: [],
+        summary: { rebalance_count: 1, turnover_total: 0.1, turnover_mean: 0.1, turnover_max: 0.1, largest_rebalance_date: "2026-02-02" },
+      },
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/legacy-turnover");
+    await screen.findByText("Legacy turnover");
+    fireEvent.click(screen.getByRole("tab", { name: "Portfolio Studio" }));
+    await screen.findByText("Rebalance Notes");
+    const card = screen.getByText("Realized rebalance turnover").parentElement!;
+    expect(card).toHaveTextContent("-");
+    expect(card).not.toHaveTextContent("0.0%");
   });

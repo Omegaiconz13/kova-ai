@@ -2492,6 +2492,8 @@ export interface LiveMandateStatus {
   expires_at?: string;
   expires_in_seconds?: number | null;
   expired?: boolean;
+  /** 1-based ordinal of the committed proposal profile, when recorded. */
+  selected_ordinal?: number | null;
 }
 
 /** Runner liveness block of a `GET /live/status` broker entry (SPEC §7.5 #3). */

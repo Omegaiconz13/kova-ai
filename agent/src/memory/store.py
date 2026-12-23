@@ -446,10 +446,22 @@ class MemoryStore:
         Returns:
             Path under ``notes/``.
         """
-        slug = _SLUG_DISALLOWED_RE.sub("_", name.strip().lower())[:60]
+        raw = _SLUG_DISALLOWED_RE.sub("_", name.strip().lower())
+        slug = raw[:60]
+        if len(raw) > 60:
+            slug = f"{slug}_{hashlib.sha256(name.encode('utf-8')).hexdigest()[:6]}"
         if not slug.strip("_"):
             slug = (slug + "_" if slug else "") + hashlib.sha256(name.encode("utf-8")).hexdigest()[:6]
-        return self.notes_dir / f"{kind}_{slug}.md"
+        path = self.notes_dir / f"{kind}_{slug}.md"
+        if len(raw) > 60:
+            legacy = self.notes_dir / f"{kind}_{raw[:60]}.md"
+            if legacy != path and not path.exists() and legacy.exists():
+                try:
+                    legacy.replace(path)
+                except OSError:
+                    if not path.exists():
+                        return legacy
+        return path
 
     def save(
         self,

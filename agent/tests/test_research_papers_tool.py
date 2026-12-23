@@ -782,6 +782,9 @@ _METRIC_NEGATIVES = [
     ("We exploit emergent statistical properties observed since 2019.", "t_statistic"),
     ("The constituent values reached 42% in the sample.", "t_statistic"),
     ("We sort the alphabetical list and find 12% of names respond.", "alpha"),
+    # "sharper"/"sharpen" are not the Sharpe ratio.
+    ("The model is sharper than the baseline.", "sharpe_ratio"),
+    ("We sharpen the estimates before trading.", "sharpe_ratio"),
 ]
 
 
@@ -867,6 +870,20 @@ def test_the_gate_is_measurably_better_on_both_sides():
          "hit_rate"),
         ("We report a maximum drawdown reduction of 10% for the portfolio.",
          "max_drawdown"),
+        # Past-tense / inflected delta verbs are changes, not levels.
+        ("Accuracy increased by 3% over the benchmark.", "hit_rate"),
+        ("The maximum drawdown decreased by 10% for the portfolio.", "max_drawdown"),
+        ("Annualized return improved by 2% after costs.", "annualized_return"),
+        ("The strategy's accuracy fell by 4% in the test period.", "hit_rate"),
+        ("Annualized return grew from 5% to 8% over the sample.", "annualized_return"),
+        ("The maximum drawdown dropped by 6% after the overlay.", "max_drawdown"),
+        ("The maximum drawdown rose by 2% over the sample period.", "max_drawdown"),
+        ("The hit rate fell from 60% to 45% after costs.", "hit_rate"),
+        ("The maximum drawdown rose 3% after the overlay.", "max_drawdown"),
+        ("The hit rate fell 12% year over year.", "hit_rate"),
+        ("The hit rate fell 4% to 45% after costs.", "hit_rate"),
+        ("The hit rate fell 4 percentage points to 45% after costs.", "hit_rate"),
+        ("The maximum drawdown climbed 3% after the overlay.", "max_drawdown"),
     ],
 )
 def test_a_number_the_paper_never_attached_to_the_metric_is_not_its_value(abstract, metric):
@@ -892,11 +909,34 @@ def test_a_level_stated_percent_first_is_still_extracted(abstract, metric, value
     assert _claimed(abstract).get(metric, {}).get("value") == value
 
 
+@pytest.mark.parametrize(
+    "abstract, metric, value",
+    [
+        ("The maximum drawdown rose to 18% over the sample period.", "max_drawdown", 18.0),
+        ("The hit rate fell to 45% after costs.", "hit_rate", 45.0),
+        ("The maximum drawdown climbed to 18% over the sample period.", "max_drawdown", 18.0),
+    ],
+)
+def test_a_level_after_rose_to_or_fell_to_is_still_extracted(abstract, metric, value):
+    assert _claimed(abstract).get(metric, {}).get("value") == value
+
+
 def test_an_ambiguous_alias_used_as_a_modifier_is_not_a_metric():
     assert rpt._is_compound_modifier("The IC engine ran.", 4, 6) is True
     assert rpt._is_compound_modifier("The IC of 0.06 holds.", 4, 6) is False
     # "values" is a legitimate head noun for a metric, "engine" is not.
     assert rpt._is_compound_modifier("The IC values are stable.", 4, 6) is False
+
+
+def test_huge_numeric_literal_does_not_become_infinity():
+    brief = rpt._factor_brief(
+        {"title": "Test", "abstract": "The Sharpe ratio is " + "9" * 400 + "."},
+        "arxiv",
+    )
+    row = next(r for r in brief["claimed_performance"] if r["metric"] == "sharpe_ratio")
+    assert row["value"] is None
+    assert row["value_status"] == _NOT_STATED
+    json.dumps(brief, allow_nan=False)
 
 
 def test_a_number_behind_an_unrelated_word_is_not_linked_to_the_alias():

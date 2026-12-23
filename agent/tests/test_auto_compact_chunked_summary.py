@@ -111,10 +111,10 @@ def test_summary_chunks_preserve_oversized_message_as_labeled_fragments() -> Non
     assert "".join(fragments) == raw
 
 
-def test_auto_compact_folds_all_head_chunks_and_preserves_empty_update(
+def test_auto_compact_stops_on_empty_update_and_marks_degraded(
     tmp_path: Path,
 ) -> None:
-    """Every head marker reaches a summary call and empty updates keep state."""
+    """An empty update stops the fold, keeps the summary, and marks it degraded."""
     markers = [f"__HEAD_MESSAGE_{index:02d}__" for index in range(6)]
     head_messages = [
         {
@@ -139,24 +139,27 @@ def test_auto_compact_folds_all_head_chunks_and_preserves_empty_update(
     finally:
         trace.close()
 
-    assert len(llm.prompts) == 3
+    assert len(llm.prompts) == 2
     assert "Summarize this conversation for handoff" in llm.prompts[0]
     assert llm.prompts[1].startswith("Update the existing summary")
-    assert llm.prompts[2].startswith("Update the existing summary")
     assert "summary-0" in llm.prompts[1]
-    # The second response was empty; its predecessor must still be supplied to
-    # the third fold and remain available after compaction.
-    assert "summary-0" in llm.prompts[2]
-    assert agent._context_compactor.previous_summary == "summary-2"
+    # The second response was empty: folding stops, the previous summary is kept,
+    # and the unfolded chunks are reported as degraded.
+    summary = agent._context_compactor.previous_summary
+    assert summary.startswith("summary-0")
+    assert "[compaction degraded:" in summary
+    assert "summary-2" not in summary
 
-    for marker in markers:
+    folded_markers = [marker for marker in markers if any(marker in prompt for prompt in llm.prompts)]
+    assert len(folded_markers) == 4
+    for marker in folded_markers:
         assert sum(prompt.count(marker) for prompt in llm.prompts) == 1
 
     compact_entries = [
         entry for entry in records_at(tmp_path / "trace") if entry.get("type") == "compact"
     ]
     assert len(compact_entries) == 1
-    assert compact_entries[0]["summary_chunks"] == len(llm.prompts)
+    assert compact_entries[0]["summary_chunks"] == 3
 
 
 def test_compaction_reattaches_verified_result_from_folded_head(tmp_path):

@@ -310,3 +310,30 @@ def test_cli_confirmation_displays_format_and_legacy_relay_preserves_it(monkeypa
         _render_scheduled_proposal(Console(file=output, width=200), recovered)
         assert f"邮件格式: {label}" in output.getvalue()
         assert "[y/N]" in output.getvalue()
+
+
+def test_scheduled_research_tool_is_not_marked_readonly() -> None:
+    assert ScheduledResearchTool.is_readonly is False
+
+
+def test_latest_pending_for_session_ignores_expired_proposals(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from src.scheduled_research import proposals, service
+
+    monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path))
+    store = ScheduledResearchJobStore(tmp_path / "jobs.json")
+    monkeypatch.setattr(proposals, "default_store", lambda: store)
+    monkeypatch.setattr(
+        proposals,
+        "scheduler_status",
+        lambda: {"enabled": True, "running": True, "executable": True},
+    )
+    monkeypatch.setattr(service.time, "time", lambda: 1_000)
+    monkeypatch.setattr(proposals.time, "time", lambda: 1_000)
+
+    proposal = proposals.propose_create(_draft(), session_id="s-exp")
+    assert proposals.latest_pending_for_session("s-exp")["proposal_id"] == proposal["proposal_id"]
+
+    monkeypatch.setattr(proposals.time, "time", lambda: 2_000)
+    assert proposals.latest_pending_for_session("s-exp") is None

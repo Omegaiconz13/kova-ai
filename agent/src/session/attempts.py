@@ -86,11 +86,15 @@ class AttemptRunner:
     def _finish_thread_turn_quietly(self, session_id: str, attempt: Attempt) -> None:
         """Close the turn in the thread on an error path, never raising."""
         try:
-            self.runtime(session_id).finish_turn(
+            runtime = self.runtime(session_id)
+            streamed = runtime.partial_response(attempt.attempt_id) or ""
+            runtime.finish_turn(
                 attempt.attempt_id,
                 prompt=attempt.prompt, background_wake=attempt.background_wake,
                 status=attempt.status.value,
                 run_dir=attempt.run_dir,
+                summary=format_result_message(attempt, streamed_text=streamed),
+                error=attempt.error,
                 pending_inputs=(self.list_pending_inputs(session_id)
                                 if attempt.status == AttemptStatus.CANCELLED else None),
             )

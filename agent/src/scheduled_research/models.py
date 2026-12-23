@@ -173,7 +173,7 @@ def _verdict_record_or_none(data: Any, job_id: str) -> Optional[VerdictRecord]:
         return None
     try:
         return VerdictRecord.from_dict(data)
-    except (KeyError, TypeError, ValueError) as exc:
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
         logger.warning(
             "scheduled research job %s drops an unreadable last_verdict: %r", job_id, exc
         )
@@ -459,6 +459,9 @@ class ScheduledResearchJob:
         if project_note_id is not None and (not isinstance(project_note_id, str)
                                             or not project_note_id.startswith("note_")):
             raise ValueError("'project_note_id' must be a note_ id or null")
+        paused = data.get("paused", False)
+        if not isinstance(paused, bool):
+            raise TypeError("'paused' must be a boolean")
         return cls(
             id=job_id,
             prompt=prompt,
@@ -469,7 +472,7 @@ class ScheduledResearchJob:
             executor_kind=executor_kind,
             internal_callable=internal_callable,
             end_at=end_at,
-            paused=data.get("paused", False) is not False,
+            paused=paused,
             execution_result=data.get("execution_result"),
             run_history=list(data.get("run_history") or [])[:10],
             next_run_at=next_run_at,
