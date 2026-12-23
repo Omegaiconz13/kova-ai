@@ -207,11 +207,16 @@ def _get_cors_origins() -> List[str]:
 
 
 def _request_has_valid_api_key(request: Request, api_key: str) -> bool:
-    """Return whether the request carries the configured Bearer API key."""
+    """Return whether the request carries a valid API key or SSE ticket."""
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        return False
-    return _api_key_matches(token.strip(), api_key)
+    if scheme.lower() == "bearer" and token.strip():
+        if _api_key_matches(token.strip(), api_key):
+            return True
+    query_api_key = request.query_params.get("api_key")
+    if query_api_key and _api_key_matches(query_api_key, api_key):
+        return True
+    ticket = request.query_params.get("ticket")
+    return bool(ticket and _peek_sse_ticket(ticket))
 
 
 async def _reject_untrusted_loopback_host(request: Request, call_next):
@@ -390,6 +395,17 @@ def _consume_sse_ticket(ticket: str) -> bool:
     with _sse_tickets_lock:
         _sweep_expired_sse_tickets_locked(now)
         expiry = _sse_tickets.pop(ticket, None)
+    return expiry is not None and expiry > now
+
+
+def _peek_sse_ticket(ticket: str) -> bool:
+    """Return whether a ticket is currently valid without consuming it."""
+    if not ticket:
+        return False
+    now = time.monotonic()
+    with _sse_tickets_lock:
+        _sweep_expired_sse_tickets_locked(now)
+        expiry = _sse_tickets.get(ticket)
     return expiry is not None and expiry > now
 
 
