@@ -1477,18 +1477,19 @@ export function Agent() {
   const runPrompt = useCallback(async (
     prompt: string,
     attachments: ComposerAttachment[] = [],
-  ) => {
-    if (!prompt.trim() && attachments.length === 0) return;
+  ): Promise<boolean> => {
+    if (!prompt.trim() && attachments.length === 0) return false;
     if (status === "streaming") {
-      if (!goalComposerActive) void queuePrompt(prompt, attachments);
-      return;
+      if (goalComposerActive) return false;
+      void queuePrompt(prompt, attachments);
+      return true;
     }
     const finalPrompt = buildChatPrompt(prompt, attachments, swarmMode);
     const limit = goalComposerActive ? MAX_GOAL_CHARS : MAX_MESSAGE_CHARS;
     if (promptExceedsLimit(goalComposerActive ? prompt : finalPrompt, limit)) {
       toast.error(t('agent.messageTooLong', { limit: limit.toLocaleString() }));
       composerRef.current?.fill(prompt);
-      return;
+      return false;
     }
     clearStreamingView();
 
@@ -1512,6 +1513,7 @@ export function Agent() {
         act().setStatus("streaming");
         forceScrollToBottom();
         await sendTurn(sid, kickoff);
+        return true;
       } catch (error) {
         dropPendingSend(kickoff);
         useAgentStore.setState({ activity: null, toolCalls: [] });
@@ -1519,8 +1521,8 @@ export function Agent() {
         const message = error instanceof Error ? error.message : t('agent.failedToStartGoal');
         toast.error(message);
         act().addMessage({ id: "", type: "error", content: message, timestamp: Date.now() });
+        return false;
       }
-      return;
     }
 
     const displayPrompt = toDisplayPrompt(prompt);
@@ -1560,6 +1562,7 @@ export function Agent() {
         setSearchParams({ session: sid }, { replace: true });
       }
       await sendTurn(sid, finalPrompt);
+      return true;
     } catch (error) {
       dropPendingSend(finalPrompt);
       useAgentStore.setState({ activity: null, toolCalls: [] });
@@ -1568,6 +1571,7 @@ export function Agent() {
         : error instanceof ApiError && ['message_too_long', 'network_error', 'request_timeout'].includes(error.code || '') ? error.message : t('agent.failedToSend');
       toast.error(message);
       act().addMessage({ id: "", type: "error", content: message, timestamp: Date.now() });
+      return false;
     }
   }, [
     adoptNewSession,
@@ -1585,7 +1589,7 @@ export function Agent() {
   ]);
 
   const submitComposerPrompt = useCallback((prompt: string) => {
-    composerRef.current?.submit(prompt);
+    return composerRef.current?.submit(prompt) ?? false;
   }, []);
 
   const handleCancel = useCallback(async () => {

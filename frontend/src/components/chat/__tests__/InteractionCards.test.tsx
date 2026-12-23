@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PlanCard } from "@/components/chat/PlanCard";
 import { QuestionCard } from "@/components/chat/QuestionCard";
@@ -38,6 +38,36 @@ describe("interaction cards", () => {
     expect(onAnswer).toHaveBeenCalledTimes(1);
     expect(onAnswer).toHaveBeenCalledWith("custom");
     expect(input).toBeDisabled();
+  });
+  it("restores the controls when the answer is refused", () => {
+    const onAnswer = vi.fn(() => false);
+    render(<QuestionCard questionId="q" prompt="Choose" options={["A", "B"]} onAnswer={onAnswer} />);
+    const option = screen.getByRole("button", { name: "B" });
+    fireEvent.click(option);
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(option).not.toBeDisabled();
+    expect(screen.queryByText("B", { selector: "p" })).toBeNull();
+  });
+  it("restores the controls when the answer submission fails", async () => {
+    const onAnswer = vi.fn(() => Promise.resolve(false));
+    render(<QuestionCard questionId="q" prompt="Choose" options={["A", "B"]} onAnswer={onAnswer} />);
+    const option = screen.getByRole("button", { name: "B" });
+    fireEvent.click(option);
+    expect(option).toBeDisabled();
+    await waitFor(() => expect(option).not.toBeDisabled());
+    expect(screen.queryByText("B", { selector: "p" })).toBeNull();
+  });
+  it("keeps the controls disabled while the answer is pending and after acceptance", async () => {
+    let resolve: (accepted: boolean) => void = () => {};
+    const onAnswer = vi.fn(() => new Promise<boolean>((done) => { resolve = done; }));
+    render(<QuestionCard questionId="q" prompt="Choose" options={["A", "B"]} onAnswer={onAnswer} />);
+    const option = screen.getByRole("button", { name: "B" });
+    fireEvent.click(option);
+    expect(option).toBeDisabled();
+    expect(screen.getByText("B", { selector: "p" })).toBeTruthy();
+    await act(async () => { resolve(true); });
+    expect(option).toBeDisabled();
+    expect(screen.getByText("B", { selector: "p" })).toBeTruthy();
   });
   it("renders image artifact references", () => {
     render(<ImageResult images={[{ path: "/tmp/chart.png", alt: "Chart" }]} />);

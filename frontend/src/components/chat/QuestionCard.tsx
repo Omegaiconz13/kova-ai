@@ -6,16 +6,30 @@ export const QuestionCard: FC<{
   prompt: string;
   options: string[];
   allowFreeText?: boolean;
-  onAnswer: (answer: string) => void;
+  onAnswer: (answer: string) => void | boolean | Promise<boolean | void>;
 }> = ({ prompt, options, allowFreeText = true, onAnswer }) => {
   const { t } = useTranslation();
   const [value, setValue] = useState("");
+  const [pending, setPending] = useState<string | null>(null);
   const [answered, setAnswered] = useState<string | null>(null);
+  const busy = pending !== null || answered !== null;
 
   const answer = (choice: string) => {
-    if (answered !== null) return;
+    if (busy) return;
+    const result = onAnswer(choice);
+    if (typeof result === "object" && result !== null) {
+      setPending(choice);
+      Promise.resolve(result).then(
+        (accepted) => {
+          setPending(null);
+          if (accepted !== false) setAnswered(choice);
+        },
+        () => setPending(null),
+      );
+      return;
+    }
+    if (result === false) return;
     setAnswered(choice);
-    onAnswer(choice);
   };
 
   return (
@@ -26,7 +40,7 @@ export const QuestionCard: FC<{
           <button
             key={option}
             type="button"
-            disabled={answered !== null}
+            disabled={busy}
             className="rounded-md border px-3 py-1.5 hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
             onClick={() => answer(option)}
           >
@@ -34,21 +48,21 @@ export const QuestionCard: FC<{
           </button>
         ))}
       </div>
-      {answered !== null && (
-        <p className="text-xs text-muted-foreground">{answered}</p>
+      {(answered ?? pending) !== null && (
+        <p className="text-xs text-muted-foreground">{answered ?? pending}</p>
       )}
       {allowFreeText && (
         <form
           className="flex gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (answered === null && value.trim()) answer(value.trim());
+            if (!busy && value.trim()) answer(value.trim());
           }}
         >
           <input
             className="min-w-0 flex-1 rounded-md border px-2 py-1.5"
             value={value}
-            disabled={answered !== null}
+            disabled={busy}
             onChange={(event) => setValue(event.target.value)}
             aria-label={t("agent.answerPlaceholder")}
             placeholder={t("agent.answerPlaceholder")}
@@ -56,7 +70,7 @@ export const QuestionCard: FC<{
           <button
             className="rounded-md bg-sky-600 px-3 py-1.5 text-white disabled:opacity-60"
             type="submit"
-            disabled={answered !== null}
+            disabled={busy}
           >
             {t("agent.send")}
           </button>
