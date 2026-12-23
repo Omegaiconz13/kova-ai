@@ -26,8 +26,8 @@ def venue_for(market, code=None):
     """
     if market not in _VENUE_MARKETS or not isinstance(code, str):
         return None
-    venue = code.strip().upper().rpartition(".")[2]
-    return venue or None
+    _, gap, venue = code.strip().upper().rpartition(".")
+    return venue if gap and venue else None
 
 
 def _calendar_name(market, venue=None):
@@ -140,7 +140,10 @@ def settled(market, end_date, *, now=None, prepared=_UNSET, venue=None):
 
     Returns:
         True when end_date precedes the exchange's local date or its session
-        has closed; False for future dates and open sessions.
+        has closed; False for future dates and open sessions. Markets without
+        an exchange calendar fall back to the exchange-local date, so a past
+        local day is settled while the same local day stays conservatively
+        unsettled.
     """
     now = now or datetime.now(timezone.utc)
     local_today = exchange_today(market, now=now, venue=venue)
@@ -182,6 +185,10 @@ def schedule(market, start, end, venue=None):
 
     Returns:
         Calendar name, exchange timezone and schedule, or None if unsupported.
+        China futures venues (CFFEX/CZCE/DCE/SHFE/ZCE/INE), ``vietnam_equity``
+        and venue-scoped markets whose symbol carries no venue suffix have a
+        declared timezone but no exchange calendar, so they return None and
+        stay unverified.
     """
     name = _calendar_name(market, venue)
     if name is None:

@@ -170,3 +170,36 @@ def test_settled_uses_exchange_close_for_a_share_and_venue_scoped_europe():
         "europe_equity", date(2026, 12, 23), now=datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc),
         prepared=europe, venue="DE",
     ) is False
+
+
+@pytest.mark.parametrize(
+    ("market", "code", "venue", "day_offset"),
+    [
+        ("futures", "IF2406.CFFEX", "CFFEX", 1),
+        ("futures", "CF501.CZCE", "CZCE", 1),
+        ("futures", "M2409.DCE", "DCE", 1),
+        ("futures", "RB2410.SHFE", "SHFE", 1),
+        ("futures", "SC2409.INE", "INE", 1),
+        ("vietnam_equity", "VIC.VN", None, 1),
+        ("europe_equity", "SAP", None, 0),
+        ("futures", "ESZ4", None, 0),
+    ],
+)
+def test_markets_without_an_exchange_calendar_stay_clock_only(market, code, venue, day_offset):
+    from datetime import date, datetime, timedelta, timezone
+    from src.data_gateway.calendars import exchange_today, schedule, settled, venue_for
+
+    assert venue_for(market, code) == venue
+    assert schedule(market, "2026-11-12", "2026-11-12", venue=venue) is None
+    # Declared zones still pick the exchange-local date: 17:00 UTC is already the
+    # next day in Shanghai and Ho Chi Minh, while un-scoped markets fall back to UTC.
+    assert exchange_today(
+        market, now=datetime(2026, 11, 12, 17, 0, tzinfo=timezone.utc), venue=venue
+    ) == date(2026, 11, 12) + timedelta(days=day_offset)
+    # Without a calendar, settlement falls back to the local date only.
+    assert settled(
+        market, date(2026, 11, 12), now=datetime(2026, 11, 14, 0, 0, tzinfo=timezone.utc), venue=venue
+    ) is True
+    assert settled(
+        market, date(2026, 11, 12), now=datetime(2026, 11, 12, 12, 0, tzinfo=timezone.utc), venue=venue
+    ) is False
