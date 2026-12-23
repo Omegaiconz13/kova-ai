@@ -852,6 +852,32 @@ def test_matrix_unapproved_group_is_rejected() -> None:
     assert channel._should_process_message(room, event) is False
 
 
+def test_matrix_unapproved_dm_media_skips_download_and_reaches_pairing() -> None:
+    channel = _make_matrix_channel(allow_from=[])
+    room = SimpleNamespace(room_id="!dm:example.org", member_count=2, display_name="DM")
+    event = SimpleNamespace(
+        sender="@alice:example.org", body="", event_id="$evt", server_timestamp=None
+    )
+    fetched: list[bool] = []
+
+    async def fake_fetch(room, event):
+        fetched.append(True)
+        return None, ""
+
+    captured: dict = {}
+
+    async def fake_handle(**kwargs) -> None:
+        captured.update(kwargs)
+
+    channel._fetch_media_attachment = fake_fetch
+    channel._handle_message = fake_handle
+    asyncio.run(channel._on_media_message(room, event))
+
+    assert fetched == []
+    assert captured["content"] == ""
+    assert captured["is_dm"] is True
+
+
 def test_matrix_session_file_is_atomic_and_private(tmp_path) -> None:
     channel = _make_matrix_channel()
     channel.session_path = tmp_path / "session.json"

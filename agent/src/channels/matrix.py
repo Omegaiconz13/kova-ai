@@ -1054,6 +1054,15 @@ class MatrixChannel(BaseChannel):
             or not self._should_process_message(room, event)
         ):
             return
+        if not self.is_allowed(event.sender):
+            await self._handle_message(
+                sender_id=event.sender,
+                chat_id=room.room_id,
+                content="",
+                metadata=self._base_metadata(room, event),
+                is_dm=True,
+            )
+            return
         attachment, marker = await self._fetch_media_attachment(room, event)
         parts: list[str] = []
         if isinstance(body := getattr(event, "body", None), str) and body.strip():
