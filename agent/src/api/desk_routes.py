@@ -6,11 +6,9 @@ import json
 import logging
 import os
 import re
-import sys
 from contextlib import contextmanager
 from dataclasses import asdict, fields, replace
 from datetime import datetime
-from itertools import islice
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -372,13 +370,21 @@ def _load_desk_run(run_id: str) -> tuple[SwarmStore, SwarmRun]:
 
 def _read_artifact(path: Path) -> dict[str, Any]:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        document = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise HTTPException(404, "Desk artifact is not available") from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(422, "Desk artifact is invalid") from exc
+    if not isinstance(document, dict):
+        raise HTTPException(422, "Desk artifact is invalid")
+    return document
 
 
 def _run_definition(run_dir: Path) -> DeskDefinition:
-    return validate_definition(_read_artifact(run_dir / "desk" / "definition.json"))
+    try:
+        return validate_definition(_read_artifact(run_dir / "desk" / "definition.json"))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, INVALID_DEFINITION_DETAIL) from exc
 
 
 def _read_run_definition_snapshot(store: SwarmStore, run_id: str) -> dict[str, Any]:
@@ -395,7 +401,7 @@ def _read_run_definition_snapshot(store: SwarmStore, run_id: str) -> dict[str, A
         run_dir = store.run_dir(run_id)
         document = _read_artifact(run_dir / "desk" / "definition.json")
     except HTTPException as exc:
-        if exc.status_code != 404:
+        if exc.status_code not in (404, 422):
             raise
         return {}
     except (OSError, ValueError):
@@ -462,14 +468,36 @@ def _run_item(store: SwarmStore, run: SwarmRun) -> dict:
     }
 
 
+def _list_desk_runs(store: SwarmStore, limit: int, session_id: str | None) -> list[SwarmRun]:
+    if not store.base_dir.exists():
+        return []
+    runs: list[SwarmRun] = []
+    for entry in store.base_dir.iterdir():
+        if not entry.is_dir():
+            continue
+        run_file = entry / "run.json"
+        if not run_file.exists():
+            continue
+        try:
+            raw = json.loads(run_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(raw, dict) or raw.get("kind") != "desk":
+            continue
+        if session_id is not None and raw.get("session_id") != session_id:
+            continue
+        try:
+            runs.append(SwarmRun.model_validate(raw))
+        except (ValueError, TypeError):
+            continue
+    runs.sort(key=lambda run: run.created_at, reverse=True)
+    return runs[:limit]
+
+
 @router.get("/runs")
 def _list_runs(limit: Annotated[int, Query(ge=1, le=100)] = 20, session_id: str | None = None):
     store = SwarmStore(swarm_runs_root())
-    runs = (
-        run for run in store.list_runs(limit=sys.maxsize)
-        if run.kind == "desk" and (session_id is None or run.session_id == session_id)
-    )
-    return [_run_item(store, run) for run in islice(runs, limit)]
+    return [_run_item(store, run) for run in _list_desk_runs(store, limit, session_id)]
 
 
 @router.get("/runs/{run_id}/evidence")
@@ -500,8 +528,12 @@ def _evidence(run_id: str, node_id: str | None = None, snapshot_id: str | None =
                 raise HTTPException(404, "Desk artifact is not available")
         else:
             artifact = _read_artifact(run_dir / "desk" / "nodes" / f"{node_id}.json")
+        result = artifact.get("result")
+        artifacts = result.get("artifacts") if isinstance(result, dict) else None
+        if not isinstance(artifacts, list):
+            raise HTTPException(422, "Desk artifact is invalid")
         artifact_snapshot = next(
-            (item["snapshot_id"] for item in artifact["result"]["artifacts"] if item.get("snapshot_id")), None,
+            (item["snapshot_id"] for item in artifacts if isinstance(item, dict) and item.get("snapshot_id")), None,
         )
         if snapshot_id is not None and snapshot_id != artifact_snapshot:
             raise HTTPException(404, "Desk evidence snapshot is not available")
@@ -561,8 +593,14 @@ def _debates(run_id: str):
             if exc.status_code != 404:
                 raise
             continue
-        if artifact["debate"] is not None:
-            debates.append({"node_id": node.node_id, **artifact["debate"]})
+        if "debate" not in artifact:
+            raise HTTPException(422, "Desk artifact is invalid")
+        debate = artifact["debate"]
+        if debate is None:
+            continue
+        if not isinstance(debate, dict):
+            raise HTTPException(422, "Desk artifact is invalid")
+        debates.append({"node_id": node.node_id, **debate})
     return debates
 
 
