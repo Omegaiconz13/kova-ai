@@ -38,7 +38,7 @@ def obj_get(obj: Any, name: str, default: Any = None) -> Any:
 def to_float(value: Any) -> float | None:
     try:
         return float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

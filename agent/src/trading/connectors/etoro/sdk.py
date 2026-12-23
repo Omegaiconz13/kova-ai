@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime, timezone
 from typing import Any
 
@@ -331,16 +332,74 @@ def _extract_positions(payload: Any) -> list[dict[str, Any]]:
 
 
 def _position_row(item: dict[str, Any]) -> dict[str, Any]:
+    units = item.get("units") or item.get("amountInUnits")
+    is_buy = item.get("isBuy")
+    open_rate = item.get("openRate") or item.get("openPrice")
+    current_price = _first_position_price(item)
+    if current_price is None:
+        current_price = open_rate
+    quantity = _signed_quantity(units, is_buy)
     return {
         "position_id": item.get("positionID") or item.get("positionId") or item.get("id"),
         "instrument_id": item.get("instrumentID") or item.get("instrumentId"),
         "symbol": item.get("instrumentDisplayName") or item.get("symbol") or item.get("instrumentName"),
-        "units": item.get("units") or item.get("amountInUnits"),
-        "open_rate": item.get("openRate") or item.get("openPrice"),
+        "units": units,
+        "quantity": quantity,
+        "open_rate": open_rate,
+        "current_price": current_price,
+        "market_value": _position_market_value(quantity, current_price),
         "pnl": item.get("profit") or item.get("pnl"),
-        "is_buy": item.get("isBuy"),
+        "is_buy": is_buy,
         "raw": item,
     }
+
+
+def _first_position_price(item: dict[str, Any]) -> Any:
+    for key in (
+        "currentRate",
+        "currentPrice",
+        "current_rate",
+        "current_price",
+        "marketPrice",
+        "market_price",
+        "lastPrice",
+        "last_price",
+        "rate",
+        "price",
+    ):
+        value = item.get(key)
+        if value is not None:
+            return value
+    return None
+
+
+def _signed_quantity(units: Any, is_buy: Any) -> Any:
+    if units is None:
+        return None
+    try:
+        value = float(units)
+    except (TypeError, ValueError, OverflowError):
+        return units
+    if not math.isfinite(value):
+        return units
+    if is_buy is None:
+        return value
+    if isinstance(is_buy, str):
+        buy = is_buy.strip().lower() not in ("false", "0", "no", "sell", "short")
+    else:
+        buy = bool(is_buy)
+    return abs(value) if buy else -abs(value)
+
+
+def _position_market_value(quantity: Any, price: Any) -> float | None:
+    try:
+        qty = float(quantity)
+        px = float(price)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(qty) or not math.isfinite(px) or px <= 0:
+        return None
+    return abs(qty) * px
 
 
 def _pnl_from_aggregate_portfolio(payload: Any) -> dict[str, Any]:

@@ -140,6 +140,12 @@ def copy_poll(
     ref = str(reference_id or "").strip()
     if not ref:
         return _error(cfg, "reference_id is required")
+    if ref in (".", "..") or not _REFERENCE_ID_RE.fullmatch(ref):
+        return _error(
+            cfg,
+            "reference_id must be 1-35 URL-safe characters (letters, digits, '.', '_', '~', '-')",
+            reference_id=ref,
+        )
 
     req_id = (request_id or str(uuid.uuid4())).strip()
     path = f"{copy_root(cfg)}/{ref}"

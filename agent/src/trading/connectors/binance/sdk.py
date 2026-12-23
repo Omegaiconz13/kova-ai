@@ -48,6 +48,11 @@ PROFILE_ENVIRONMENTS = {
 DEFAULT_TESTNET_HOST = "https://testnet.binance.vision"
 LIVE_HOST = "https://api.binance.com"
 USDM_LIVE_HOST = "https://fapi.binance.com"
+#: Hosts a paper profile may target. The operator-configurable ``testnet_host``
+#: is restricted to this allowlist so a paper profile cannot point at live.
+ALLOWED_TESTNET_HOSTS = frozenset({"testnet.binance.vision"})
+#: Spot assets valued at 1 USD without a ticker lookup.
+_STABLE_ASSETS = frozenset({"USDT", "USDC", "BUSD", "TUSD", "FDUSD"})
 
 class BinanceDependencyError(RuntimeError):
     """Raised when the optional ``ccxt`` package is not installed."""
@@ -344,6 +349,7 @@ def get_positions(config: BinanceConfig | None = None) -> dict[str, Any]:
         for row in spot_balances
         if str(_obj_get(row, "asset", "")).upper() not in earn_wrappers
     ] + earn_rows
+    _attach_spot_prices(ex, rows)
     result = {
         "status": "ok",
         "profile": cfg.profile,
@@ -589,16 +595,18 @@ def place_order(
 
     qty_value = _to_float(quantity) if qty_given else None
     notional_value = _to_float(notional) if notional_given else None
-    if qty_given and (qty_value is None or qty_value <= 0):
+    if qty_given and (qty_value is None or not math.isfinite(qty_value) or qty_value <= 0):
         return {"status": "error", "error": "quantity must be a positive number."}
-    if notional_given and (notional_value is None or notional_value <= 0):
+    if notional_given and (
+        notional_value is None or not math.isfinite(notional_value) or notional_value <= 0
+    ):
         return {"status": "error", "error": "notional must be a positive number."}
 
     if type_clean == "limit":
         if notional_given:
             return {"status": "error", "error": "limit orders require 'quantity', not 'notional'."}
         price_value = _to_float(limit_price)
-        if price_value is None or price_value <= 0:
+        if price_value is None or not math.isfinite(price_value) or price_value <= 0:
             return {"status": "error", "error": "limit orders require a positive 'limit_price'."}
     else:
         price_value = None
@@ -845,22 +853,81 @@ def _assert_host(cfg: BinanceConfig) -> None:
     """Fail closed when the resolved host does not match the declared environment.
 
     The host is the authoritative discriminator: testnet keys cannot reach the
-    live host. A live profile must resolve to ``api.binance.com``; a paper
-    profile must resolve to the configured testnet host.
+    live host. A live profile must resolve to ``api.binance.com`` (or
+    ``fapi.binance.com`` for USD-M); a paper profile must resolve to an
+    allowlisted testnet host.
     """
-    host = (urlparse(cfg.host).hostname or cfg.host or "").lower()
     if cfg.is_testnet:
-        expected = (urlparse(cfg.testnet_host).hostname or cfg.testnet_host or "").lower()
-        if host != expected:
+        parsed = urlparse(cfg.testnet_host)
+        host = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme != "https"
+            or host not in ALLOWED_TESTNET_HOSTS
+            or parsed.port is not None
+            or parsed.path.rstrip("/")
+            or parsed.query
+            or parsed.fragment
+        ):
             raise BinanceConfigError(
-                f"Configured profile is paper, but the resolved host '{host}' is not the testnet host '{expected}'."
+                f"Configured profile is paper, but testnet_host '{cfg.testnet_host}' is not an approved testnet host."
+            )
+        resolved = (urlparse(cfg.host).hostname or "").lower()
+        if resolved != host:
+            raise BinanceConfigError(
+                f"Configured profile is paper, but the resolved host '{resolved}' is not the testnet host '{host}'."
             )
         return
     expected_url = USDM_LIVE_HOST if cfg.market_type == "usdm" else LIVE_HOST
-    expected = urlparse(expected_url).hostname or expected_url
-    if host != expected:
+    expected = (urlparse(expected_url).hostname or expected_url).lower()
+    parsed = urlparse(cfg.host)
+    resolved = (parsed.hostname or "").lower()
+    if (
+        resolved != expected
+        or parsed.scheme != "https"
+        or parsed.port is not None
+        or parsed.path.rstrip("/")
+        or parsed.query
+        or parsed.fragment
+    ):
         raise BinanceConfigError(
-            f"Configured profile is live, but the resolved host '{host}' is not the live host '{expected}'."
+            f"Configured profile is live, but the resolved host '{resolved}' is not the live host '{expected}'."
+        )
+
+
+def _spot_price(ex: Any, asset: str) -> float | None:
+    """Return a USD/USDT price for one spot asset, or ``None`` if unpriceable."""
+    token = str(asset or "").strip().upper()
+    if not token:
+        return None
+    if token in _STABLE_ASSETS:
+        return 1.0
+    try:
+        ticker = ex.fetch_ticker(f"{token}/USDT")
+    except Exception:  # noqa: BLE001 - unpriceable rows fail closed downstream
+        return None
+    for key in ("last", "close", "bid", "ask"):
+        price = _to_float(_obj_get(ticker, key))
+        if price is not None and math.isfinite(price) and price > 0:
+            return price
+    return None
+
+
+def _attach_spot_prices(ex: Any, rows: list[dict[str, Any]]) -> None:
+    """Attach ``price`` and ``market_value`` to spot rows when quoting is available.
+
+    The live exposure gate fails closed on any position it cannot price, so
+    spot holdings need a price and market value. Stablecoins are valued at 1.0;
+    other assets use the exchange ticker. Exchanges without ticker support
+    leave the rows unpriced rather than fabricating a value.
+    """
+    if not callable(getattr(ex, "fetch_ticker", None)):
+        return
+    for row in rows:
+        price = _spot_price(ex, str(row.get("symbol") or ""))
+        quantity = _to_float(row.get("quantity"))
+        row["price"] = price
+        row["market_value"] = (
+            quantity * price if quantity is not None and price is not None else None
         )
 
 
