@@ -37,9 +37,11 @@ still catch a fork or a corrupted tail even if the lock were bypassed.
 existing chain (not just its last line) before appending, and raises
 :class:`LedgerCorruptionError` rather than silently building a valid-looking
 suffix on top of an already-tampered history. Sealed segments are verified
-once per file state and cached by their stat signature, so a changed, added,
-or removed segment is re-verified while the active file is still verified on
-every append; append cost tracks the active file rather than the whole ledger.
+once per file state and cached by their stat signature plus a head/tail content
+witness, so a changed, added, or removed segment is re-verified while the active
+file is still verified on every append; append cost tracks the active file
+rather than the whole ledger. On Windows, where ``st_ctime`` is creation time,
+the cache is skipped and sealed segments are verified every time.
 """
 
 from __future__ import annotations
@@ -343,11 +345,15 @@ def _walk_chain(
 
 
 _sealed_verification_lock = threading.Lock()
-# Active path -> (sealed segment stats signature, verification result, seq, hash)
+_SEALED_WITNESS_BYTES = 64
+# On Windows st_ctime is creation time, so a same-length in-place rewrite can
+# keep the stat signature; verify sealed segments every time there.
+_SEALED_CACHE_RELIABLE = os.name != "nt"
+# Active path -> (sealed segment signature, verification result, seq, hash)
 _sealed_verification_cache: dict[
     Path,
     tuple[
-        tuple[tuple[str, int, int, int, int], ...],
+        tuple[tuple[str, int, int, int, int, bytes], ...],
         ChainVerificationResult,
         int,
         str,
@@ -355,15 +361,35 @@ _sealed_verification_cache: dict[
 ] = {}
 
 
+def _sealed_segment_witness(segment: Path) -> bytes | None:
+    """Hash the first and last bytes of a sealed segment, or None if unreadable."""
+    try:
+        with segment.open("rb") as handle:
+            head = handle.read(_SEALED_WITNESS_BYTES)
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            if size > _SEALED_WITNESS_BYTES:
+                handle.seek(size - _SEALED_WITNESS_BYTES)
+                tail = handle.read(_SEALED_WITNESS_BYTES)
+            else:
+                tail = b""
+    except OSError:
+        return None
+    return hashlib.sha256(head + b"\0" + tail).digest()
+
+
 def _sealed_segments_signature(
     segments: Iterable[Path],
-) -> tuple[tuple[str, int, int, int, int], ...] | None:
-    """Return a stat signature for sealed segments, or None if unstattable."""
-    signature: list[tuple[str, int, int, int, int]] = []
+) -> tuple[tuple[str, int, int, int, int, bytes], ...] | None:
+    """Return a stat plus content-witness signature, or None if unreadable."""
+    signature: list[tuple[str, int, int, int, int, bytes]] = []
     for segment in segments:
         try:
             stat = segment.stat()
         except OSError:
+            return None
+        witness = _sealed_segment_witness(segment)
+        if witness is None:
             return None
         signature.append(
             (
@@ -372,6 +398,7 @@ def _sealed_segments_signature(
                 stat.st_mtime_ns,
                 stat.st_ctime_ns,
                 stat.st_ino,
+                witness,
             )
         )
     return tuple(signature)
@@ -383,7 +410,12 @@ def _verify_sealed_segments(
 ) -> tuple[ChainVerificationResult, int, str]:
     """Verify sealed segments, reusing the cached result when unchanged."""
     cache_key = Path(os.path.abspath(path))
-    signature = _sealed_segments_signature(segments)
+    if _SEALED_CACHE_RELIABLE:
+        signature = _sealed_segments_signature(segments)
+    else:
+        signature = None
+        with _sealed_verification_lock:
+            _sealed_verification_cache.pop(cache_key, None)
     if signature is not None:
         with _sealed_verification_lock:
             cached = _sealed_verification_cache.get(cache_key)
