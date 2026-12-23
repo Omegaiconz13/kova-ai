@@ -558,8 +558,17 @@ def _apply_existing_runtime(store, job: "ScheduledResearchJob") -> None:
         JobStatus.CANCELLED,
         JobStatus.EXPIRED,
     }
+    # Re-arming a terminal job resets its lifecycle and failure counters so
+    # the replacement starts with a fresh retry budget.
+    reset_on_rearm = {
+        "status",
+        "paused",
+        "consecutive_failures",
+        "last_error",
+        "failure_kind",
+    }
     for field in _RUNTIME_JOB_FIELDS:
-        if field in {"status", "paused"} and existing.status in terminal:
+        if existing.status in terminal and field in reset_on_rearm:
             continue
         setattr(job, field, getattr(existing, field))
 
