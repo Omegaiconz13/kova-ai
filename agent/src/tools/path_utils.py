@@ -24,6 +24,7 @@ import json
 import os
 import stat
 import tempfile
+import threading
 from pathlib import Path
 
 from dataclasses import dataclass
@@ -50,6 +51,35 @@ def is_runtime_path(relative: str) -> bool:
     return relative in RUNTIME_FILES or any(
         part in RUNTIME_DIRS or part.startswith(".") for part in relative.split("/")
     )
+
+
+def _is_credential_env_file(name: str) -> bool:
+    """Whether a write target is an env file that must not be written by tools."""
+    lowered = name.lower()
+    return lowered == ".env" or (lowered.startswith(".env.") and lowered != ".env.example")
+
+
+def _is_run_record_path(relative: str) -> bool:
+    """Whether a run-relative path is host-managed runtime state."""
+    if not relative:
+        return False
+    parts = relative.split("/")
+    return (
+        relative in RUNTIME_FILES
+        or parts[0] in RUNTIME_DIRS
+        or parts[0].startswith(".")
+    )
+
+
+_UMASK_LOCK = threading.Lock()
+
+
+def _default_file_mode() -> int:
+    """Return the mode a newly created file receives under the process umask."""
+    with _UMASK_LOCK:
+        current_umask = os.umask(0)
+        os.umask(current_umask)
+    return 0o666 & ~current_umask
 
 
 _ALLOWED_FILE_ROOTS_ENV = "VIBE_TRADING_ALLOWED_FILE_ROOTS"
@@ -483,9 +513,8 @@ def atomic_write_text(path: Path, content: str, *, newline: str | None = None) -
         try:
             mode = stat.S_IMODE(path.stat().st_mode)
         except OSError:
-            mode = None
-        if mode is not None:
-            os.chmod(temporary, mode)
+            mode = _default_file_mode()
+        os.chmod(temporary, mode)
         os.replace(temporary, path)
     finally:
         try:
@@ -495,7 +524,12 @@ def atomic_write_text(path: Path, content: str, *, newline: str | None = None) -
 
 
 def runtime_write_rejection(resolved: Path, run_dir: str | None, *, roots: FileRoots) -> str | None:
-    """Return an error when a write target is a runtime record or hidden path.
+    """Return an error when a write target is a host-managed runtime record.
+
+    Runtime records are only protected inside the actual runtime tree
+    (``runtime_root/runs/<id>`` and ``runtime_root/sessions/<id>``); role,
+    desk and swarm workspaces may hold ordinary project files. Credential env
+    files are refused in every write root.
 
     Args:
         resolved: Resolved destination path from :func:`resolve_safe_path`.
@@ -505,25 +539,39 @@ def runtime_write_rejection(resolved: Path, run_dir: str | None, *, roots: FileR
     Returns:
         A refusal message when the path is runtime state, otherwise ``None``.
     """
-    candidates: list[Path] = []
-    if run_dir:
-        try:
-            candidates.append(safe_run_dir(str(run_dir), roots=roots))
-        except ValueError:
-            pass
-    candidates.extend(allowed_write_roots(roots=roots))
-    for root in candidates:
-        try:
-            relative = resolved.relative_to(root.resolve())
-        except ValueError:
-            continue
+    del run_dir
+    target = resolved
+    if _is_credential_env_file(target.name):
+        return (
+            f"Refusing to write runtime path {target.name!r}: "
+            "credential files are managed by the host."
+        )
+
+    runtime_root = roots.runtime_root.expanduser().resolve()
+    runs_root = runtime_root / "runs"
+    if target.is_relative_to(runs_root):
+        relative = target.relative_to(runs_root)
         parts = relative.parts
-        for index in range(len(parts)):
-            if is_runtime_path("/".join(parts[index:])):
+        rest = list(parts[1:]) if parts else []
+        while len(rest) >= 2 and rest[0] == "subagents":
+            rest = rest[2:]
+        if rest:
+            inner = "/".join(rest)
+            if _is_run_record_path(inner):
                 return (
                     f"Refusing to write runtime path {relative.as_posix()!r}: "
                     "runtime records are managed by the host."
                 )
+
+    sessions_root = runtime_root / "sessions"
+    if target.is_relative_to(sessions_root):
+        relative = target.relative_to(sessions_root)
+        parts = relative.parts
+        if len(parts) >= 2 and parts[1] != "workspace":
+            return (
+                f"Refusing to write runtime path {relative.as_posix()!r}: "
+                "runtime records are managed by the host."
+            )
     return None
 
 

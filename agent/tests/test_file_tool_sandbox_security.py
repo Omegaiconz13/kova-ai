@@ -7,6 +7,8 @@ from src.config.accessor import get_env_config
 
 
 import json
+import os
+import stat
 from pathlib import Path
 import pytest
 
@@ -326,6 +328,8 @@ def test_write_and_edit_refuse_runtime_records(tmp_path: Path) -> None:
         "req.json",
         "state.json",
         "thread.jsonl",
+        "llm_usage.json",
+        "run_manifest.json",
         ".hidden",
         "upstream/data.csv",
         "artifacts/identity_evidence.json",
@@ -415,3 +419,81 @@ def test_edit_file_preserves_crlf_line_endings(tmp_path: Path) -> None:
 
     assert body["status"] == "ok"
     assert target.read_bytes() == b"alpha\r\ngamma\r\n"
+
+
+def test_role_and_workspace_files_are_allowed_but_env_is_refused(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    roots, runtime = _runtime_roots(tmp_path)
+    role_work = tmp_path / "role-work"
+    role_work.mkdir()
+    role_roots = replace(roots, confined_writes=role_work, runs=str(role_work))
+    run_workspace = runtime / "runs" / "abc" / "workspace"
+    run_workspace.mkdir(parents=True)
+    allowed_files = (
+        "state.json",
+        "app/state.json",
+        ".gitignore",
+        ".github/workflows/ci.yml",
+        "docs/.env.example",
+        "thread.jsonl",
+        "README.md",
+    )
+    for workspace, workspace_roots in (
+        (role_work, role_roots),
+        (run_workspace, roots),
+    ):
+        writer = WriteFileTool(roots=workspace_roots)
+        for name in allowed_files:
+            body = _body(writer.execute(path=name, content="ok", run_dir=str(workspace)))
+            assert body["status"] == "ok", (workspace, name, body)
+            assert (workspace / name).read_text(encoding="utf-8") == "ok"
+        for name in (".env", ".env.local"):
+            body = _body(writer.execute(path=name, content="SECRET=1", run_dir=str(workspace)))
+            assert body["status"] == "error", (workspace, name, body)
+            assert "runtime path" in body["error"]
+            assert not (workspace / name).exists()
+
+
+def test_session_records_are_refused_but_session_workspace_is_writable(tmp_path: Path) -> None:
+    roots, runtime = _runtime_roots(tmp_path)
+    session_roots = FileRoots("", str(runtime), "", runtime, runtime / "swarm_runs", tmp_path, tmp_path)
+    session_dir = runtime / "sessions" / "s1"
+    workspace = session_dir / "workspace"
+    workspace.mkdir(parents=True)
+    writer = WriteFileTool(roots=session_roots)
+
+    for name in ("thread.jsonl", "session.json", "attempts/a1/attempt.json"):
+        body = _body(writer.execute(path=str(session_dir / name), content="poison"))
+        assert body["status"] == "error", name
+        assert "runtime path" in body["error"]
+        assert not (session_dir / name).exists()
+
+    for name in ("state.json", ".gitignore", "thread.jsonl"):
+        body = _body(writer.execute(path=str(workspace / name), content="ok"))
+        assert body["status"] == "ok", (name, body)
+    body = _body(writer.execute(path=str(workspace / ".env"), content="SECRET=1"))
+    assert body["status"] == "error"
+    assert not (workspace / ".env").exists()
+
+
+def test_new_file_mode_follows_umask_and_preserves_existing_mode(tmp_path: Path) -> None:
+    roots, runtime = _runtime_roots(tmp_path)
+    run = runtime / "runs" / "run1"
+    run.mkdir(parents=True)
+    writer = WriteFileTool(roots=roots)
+
+    previous_umask = os.umask(0o022)
+    try:
+        body = _body(writer.execute(path="notes.md", content="hello", run_dir=str(run)))
+    finally:
+        os.umask(previous_umask)
+    assert body["status"] == "ok"
+    assert stat.S_IMODE((run / "notes.md").stat().st_mode) == 0o644
+
+    existing = run / "private.txt"
+    existing.write_text("old", encoding="utf-8")
+    os.chmod(existing, 0o600)
+    body = _body(writer.execute(path="private.txt", content="new", run_dir=str(run)))
+    assert body["status"] == "ok"
+    assert stat.S_IMODE(existing.stat().st_mode) == 0o600

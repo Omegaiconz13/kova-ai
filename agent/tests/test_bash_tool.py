@@ -84,6 +84,12 @@ def _install_fake_popen(monkeypatch: pytest.MonkeyPatch, popen: _FakePopen) -> N
         "pgrep -f python | xargs kill -9",
         "pkill -f 'py''thon'",
         "for p in $(pgrep python); do kill -9 $p; done",
+        "kill $(pidof python)",
+        "kill -9 $(pidof -s python3)",
+        "ps -o pid= -C python3 | xargs kill",
+        "pkill -f pyth",
+        'pkill -f "pyth.*"',
+        'pkill -f "[p]yth.."',
     ],
 )
 def test_rejects_broad_python_process_termination(
@@ -106,6 +112,18 @@ def test_rejects_broad_python_process_termination(
         "python --version",
         "taskkill /PID 4321 /T /F",
         "echo python.exe",
+        'rg -n "pkill -f python" agent/src',
+        'grep -rn "killall python3" docs/',
+        'echo "killall python is blocked" > notes.md',
+        "ps aux | grep python; kill 4242",
+        "grep python README.md; kill 1",
+        "ps aux | grep python",
+        "kill 4242",
+        "kill 1234",
+        "grep python README.md",
+        "pkill -f myapp",
+        "sh -c 'pkill -f myapp'",
+        "rg -n 'def run_loop' agent/src",
     ],
 )
 def test_allows_non_broad_process_commands(
@@ -196,3 +214,39 @@ def test_windows_description_keeps_the_cmd_exe_heredoc_rule() -> None:
     assert "cmd.exe" in windows and "Heredocs (<<) are not supported" in windows
     assert "/bin/sh" not in windows
     assert BashTool.description.startswith(bash_tool._shell_description(bash_tool.os.name))
+
+
+def test_sandbox_workspace_restricts_to_workspace_or_run_dirs(tmp_path: Path) -> None:
+    from src.tools.sandbox import SandboxSettings
+
+    runtime = tmp_path / "runtime"
+    runs = runtime / "runs"
+    run_dir = runs / "run1"
+    workspace = runtime / "workspace"
+    run_dir.mkdir(parents=True)
+    workspace.mkdir()
+    settings = SandboxSettings(runtime_root=runtime, enabled=True)
+
+    assert bash_tool._sandbox_workspace(None, settings) == workspace.resolve()
+    assert bash_tool._sandbox_workspace(runs, settings) == workspace.resolve()
+    assert bash_tool._sandbox_workspace(run_dir, settings) == run_dir.resolve()
+    assert bash_tool._sandbox_workspace(run_dir / "code", settings) == (run_dir / "code").resolve()
+    assert bash_tool._sandbox_workspace(workspace / "sub", settings) == (workspace / "sub").resolve()
+    assert bash_tool._sandbox_workspace(tmp_path / "elsewhere", settings) == workspace.resolve()
+
+
+def test_filter_registry_copies_sandbox(tmp_path: Path) -> None:
+    from src.agent.tools import ToolRegistry
+    from src.tools import _filter_registry
+    from src.tools.sandbox import SandboxSettings
+
+    policy = ToolPolicy.from_config(get_env_config())
+    full = ToolRegistry(policy=policy)
+    sentinel = SandboxSettings(runtime_root=tmp_path / "runtime", enabled=True)
+    full.sandbox = sentinel
+    full.hooks = object()
+    full.background = object()
+
+    filtered = _filter_registry(full, [], include_shell_tools=False)
+
+    assert filtered.sandbox is sentinel

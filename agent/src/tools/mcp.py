@@ -67,6 +67,42 @@ _STDIO_ENV_ALLOWLIST = frozenset({
     "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
     "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "COMMONPROGRAMFILES",
 })
+_DROPPED_STDIO_ENV: set[tuple[str, tuple[str, ...]]] = set()
+_DROPPED_STDIO_ENV_LOCK = threading.Lock()
+
+
+def _stdio_env(server_name: str, server_config: MCPServerConfig) -> dict[str, str]:
+    """Build the allowlisted environment for a spawned stdio MCP server.
+
+    Non-allowlisted host variables are dropped, but their names are logged once
+    per server (never their values) so an operator can see why auth-inheriting
+    configs need an explicit ``env`` block.
+    """
+    explicit = dict(server_config.env or {})
+    explicit_names = {name.upper() for name in explicit}
+    env: dict[str, str] = {}
+    dropped: list[str] = []
+    for name, value in os.environ.items():
+        if name.upper() in _STDIO_ENV_ALLOWLIST:
+            env[name] = value
+        elif name.upper() not in explicit_names:
+            dropped.append(name)
+    env.update(explicit)
+    if dropped:
+        key = (server_name, tuple(sorted(dropped)))
+        with _DROPPED_STDIO_ENV_LOCK:
+            first = key not in _DROPPED_STDIO_ENV
+            if first:
+                _DROPPED_STDIO_ENV.add(key)
+        if first:
+            logger.info(
+                "Stdio MCP server %r did not inherit non-allowlisted environment variable(s): %s. "
+                "Set them in the server's env block if required.",
+                server_name, ", ".join(key[1]),
+            )
+    return env
+
+
 _TRANSIENT_ERROR_TOKENS = (
     "broken pipe",
     "connection closed",
@@ -689,12 +725,7 @@ class MCPServerAdapter:
         transport_type = self.server_config.resolved_transport()
 
         if transport_type == "stdio":
-            env = {
-                name: value
-                for name, value in os.environ.items()
-                if name.upper() in _STDIO_ENV_ALLOWLIST
-            }
-            env.update(self.server_config.env)
+            env = _stdio_env(self.server_name, self.server_config)
             transport = StdioTransport(
                 command=self.server_config.command,
                 args=list(self.server_config.args),

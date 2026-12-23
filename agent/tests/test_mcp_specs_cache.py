@@ -6,12 +6,15 @@ avoid redundant ``list_tools`` RPC calls across Swarm workers.
 
 from __future__ import annotations
 
+import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.config.schema import MCPServerConfig
+import src.tools.mcp as mcp_module
 from src.tools.mcp import (
     MCPRemoteToolSpec,
     MCPServerAdapter,
@@ -439,3 +442,43 @@ class TestMCPSpecsCache:
         assert tools[1].name == "mcp_srv_valid_beta"
         assert "Tool alpha" in tools[0].description
         assert "Tool beta" in tools[1].description
+
+
+def test_stdio_env_logs_dropped_names_once_without_values(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    with mcp_module._DROPPED_STDIO_ENV_LOCK:
+        mcp_module._DROPPED_STDIO_ENV.clear()
+    try:
+        monkeypatch.setenv("GITHUB_TOKEN", "super-secret-token-value")
+        monkeypatch.setenv("PYTHONPATH", "/some/private/path")
+        captured: dict[str, object] = {}
+
+        def fake_stdio_transport(**kwargs: object) -> object:
+            captured.update(kwargs)
+            return object()
+
+        monkeypatch.setattr("src.tools.mcp.StdioTransport", fake_stdio_transport)
+        monkeypatch.setattr("src.tools.mcp.Client", lambda transport, **kwargs: object())
+        config = MCPServerConfig(
+            command="uvx", args=["demo"], env={"EXPLICIT": "configured-value"}
+        )
+        adapter = MCPServerAdapter("w1-envlog", config)
+        with caplog.at_level(logging.INFO, logger="src.tools.mcp"):
+            adapter._build_client()
+            adapter._build_client()
+
+        messages = [record.getMessage() for record in caplog.records if record.name == "src.tools.mcp"]
+        dropped_logs = [message for message in messages if "GITHUB_TOKEN" in message]
+        assert len(dropped_logs) == 1
+        assert "PYTHONPATH" in dropped_logs[0]
+        assert "super-secret-token-value" not in dropped_logs[0]
+        assert "/some/private/path" not in dropped_logs[0]
+        env = captured.get("env")
+        assert isinstance(env, dict)
+        assert env.get("EXPLICIT") == "configured-value"
+        assert "GITHUB_TOKEN" not in env
+        assert "PYTHONPATH" not in env
+    finally:
+        with mcp_module._DROPPED_STDIO_ENV_LOCK:
+            mcp_module._DROPPED_STDIO_ENV.clear()
