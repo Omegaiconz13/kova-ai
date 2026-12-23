@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 import src.run_store.store as store_mod
+import src.utils.media_decode as media_decode
 from src.entities.ingest import (
     CashFlowIngestError,
     PanelIngestError,
@@ -27,6 +30,7 @@ from src.run_store.models import (
 )
 from src.run_store.store import SwarmStore
 from src.run_store.task_store import TaskStore, resolve_dependencies
+from src.utils.process import pid_is_running
 from tests.module_os_helpers import patch_module_os
 
 
@@ -473,3 +477,49 @@ def test_bond_rejects_non_finite_face_value(value):
 def test_bond_rejects_non_finite_coupon_rate(value):
     with pytest.raises(ValueError, match="coupon_rate"):
         Bond(instrument_id="B", currency="USD", coupon_rate=value)
+
+
+# ---------------------------------------------------------------------------
+# L62 — process liveness
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("pid", [0, -1, -123, 2**31, 2**63, 1.5, True])
+def test_pid_is_running_rejects_invalid_pids(pid):
+    assert pid_is_running(pid) is False
+
+
+# ---------------------------------------------------------------------------
+# K12-low — media decode size limit
+# ---------------------------------------------------------------------------
+
+
+def test_save_base64_data_url_rejects_oversized_payload_before_decoding(
+    tmp_path, monkeypatch
+):
+    def fail_decode(*args, **kwargs):
+        raise AssertionError("b64decode must not run for an oversized payload")
+
+    monkeypatch.setattr(
+        media_decode, "base64", SimpleNamespace(b64decode=fail_decode)
+    )
+    payload = base64.b64encode(b"x" * 64).decode("ascii")
+
+    with pytest.raises(media_decode.FileSizeExceeded):
+        media_decode.save_base64_data_url(
+            f"data:image/png;base64,{payload}", tmp_path, max_bytes=16
+        )
+
+
+def test_save_base64_data_url_enforces_exact_limit(tmp_path):
+    payload = base64.b64encode(b"x" * 16).decode("ascii")
+    path = media_decode.save_base64_data_url(
+        f"data:image/png;base64,{payload}", tmp_path, max_bytes=16
+    )
+    assert path.read_bytes() == b"x" * 16
+
+    over = base64.b64encode(b"x" * 17).decode("ascii")
+    with pytest.raises(media_decode.FileSizeExceeded):
+        media_decode.save_base64_data_url(
+            f"data:image/png;base64,{over}", tmp_path, max_bytes=16
+        )
