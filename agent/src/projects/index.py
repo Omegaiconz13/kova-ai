@@ -133,6 +133,36 @@ class ProjectIndex:
             for table in ("projects", "ideas", "notes", "edges"):
                 self._conn.execute(f"DELETE FROM {table}")
 
+    _TABLES = ("projects", "ideas", "notes", "edges")
+
+    def replace_from(self, source: "ProjectIndex") -> None:
+        """Atomically replace every table with the rows read back from *source*.
+
+        The replacement runs in one transaction on this index's existing
+        connection, so live readers never observe a closed or swapped database
+        and other processes see the new rows when the transaction commits.
+        """
+        with source._lock:
+            snapshot = {
+                table: [tuple(row) for row in source._conn.execute(f"SELECT * FROM {table}")]
+                for table in self._TABLES
+            }
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                for table in self._TABLES:
+                    self._conn.execute(f"DELETE FROM {table}")
+                    rows = snapshot[table]
+                    if rows:
+                        placeholders = ", ".join("?" for _ in rows[0])
+                        self._conn.executemany(
+                            f"INSERT INTO {table} VALUES ({placeholders})", rows
+                        )
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+
     def projects_for_run(self, root: str, path: str) -> list[str]:
         """Return the projects holding a live edge to this run.
 

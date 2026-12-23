@@ -23,7 +23,6 @@ import hashlib
 import json
 import logging
 import math
-import os
 import re
 import sqlite3
 from collections.abc import Sequence
@@ -1387,40 +1386,28 @@ class ProjectStore:
     def rebuild_index(self) -> dict[str, int]:
         """Recreate the index from the files.
 
-        The new index is built in a temporary database and swapped in only
-        after it is complete, so a failed rebuild keeps the old index and the
-        stale marker.
+        The replacement row set is built in a temporary database, read back,
+        and applied to the live index in one transaction on its existing
+        connection. A failed rebuild keeps the old rows and the stale marker,
+        and live readers never observe a closed or swapped database.
 
         Returns:
             Counts of indexed projects, ideas, notes and edges.
         """
         with self._root_lock():
-            index_path = self.root / "index.db"
             tmp_path = self.root / "index.rebuild.db"
             _unlink_index_files(tmp_path)
             tmp: ProjectIndex | None = None
-            closed = False
-            replaced = False
             try:
                 tmp = ProjectIndex(tmp_path)
                 counts = self._fill_index(tmp)
-                tmp.close()
-                tmp = None
-                self.index.close()
-                closed = True
-                for suffix in ("-wal", "-shm"):
-                    Path(f"{index_path}{suffix}").unlink(missing_ok=True)
-                os.replace(tmp_path, index_path)
-                replaced = True
-                self.index = ProjectIndex(index_path)
+                self.index.replace_from(tmp)
             except BaseException:
                 self._stale_marker.touch()
-                if tmp is not None:
-                    tmp.close()
-                if closed and not replaced:
-                    self.index = ProjectIndex(index_path)
                 raise
             finally:
+                if tmp is not None:
+                    tmp.close()
                 _unlink_index_files(tmp_path)
             self._stale_marker.unlink(missing_ok=True)
             return counts

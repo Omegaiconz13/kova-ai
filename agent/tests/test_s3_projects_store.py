@@ -172,3 +172,25 @@ def test_replace_idea_checks_the_validation_transition_against_the_fresh_record(
     with pytest.raises(ValueError, match="VALIDATED first"):
         store.replace_idea(replace(idea, validation_status="approved"), source="agent")
     assert real_get_idea(idea.idea_id).validation_status == "unvalidated"
+
+
+# -- KOVA-12 P3: rebuild replaces rows on the live connection, never swaps the file
+
+
+def test_rebuild_index_keeps_live_connection_open_and_visible_to_other_processes(store):
+    project = store.create_project("NVDA research", "Is NVDA's margin durable?")
+    idea = store.create_idea(project.project_id, kind="factor", title="Momentum", universe="CSI300")
+    live_index = store.index
+    second_connection = ProjectIndex(store.root / "index.db")
+    try:
+        counts = store.rebuild_index()
+
+        assert counts == {"projects": 1, "ideas": 1, "notes": 0, "edges": 0}
+        assert store.index is live_index
+        assert [row["idea_id"] for row in live_index.search("ideas")] == [idea.idea_id]
+
+        created = store.create_project("Second", "Visible to the second process?")
+        projects = second_connection.search("projects", limit=50)
+        assert created.project_id in {row["project_id"] for row in projects}
+    finally:
+        second_connection.close()
