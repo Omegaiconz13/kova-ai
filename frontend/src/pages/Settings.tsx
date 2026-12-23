@@ -23,6 +23,11 @@ interface LLMFormState {
   reasoning_effort: string;
 }
 
+interface SettingsLoadError {
+  key: "settings.loadLlmSettingsFailed" | "settings.loadDataSourceSettingsFailed";
+  message: string | null;
+}
+
 function numberOrEmpty(value: string): number | "" {
   if (value === "") return "";
   const parsed = Number(value);
@@ -69,7 +74,7 @@ export function Settings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dataSaving, setDataSaving] = useState(false);
-  const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null);
+  const [settingsLoadError, setSettingsLoadError] = useState<SettingsLoadError | null>(null);
   const formRef = useRef(form);
   formRef.current = form;
 
@@ -101,14 +106,13 @@ export function Settings() {
         if (llmResult.status === "fulfilled") {
           applySettings(llmResult.value);
         } else {
-          const message = llmResult.reason instanceof Error
-            ? llmResult.reason.message
-            : t("settings.unknownError", { defaultValue: "Unknown error" });
-          setSettingsLoadError(message);
+          const message = llmResult.reason instanceof Error ? llmResult.reason.message : null;
+          setSettingsLoadError({ key: "settings.loadLlmSettingsFailed", message });
+          const detail = message ?? t("settings.unknownError", { defaultValue: "Unknown error" });
           if (isAuthRequiredError(llmResult.reason)) {
-            toast.error(message);
+            toast.error(detail);
           } else {
-            toast.error(t("settings.loadLlmSettingsFailed", { message }));
+            toast.error(t("settings.loadLlmSettingsFailed", { message: detail }));
           }
         }
 
@@ -116,14 +120,13 @@ export function Settings() {
           setDataSettings(dataSourceResult.value);
           setFeatures(dataSourceResult.value.gildata_features ?? []);
         } else {
-          const message = dataSourceResult.reason instanceof Error
-            ? dataSourceResult.reason.message
-            : t("settings.unknownError", { defaultValue: "Unknown error" });
-          setSettingsLoadError(message);
+          const message = dataSourceResult.reason instanceof Error ? dataSourceResult.reason.message : null;
+          setSettingsLoadError({ key: "settings.loadDataSourceSettingsFailed", message });
+          const detail = message ?? t("settings.unknownError", { defaultValue: "Unknown error" });
           if (isAuthRequiredError(dataSourceResult.reason)) {
-            toast.error(message);
+            toast.error(detail);
           } else {
-            toast.error(t("settings.loadDataSourceSettingsFailed", { message }));
+            toast.error(t("settings.loadDataSourceSettingsFailed", { message: detail }));
           }
         }
       })
@@ -396,7 +399,11 @@ export function Settings() {
           {settingsLoadError ? (
             <div className="text-center">
               <div className="font-medium text-foreground">{t("settings.unavailable")}</div>
-              <div className="mt-1">{settingsLoadError}</div>
+              <div className="mt-1">
+                {t(settingsLoadError.key, {
+                  message: settingsLoadError.message ?? t("settings.unknownError", { defaultValue: "Unknown error" }),
+                })}
+              </div>
             </div>
           ) : (
             <>
