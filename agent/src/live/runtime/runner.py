@@ -35,6 +35,7 @@ broker. See the live-trading SPEC §7.5.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 from dataclasses import dataclass
@@ -52,7 +53,7 @@ from src.live.runtime.sweep_latch import (
     halt_snapshot,
     mark_sweep_fired,
     release_claim,
-    sweep_already_fired,
+    sweep_already_fired_for,
 )
 from src.live.runtime.liveness import write_heartbeat
 from src.live.runtime.scheduler import Job
@@ -80,6 +81,11 @@ _RUNNER_TRIP_SOURCE = "file"
 #: knob, NOT a user-authorized safety limit, so it lives on the runner (not the
 #: mandate, which carries only trading limits).
 _DEFAULT_MARKET_WATCH_MS = 60_000
+
+#: How often (seconds) a long in-flight tick refreshes the liveness heartbeat.
+#: Well under ``liveness.DEFAULT_STALENESS_MS`` (90s) so an agent turn that
+#: outlasts the staleness window never makes a live runner look dead.
+_DEFAULT_HEARTBEAT_INTERVAL_S = 30.0
 
 # ---- Injected dependency contracts (duck-typed; coded blind against R1/R3/R4) -
 
@@ -324,6 +330,7 @@ class LiveRunner:
         submit_fn: SubmitCallable | None = None,
         flatten_fn: FlattenFn = flatten_and_cancel,
         heartbeat_fn: HeartbeatFn = write_heartbeat,
+        heartbeat_interval_s: float = _DEFAULT_HEARTBEAT_INTERVAL_S,
         job_store: JobStore | None = None,
         triggers: list[Trigger] | None = None,
         market_watch_ms: int = _DEFAULT_MARKET_WATCH_MS,
@@ -363,6 +370,10 @@ class LiveRunner:
             heartbeat_fn: Liveness writer (defaults to
                 :func:`src.live.runtime.liveness.write_heartbeat`). Called every
                 tick and every loop iteration, keyed by :attr:`runner_id`.
+            heartbeat_interval_s: How often (seconds) a long in-flight tick
+                refreshes the heartbeat so an agent turn longer than the
+                liveness staleness window still reads as alive. Non-positive
+                values fall back to the default.
             job_store: Durable job store (R1) loaded on :meth:`run_loop` start for
                 resume-via-recompute. ``None`` (default) constructs the default
                 store lazily inside :meth:`run_loop`.
@@ -391,13 +402,20 @@ class LiveRunner:
         self._submit_fn = submit_fn
         self._flatten_fn = flatten_fn
         self._heartbeat = heartbeat_fn
+        self._heartbeat_interval_s = (
+            heartbeat_interval_s
+            if heartbeat_interval_s > 0
+            else _DEFAULT_HEARTBEAT_INTERVAL_S
+        )
         self._job_store = job_store
         self._triggers = list(triggers or [])
         self._market_watch_ms = market_watch_ms if market_watch_ms > 0 else _DEFAULT_MARKET_WATCH_MS
         self._session_id = session_id or f"live-{broker}"
-        #: Set once the preemptive sweep has fired so a tripped channel never
-        #: flattens twice across consecutive ticks (no-retry, SPEC §8.5).
-        self._flatten_fired = False
+        #: Halt episodes this runner has already swept (or found latched /
+        #: claimed) in-process. Keyed by episode identity so a new halt episode
+        #: after a clear/re-trip re-arms the sweep in a long-running runner
+        #: (no-retry, SPEC §8.5).
+        self._swept_episodes: set[str] = set()
         # (episode, intent) pairs whose no-side-effect sweep outcome this
         # runner has already audited — see _note_sweep_recheck.
         self._sweep_recheck_audited: set[tuple[str, str]] = set()
@@ -506,7 +524,43 @@ class LiveRunner:
                 reason="reconcile flagged unsafe/ambiguous broker state",
                 audit_id=audit_id,
             ).to_dict()
+        self._surface_reconcile_deltas(report)
         return None
+
+    def _surface_reconcile_deltas(self, report: Any) -> None:
+        """Log and audit every non-matched delta on a safe reconcile report.
+
+        A safe report may still carry ``orphan_order`` deltas (a recorded
+        confirmed order the broker no longer shows). Reconciliation persists
+        broker truth over the durable baseline, erasing that record, so the
+        delta must be surfaced here or it is lost. The tick still proceeds —
+        orphan orders are not resent (no-retry, SPEC §8.5).
+        """
+        deltas = getattr(report, "deltas", None) or ()
+        for delta in deltas:
+            kind = getattr(delta, "kind", None)
+            if kind is None or kind == "matched":
+                continue
+            subject = getattr(delta, "subject", "?")
+            identity = getattr(delta, "identity", "?")
+            detail = getattr(delta, "detail", "") or ""
+            logger.warning(
+                "live reconcile delta for %s: %s %s %s — %s",
+                self.broker,
+                kind,
+                subject,
+                identity,
+                detail,
+            )
+            self._audit(
+                kind="breach",
+                outcome="blocked",
+                intent=(
+                    f"reconcile {kind} surfaced for {subject} {identity} — "
+                    "not auto-corrected"
+                ),
+                error=detail or None,
+            )
 
     async def _invoke_and_audit(self, mandate: Mandate, now: datetime) -> dict[str, Any]:
         """Invoke the agent with the pinned mandate, then audit the outcome.
@@ -519,6 +573,7 @@ class LiveRunner:
             The tick result dict.
         """
         prompt = _pin_mandate_prompt(self.broker, mandate, now)
+        heartbeat_task = asyncio.create_task(self._refresh_heartbeat_loop())
         try:
             result = await self._agent_caller(self._session_id, prompt)
         except Exception as exc:
@@ -535,12 +590,18 @@ class LiveRunner:
                 reason=str(exc),
                 audit_id=audit_id,
             ).to_dict()
+        finally:
+            heartbeat_task.cancel()
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
 
         if result.get("status") == "waiting":
             return TickResult(outcome="waiting", broker=self.broker, reason="decision cadence").to_dict()
 
         audit_id = self._audit(
-            kind="order_placed",
+            kind="tick_completed",
             outcome="accepted",
             intent="autonomous tick completed",
         )
@@ -567,6 +628,12 @@ class LiveRunner:
         except Exception:  # noqa: BLE001 — liveness must not break trading
             logger.warning("failed to write heartbeat for %s", self.runner_id, exc_info=True)
 
+    async def _refresh_heartbeat_loop(self) -> None:
+        """Refresh the liveness heartbeat while a long tick is in flight."""
+        while True:
+            await asyncio.sleep(self._heartbeat_interval_s)
+            self._write_heartbeat(self._clock())
+
     def _halted_result(self) -> dict[str, Any]:
         """Fire the preemptive sweep, audit, and return for a halted tick.
 
@@ -574,7 +641,7 @@ class LiveRunner:
         cooperative (refuse the next order). The runner cancels every resting
         order and — per the mandate's flatten flag — flattens open positions, via
         the injected broker submit callable. The sweep submits closes at most
-        once per halt episode (``_flatten_fired`` plus the on-disk latch): a
+        once per halt episode (``_swept_episodes`` plus the on-disk latch): a
         halted channel that keeps ticking must not re-submit closes (no-retry,
         SPEC §8.5). A sweep that attempted NO broker write — reads failed, or
         the book was already flat — is not latched and re-checks on the next
@@ -625,7 +692,7 @@ class LiveRunner:
         """Cancel resting orders + (per mandate) flatten positions, exactly once.
 
         Invoked the moment the runner observes a tripped HALT. Idempotent across
-        ticks via the ``_flatten_fired`` latch so the no-retry rule (SPEC §8.5)
+        ticks via the ``_swept_episodes`` latch so the no-retry rule (SPEC §8.5)
         holds even if the halted runner keeps waking. The latch is persisted on
         disk (``sweep_latch``) so a restart with flatten orders still working
         does not replay the sweep.
@@ -645,7 +712,7 @@ class LiveRunner:
         window runs under an exclusive disk claim (``FLATTEN_CLAIM``,
         :func:`sweep_latch.claim_sweep`). A second runner process for the
         same broker cannot sweep concurrently — both would see
-        ``sweep_already_fired`` false (check-then-act) and duplicate closes.
+        ``sweep_already_fired_for`` false (check-then-act) and duplicate closes.
         When a claim is already held (another runner active, or a prior
         process crashed mid-sweep), the episode is treated as *unknowable*:
         never re-sweep, audit for operator resolution, and leave the HALT
@@ -654,7 +721,7 @@ class LiveRunner:
         explicitly — the in-process flag still protects this process, but the
         operator is told a restart may replay.
         """
-        if self._flatten_fired or self._submit_fn is None:
+        if self._submit_fn is None:
             return
         # Capture ONE coherent halt snapshot before claiming. The claim, the
         # already-fired check, the latch write and the release must all bind
@@ -663,20 +730,60 @@ class LiveRunner:
         # never ran (next runner would skip it — positions stay open).
         active_episodes, episode = halt_snapshot(self.broker)
         episode = episode or "unknown"
-        if sweep_already_fired(self.broker, episode):
-            self._flatten_fired = True
+        covered = episode in self._swept_episodes or any(
+            active in self._swept_episodes for active in active_episodes
+        )
+        if covered or sweep_already_fired_for(self.broker, active_episodes):
+            # The halt state was already swept under an active episode (e.g. a
+            # global HALT added while a latched per-broker HALT is still
+            # tripped). Extend the latch to every active episode so clearing
+            # the older sentinel cannot re-arm a duplicate sweep.
+            newly_covered = [
+                active
+                for active in active_episodes
+                if active not in self._swept_episodes
+            ]
+            self._swept_episodes.update(active_episodes or [episode])
+            if newly_covered:
+                try:
+                    mark_sweep_fired(self.broker, newly_covered)
+                except Exception as exc:  # noqa: BLE001 — persistence must not be silent
+                    logger.exception(
+                        "durable sweep latch extension failed for %s — clearing "
+                        "an older halt may replay the sweep; verify broker state",
+                        self.broker,
+                    )
+                    self._audit(
+                        kind="breach",
+                        outcome="error",
+                        intent="durable sweep latch extension failed — clearing an older halt may replay; verify broker state",
+                        error=str(exc),
+                    )
             return
         # The episode is resolved exactly once: the claim and its release in
         # ``finally`` must refer to the same one. Re-resolving at release time
         # can bind to a NEWER episode (halt cleared + re-tripped mid-sweep)
         # and delete that episode's claim — even a different process's —
         # which would unprotect a concurrent sweep of the new episode.
-        if not claim_sweep(self.broker, episode):
+        try:
+            claimed = claim_sweep(self.broker, episode)
+        except Exception as exc:  # noqa: BLE001 — claim failure must not escape run_once
+            logger.exception("preemptive sweep claim failed for %s", self.broker)
+            intent = "preemptive halt sweep claim failed — retrying on next tick"
+            if self._note_sweep_recheck(episode, intent):
+                self._audit(
+                    kind="breach",
+                    outcome="error",
+                    intent=intent,
+                    error=str(exc),
+                )
+            return
+        if not claimed:
             # Another process holds this episode's claim (or a crash left it
             # behind): the outcome is unknowable — re-sweeping could duplicate
             # a close. Claims are episode-keyed, so this never blocks a future
             # trip of the same broker.
-            self._flatten_fired = True
+            self._swept_episodes.update(active_episodes or [episode])
             logger.warning(
                 "preemptive sweep already claimed for %s — skipping (another "
                 "runner active, or a crash left FLATTEN_CLAIM behind); operator "
@@ -701,7 +808,7 @@ class LiveRunner:
             except Exception as exc:  # noqa: BLE001 — surfaced via audit, never retried
                 # Unknown failure: cancel/flatten side effects may have begun
                 # and are not retryable — latch so a restart does not replay.
-                self._flatten_fired = True
+                self._swept_episodes.update(active_episodes or [episode])
                 try:
                     mark_sweep_fired(self.broker, active_episodes)
                 except Exception as persist_exc:  # noqa: BLE001 — double failure
@@ -770,7 +877,7 @@ class LiveRunner:
                         error=detail,
                     )
                 return
-            self._flatten_fired = True
+            self._swept_episodes.update(active_episodes or [episode])
             try:
                 mark_sweep_fired(self.broker, active_episodes)
             except Exception as exc:  # noqa: BLE001 — persistence must not be silent
@@ -821,6 +928,9 @@ class LiveRunner:
             )
         except Exception:  # A trip failure must not swallow the expiry outcome.
             logger.exception("failed to trip halt on expiry for %s", self.broker)
+        # A halt tripped at startup (or on a tick) must run the preemptive
+        # sweep just like any other halt episode.
+        self._run_preemptive_sweep()
         audit_id = self._audit(
             kind="halt_tripped",
             outcome="blocked",

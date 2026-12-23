@@ -42,6 +42,11 @@ from typing import Any, Callable
 
 from src.live.audit import LiveActionEvent, write_live_action
 from src.live.mandate.store import load_mandate
+from src.live.runtime.reconcile import (
+    order_id_of,
+    position_qty_raw,
+    position_symbol,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +132,20 @@ def flatten_and_cancel(
         report["flatten_skipped_reason"] = "mandate forbids flatten (cancel-only)"
         logger.warning(
             "live preemptive sweep (broker=%s): cancel-only, flatten not permitted",
+            broker,
+        )
+        return report
+
+    if _has_phase_error(report, "read_open_orders"):
+        # Cancel-before-flatten ordering: if the open-orders read failed we do
+        # not know whether resting orders are still live, so submitting closes
+        # could fill against them and re-open exposure.
+        report["flatten_skipped_reason"] = (
+            "open-orders read failed — flatten aborted (cancel-before-flatten)"
+        )
+        logger.warning(
+            "live preemptive sweep (broker=%s): flatten aborted because the "
+            "open-orders read failed; resting orders may still be live",
             broker,
         )
         return report
@@ -229,6 +248,14 @@ def _unwrap_ok_payload(response: Any, expected_key: str) -> list[Any] | None:
     return None
 
 
+def _has_phase_error(report: dict[str, Any], phase: str) -> bool:
+    """Return whether ``report`` recorded an error for ``phase``."""
+    return any(
+        isinstance(entry, dict) and entry.get("phase") == phase
+        for entry in report.get("errors", [])
+    )
+
+
 def _cancel_resting_orders(
     broker: str,
     submit: SubmitFn,
@@ -259,7 +286,7 @@ def _cancel_resting_orders(
                 }
             )
             continue
-        order_id = order.get("order_id")
+        order_id = order_id_of(order)
         if not isinstance(order_id, str) or not order_id.strip():
             # A cancel request is keyed entirely by order_id. Without a usable
             # one the broker call is meaningless, yet a non-error envelope would
@@ -349,14 +376,15 @@ def _flatten_open_positions(
                 }
             )
             continue
-        symbol = position.get("symbol")
-        qty = _coerce_position_qty(position.get("qty"))
+        symbol = position_symbol(position)
+        raw_qty = position_qty_raw(position)
+        qty = _coerce_position_qty(raw_qty)
         if qty is None:
             report["errors"].append(
                 {
                     "phase": "flatten",
                     "symbol": symbol,
-                    "error": f"invalid or missing position qty: {position.get('qty')!r}",
+                    "error": f"invalid or missing position qty: {raw_qty!r}",
                 }
             )
             continue

@@ -229,6 +229,7 @@ class Scheduler:
         """
         self._on_fire = on_fire
         self._max_recheck_ms = max_recheck_ms
+        self._now_fn = now_fn
         self._jobs: dict[str, Job] = {}
         self._kernel = SchedulerKernel(
             now_fn=now_fn,
@@ -327,6 +328,9 @@ class Scheduler:
                 raise
             except Exception:
                 logger.error("live scheduler on_fire failed for job %s", job.id, exc_info=True)
-            keep = advance_after_fire(job, now_ms)
+            # Advance from a fresh clock read: a long on_fire that outlasts the
+            # interval must schedule the next run past its completion, not
+            # immediately re-fire against the pre-await timestamp.
+            keep = advance_after_fire(job, self._now_fn())
             if not keep:
                 self._jobs.pop(job.id, None)

@@ -47,10 +47,22 @@ from __future__ import annotations
 import json
 import logging
 import os
+import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Iterator, Mapping, Sequence
+
+try:  # POSIX advisory lock (Linux/macOS).
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
+
+try:  # Windows advisory byte-range lock.
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None  # type: ignore[assignment]
 
 from src.live.mandate.store import load_mandate
 from src.live.paths import broker_dir
@@ -59,6 +71,13 @@ logger = logging.getLogger(__name__)
 
 #: Filename of the durable last-known runtime state under the broker dir.
 _STATE_FILENAME = "runtime_state.json"
+_LOCK_FILENAME = ".runtime_state.lock"
+
+#: Field aliases accepted from broker payloads. Shared with the preemptive
+#: sweep so a payload spelled with any alias reconciles and acts alike.
+_ORDER_ID_KEYS = ("order_id", "id", "broker_order_id")
+_POSITION_QTY_KEYS = ("qty", "quantity", "position")
+_POSITION_SYMBOL_KEYS = ("symbol", "ticker")
 
 #: Schema version of the persisted runtime state document.
 RUNTIME_STATE_SCHEMA_VERSION = 1
@@ -217,6 +236,41 @@ def _client_order_id(recorded_order: Mapping[str, Any]) -> str | None:
     return None
 
 
+def order_id_of(order: Mapping[str, Any]) -> str | None:
+    """Return the broker order id from any known alias, or ``None``.
+
+    Shared by reconciliation and the preemptive sweep so a payload that spells
+    the id ``id`` or ``broker_order_id`` reconciles and cancels alike.
+    """
+    for key in _ORDER_ID_KEYS:
+        value = order.get(key)
+        if value:
+            return str(value)
+    return None
+
+
+def position_qty_raw(position: Mapping[str, Any]) -> Any:
+    """Return the raw signed quantity from any known alias, or ``None``.
+
+    Shared by reconciliation and the preemptive sweep so a payload that spells
+    the quantity ``quantity`` or ``position`` is understood by both. Callers
+    coerce and validate the raw value themselves.
+    """
+    for key in _POSITION_QTY_KEYS:
+        if key in position and position[key] is not None:
+            return position[key]
+    return None
+
+
+def position_symbol(position: Mapping[str, Any]) -> Any:
+    """Return the raw symbol value from any known alias, or ``None``."""
+    for key in _POSITION_SYMBOL_KEYS:
+        value = position.get(key)
+        if value:
+            return value
+    return None
+
+
 def _order_identity(order: Mapping[str, Any]) -> str | None:
     """Return the broker-side identity used to correlate an order across sides.
 
@@ -230,10 +284,9 @@ def _order_identity(order: Mapping[str, Any]) -> str | None:
     Returns:
         A stable identity string, or ``None`` when the order carries neither id.
     """
-    for key in ("order_id", "id", "broker_order_id"):
-        value = order.get(key)
-        if value:
-            return str(value)
+    broker_id = order_id_of(order)
+    if broker_id is not None:
+        return broker_id
     return _client_order_id(order)
 
 
@@ -250,26 +303,26 @@ def _is_confirmed(recorded_order: Mapping[str, Any]) -> bool:
     Returns:
         ``True`` when the order has a broker order id AND a non-pending status.
     """
-    has_broker_id = any(recorded_order.get(k) for k in ("order_id", "id", "broker_order_id"))
+    has_broker_id = order_id_of(recorded_order) is not None
     status = str(recorded_order.get("status", "")).lower()
     return has_broker_id and status not in ("", "pending", "submitted", "unconfirmed")
 
 
 def _position_symbol(position: Mapping[str, Any]) -> str | None:
     """Return the symbol of a position dict, or ``None`` if absent/flat."""
-    symbol = position.get("symbol") or position.get("ticker")
+    symbol = position_symbol(position)
     return str(symbol) if symbol else None
 
 
 def _position_qty(position: Mapping[str, Any]) -> float:
     """Return the signed quantity of a position dict (0.0 when absent)."""
-    for key in ("qty", "quantity", "position"):
-        if key in position and position[key] is not None:
-            try:
-                return float(position[key])
-            except (TypeError, ValueError):
-                return 0.0
-    return 0.0
+    raw = position_qty_raw(position)
+    if raw is None:
+        return 0.0
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def reconcile(
@@ -343,6 +396,20 @@ def reconcile(
         had_prior_state=had_prior_state,
     )
 
+    # Surface every non-matched delta before a safe reconcile advances the
+    # durable baseline: persisting broker truth erases an orphan order record,
+    # so the log is the only trace left for the operator.
+    for delta in report.deltas:
+        if delta.kind != DeltaKind.MATCHED:
+            logger.warning(
+                "reconcile(%s): %s delta for %s %s — %s",
+                broker,
+                delta.kind,
+                delta.subject,
+                delta.identity,
+                delta.detail,
+            )
+
     # Persist fresh last-known state ONLY on a clean reconcile. We never
     # overwrite the durable record of an unresolved ambiguity — the runner needs
     # the original recorded order to surface it to a human.
@@ -382,26 +449,33 @@ def _diff_orders(
         side via :func:`_diff_positions`; a broker order the recorded side lacks
         but is still *open* is benign and not raised.)
     """
-    broker_by_id = {
-        ident: order
-        for order in broker_orders
-        if (ident := _order_identity(order)) is not None
-    }
+    broker_by_id: dict[str, Mapping[str, Any]] = {}
+    broker_by_client_id: dict[str, Mapping[str, Any]] = {}
+    for order in broker_orders:
+        ident = _order_identity(order)
+        if ident is not None:
+            broker_by_id[ident] = order
+        broker_coid = _client_order_id(order)
+        if broker_coid is not None:
+            broker_by_client_id[broker_coid] = order
 
     deltas: list[ReconcileDelta] = []
     for recorded in recorded_orders:
         identity = _order_identity(recorded)
         coid = _client_order_id(recorded)
-        if identity is not None and identity in broker_by_id:
+        broker_order = broker_by_id.get(identity) if identity is not None else None
+        if broker_order is None and coid is not None:
+            broker_order = broker_by_client_id.get(coid)
+        if broker_order is not None:
             deltas.append(
                 ReconcileDelta(
                     kind=DeltaKind.MATCHED,
                     subject="order",
-                    identity=identity,
+                    identity=identity or (coid or "<unknown>"),
                     client_order_id=coid,
                     detail="recorded order still open on broker",
                     recorded=dict(recorded),
-                    broker=dict(broker_by_id[identity]),
+                    broker=dict(broker_order),
                 )
             )
             continue
@@ -598,11 +672,61 @@ def _persist_state(
     }
     path = _state_path(broker)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    data = json.dumps(payload, ensure_ascii=False)
+    with _state_lock(broker):
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+        )
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                # Best-effort on platforms without POSIX perms (e.g. Windows).
+                pass
+            os.replace(tmp, path)
+            _fsync_dir(path.parent)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+@contextmanager
+def _state_lock(broker: str) -> Iterator[None]:
+    """Serialize runtime-state persistence for ``broker`` across processes."""
+    path = broker_dir(broker) / _LOCK_FILENAME
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    handle = path.open("a+b")
     try:
-        os.chmod(tmp, 0o600)
+        if fcntl is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        elif msvcrt is not None:  # pragma: no cover - Windows
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        yield
+    finally:
+        try:
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            elif msvcrt is not None:  # pragma: no cover - Windows
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        finally:
+            handle.close()
+
+
+def _fsync_dir(directory: Path) -> None:
+    """Fsync a directory fd so a contained ``os.replace`` is durable."""
+    try:
+        dir_fd = os.open(directory, os.O_RDONLY)
     except OSError:
-        # Best-effort on platforms without POSIX perms (e.g. Windows).
-        pass
-    os.replace(tmp, path)
+        return
+    try:
+        os.fsync(dir_fd)
+    except OSError:
+        logger.debug("parent-dir fsync unsupported on %s", directory, exc_info=True)
+    finally:
+        os.close(dir_fd)
