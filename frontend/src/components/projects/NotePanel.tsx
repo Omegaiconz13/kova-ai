@@ -133,8 +133,14 @@ export function NotePanel({ noteId, onClose, onChanged }: { noteId: string; onCl
               onSaved={async (number, created) => {
                 setRevising(false);
                 resetComparison();
-                setNotice(t(created ? "projects.noteCreated" : "projects.noteUnchanged", { number }));
-                show(await api.getProjectNote(noteId));
+                setError(null);
+                setNotice(null);
+                try {
+                  show(await api.getProjectNote(noteId));
+                  setNotice(t(created ? "projects.noteCreated" : "projects.noteUnchanged", { number }));
+                } catch (err) {
+                  setError(errorText(err, t("projects.loadError")));
+                }
                 onChanged();
               }}
             />
