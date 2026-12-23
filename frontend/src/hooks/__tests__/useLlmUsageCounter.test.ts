@@ -92,18 +92,18 @@ describe("useLlmUsageCounter", () => {
     expect(result.current.calls).toBe(2);
   });
 
-  it("dedupes a replayed call_index and keeps a relayed frame without one separate", () => {
+  it("counts relayed subagent frames by call_index and dedupes replays", () => {
     const { result } = renderHook(() => useLlmUsageCounter());
 
     act(() => result.current.record("A", 1, { ...DELTA_1, call_index: 1 }));
     act(() => result.current.record("A", 1, { ...DELTA_2, call_index: 2 }));
     act(() => result.current.record("A", 1, { ...DELTA_1, call_index: 1 }));
-    act(() => result.current.record("A", 1, { ...DELTA_1, purpose: "subagent" }));
-    act(() => result.current.record("A", 1, { ...DELTA_1, purpose: "subagent" }));
+    act(() => result.current.record("A", 1, { ...DELTA_1, call_index: 3, purpose: "subagent" }));
+    act(() => result.current.record("A", 1, { ...DELTA_1, call_index: 4, purpose: "subagent" }));
 
-    expect(result.current.input).toBe(400);
-    expect(result.current.output).toBe(180);
-    expect(result.current.calls).toBe(3);
+    expect(result.current.input).toBe(500);
+    expect(result.current.output).toBe(230);
+    expect(result.current.calls).toBe(4);
   });
 
   it("falls back to iter when call_index is not a valid count", () => {
