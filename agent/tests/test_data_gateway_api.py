@@ -31,7 +31,7 @@ def test_bar_requests_reject_unknown_intervals_and_local_symbols():
         assert model(codes=["AAPL.US"], start_date="2026-01-02", end_date="2026-01-03", interval="1m").interval == "1m"
 
 
-def test_stream_route_validates_before_response_and_defers_subscription(monkeypatch, tmp_path):
+def test_stream_route_reserves_capacity_before_response(monkeypatch, tmp_path):
     import asyncio
     from dataclasses import replace
     from types import SimpleNamespace
@@ -42,13 +42,13 @@ def test_stream_route_validates_before_response_and_defers_subscription(monkeypa
 
     created = []
 
-    class RecordingHub(StreamHub):
-        def __init__(self, gateway):
-            super().__init__(gateway)
-            created.append(self)
-
     async def no_feed(*args):
         await asyncio.Future()
+
+    class RecordingHub(StreamHub):
+        def __init__(self, gateway):
+            super().__init__(gateway, crypto_feed=no_feed, snapshot_feed=no_feed)
+            created.append(self)
 
     config = replace(Config(tmp_path), stream_clients=1)
     monkeypatch.setattr(api, "StreamHub", RecordingHub)
@@ -65,12 +65,9 @@ def test_stream_route_validates_before_response_and_defers_subscription(monkeypa
     async def run():
         response = await endpoint(request, topics="crypto:BTC-USDT")
         hub = created[0]
-        hub.crypto_feed = no_feed
-        hub.snapshot_feed = no_feed
-        assert hub.status()["clients"] == 0 and not hub.channels
+        assert hub.status()["clients"] == 1 and hub.channels
         chunk = await anext(response.body_iterator)
         assert "retry:" in chunk
-        assert hub.status()["clients"] == 1 and hub.channels
         await response.body_iterator.aclose()
         assert hub.status()["clients"] == 0 and not hub.channels
 

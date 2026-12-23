@@ -77,11 +77,11 @@ def register_gateway_routes(app: FastAPI, require_auth: Callable):
         try:
             parsed = [Topic.parse(topic) for topic in topics.split(",")]
             manager = get_hub()
-            manager.validate(parsed)
+            listener = manager.subscribe(parsed)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         return StreamingResponse(
-            manager.stream(parsed, request.is_disconnected),
+            manager.stream(listener, request.is_disconnected),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

@@ -211,6 +211,7 @@ class StreamHub:
         # Only two synchronous acquisitions may occupy the shared async executor.
         # Remaining topics wait as cancellable tasks, not blocked OS threads.
         self.acquisitions = asyncio.Semaphore(2)
+        self.session_cache: dict[tuple, tuple] = {}
 
     def validate(self, topics):
         topics = tuple(dict.fromkeys(topics))
@@ -288,6 +289,65 @@ class StreamHub:
         # slot until real completion so churn cannot multiply blocked workers.
         return await asyncio.shield(future)
 
+    def _intraday_window(self, topic, now):
+        """Session-derived (start, end) dates for an intraday bar snapshot.
+
+        The latest open or completed exchange session is the start, so a long
+        holiday week does not produce an empty range and every intraday
+        interval shares the same window. Uncalendared markets fall back to a
+        seven-day lookback.
+        """
+        from zoneinfo import ZoneInfo
+
+        from src.market_data import data_market
+
+        from .calendars import exchange_today, schedule, venue_for
+
+        utc_today = now.date()
+        try:
+            market = data_market(topic.symbol)
+        except ValueError:
+            market = None
+        venue = venue_for(market, topic.symbol) if market else None
+        if market is None or market == "crypto":
+            return utc_today - timedelta(days=7), utc_today
+        local_today = exchange_today(market, now=now, venue=venue)
+        key = (market, venue, local_today)
+        if key not in self.session_cache:
+            try:
+                found = schedule(market, str(local_today - timedelta(days=20)), str(local_today), venue=venue)
+            except Exception:
+                found = None
+            if found is None:
+                self.session_cache[key] = (None, None)
+            else:
+                _, zone, frame = found
+                sessions = frame.index
+                is_today = len(sessions) > 0 and sessions[-1].date() == local_today
+                today_open = None
+                if is_today:
+                    open_at = frame["open"].iloc[-1]
+                    if hasattr(open_at, "to_pydatetime"):
+                        open_at = open_at.to_pydatetime()
+                    if open_at.tzinfo is None:
+                        open_at = open_at.replace(tzinfo=ZoneInfo(zone))
+                    today_open = open_at
+                earlier = sessions[:-1] if is_today else sessions
+                last_before = earlier[-1].date() if len(earlier) else None
+                self.session_cache[key] = (today_open, last_before)
+        today_open, last_before = self.session_cache[key]
+        if today_open is not None and now >= today_open:
+            start = local_today
+        elif last_before is not None:
+            start = last_before
+        else:
+            start = local_today - timedelta(days=7)
+        return start, local_today
+
+    def _intraday_snapshot(self, topic):
+        start, end = self._intraday_window(topic, datetime.now(timezone.utc))
+        return self._bar_snapshot(topic, end, (end - start).days)
+
     def _bar_snapshot(self, topic, today, days):
         from backtest.loaders.base import resample_bars, source_interval
 
@@ -321,17 +381,11 @@ class StreamHub:
                     await self._hybrid(topic)
                     return
                 if topic.kind == "bars":
-                    today = datetime.now(timezone.utc).date()
                     if topic.interval in {"1m", "5m", "15m", "30m", "1H", "4H"}:
-                        days = 4 if topic.interval == "1m" else 7
+                        value = await self._acquire(self._intraday_snapshot, topic)
                     else:
-                        days = 40
-                    value = await self._acquire(
-                        self._bar_snapshot,
-                        topic,
-                        today,
-                        days,
-                    )
+                        today = datetime.now(timezone.utc).date()
+                        value = await self._acquire(self._bar_snapshot, topic, today, 40)
                     value.setdefault("gateway", {}).update({"quality": "historical_bars", "transport": "rest_poll"})
                 else:
                     value = await self._acquire(
@@ -440,10 +494,10 @@ class StreamHub:
             await self.unsubscribe(listener)
 
     async def stream(self, topics, disconnected):
-        """Subscribe only when iteration begins; release on close."""
+        """Yield events for a reserved listener, or subscribe when iteration begins."""
         from contextlib import aclosing
 
-        listener = self.subscribe(topics)
+        listener = topics if isinstance(topics, Listener) else self.subscribe(topics)
         async with aclosing(self.events(listener, disconnected)) as events:
             async for chunk in events:
                 yield chunk
