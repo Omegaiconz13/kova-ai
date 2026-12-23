@@ -39,7 +39,7 @@ export function parseHoldings(text: string): ShannonHolding[] | null {
   if (!text.trim() || lines.length > 2000) return null;
   const holdings: ShannonHolding[] = [];
   for (const line of lines) {
-    const fields = line.trim().split(/[,，\s]+/);
+    const fields = line.trim().split(/[,，\s]+/).filter(Boolean);
     if (fields.length > 2 || !/^\d{6}\.(SH|SZ|BJ)$/i.test(fields[0])) return null;
     const code = fields[0].toUpperCase();
     if (/^(000\d{3}\.SH|399\d{3}\.SZ|899\d{3}\.BJ)$/.test(code)) return null;
