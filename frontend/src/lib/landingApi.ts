@@ -427,7 +427,7 @@ export async function fetchLandingQuotes(
     volume: quote.volume != null ? Number(quote.volume) : undefined,
     spark: Array.isArray(quote.spark) ? quote.spark.map(Number).filter(Number.isFinite) : [],
     live: Boolean(quote.live),
-    source: quote.source ?? raw.source ?? "lse-data",
+    source: quote.source ?? raw.source ?? "kova",
     updated_at: quote.updatedAt ? Math.floor(quote.updatedAt / 1000) : undefined,
     updatedAt: quote.updatedAt ?? undefined,
   }));
@@ -439,7 +439,7 @@ export async function fetchLandingQuotes(
 
   return {
     ok: Boolean(raw.ok) && quotes.length > 0,
-    source: raw.source ?? "lse-data",
+    source: raw.source ?? "kova",
     quotes,
     errors,
     needsApiKey: Boolean(raw.needsApiKey),

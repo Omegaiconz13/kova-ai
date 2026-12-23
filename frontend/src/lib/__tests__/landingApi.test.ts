@@ -215,6 +215,21 @@ describe("fetchLandingQuotes", () => {
       message: "Key required",
     });
   });
+
+  it("defaults a missing source to the unified Kova feed instead of LSE Data", async () => {
+    routeFetch({
+      "/api/markets/quotes*": () =>
+        jsonResponse({
+          ok: true,
+          quotes: { SPY: { price: 512.34, pct: 0.42, spark: [510, 512.34], live: true } },
+          errors: {},
+          needsApiKey: false,
+        }),
+    });
+    const response = await fetchLandingQuotes(["SPY"]);
+    expect(response.source).toBe("kova");
+    expect(response.quotes[0]?.source).toBe("kova");
+  });
 });
 
 describe("options payoff", () => {

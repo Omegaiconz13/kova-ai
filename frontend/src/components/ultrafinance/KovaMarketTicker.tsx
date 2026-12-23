@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Ticker } from './ticker'
 import { UltraFinanceTheme } from './theme'
 import type { Market, MarketCategory } from './types'
 import { theme } from '@/lib/terminal-theme'
-import { bareSymbol, fallbackQuote, loadQuotes, symbolMeta, type Quote } from '@/lib/velaKovaMarket'
+import { bareSymbol, loadQuotes, symbolMeta, type Quote } from '@/lib/velaKovaMarket'
 import { symbolIconUrl } from '@/lib/velaKovaIcons'
 
 /** Symbols shown on the landing strip: crypto, US mega-caps, the S&P 500 ETF, FX and gold. */
@@ -71,24 +71,49 @@ function quoteToMarket(symbol: string, quote: Quote): Market {
   }
 }
 
+function isLiveQuote(quote: Quote | undefined): quote is Quote {
+  return Boolean(quote && quote.live && quote.source !== 'simulated')
+}
+
 function buildMarkets(quotes: Record<string, Quote>): Market[] {
-  return TICKER_SYMBOLS.map((symbol) => quoteToMarket(symbol, quotes[symbol] ?? fallbackQuote(symbol)))
+  return TICKER_SYMBOLS.flatMap((symbol) => {
+    const quote = quotes[symbol]
+    return isLiveQuote(quote) ? [quoteToMarket(symbol, quote)] : []
+  })
 }
 
 /** Scrolling market band for the landing page, wired to Kova's shared quote loader. */
 export function KovaMarketTicker({ className }: { className?: string }) {
   const navigate = useNavigate()
-  const [markets, setMarkets] = useState<Market[]>(() => buildMarkets({}))
+  const [markets, setMarkets] = useState<Market[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const quotesRef = useRef<Record<string, Quote>>({})
 
   useEffect(() => {
     let cancelled = false
+    const apply = (partial: Record<string, Quote>) => {
+      if (cancelled) return
+      let changed = false
+      for (const [symbol, quote] of Object.entries(partial)) {
+        if (isLiveQuote(quote)) {
+          quotesRef.current[symbol] = quote
+          changed = true
+        }
+      }
+      if (!changed) return
+      const next = buildMarkets(quotesRef.current)
+      if (next.length) setMarkets(next)
+    }
     const refresh = () => {
-      void loadQuotes([...TICKER_SYMBOLS])
+      void loadQuotes([...TICKER_SYMBOLS], { onUpdate: apply })
         .then((quotes) => {
-          if (!cancelled) setMarkets(buildMarkets(quotes))
+          apply(quotes)
         })
         .catch(() => {
           /* keep the previous strip on a transient quote error */
+        })
+        .finally(() => {
+          if (!cancelled) setLoaded(true)
         })
     }
     refresh()
@@ -99,12 +124,27 @@ export function KovaMarketTicker({ className }: { className?: string }) {
     }
   }, [])
 
+  if (!markets.length) {
+    return (
+      <UltraFinanceTheme theme={theme} className={className}>
+        <div
+          className="flex h-9 shrink-0 items-center border-b border-line-1 bg-page px-4 text-xs text-ink opacity-60"
+          data-source="kova"
+          role="status"
+        >
+          {loaded ? 'Markets unavailable' : 'Loading markets…'}
+        </div>
+      </UltraFinanceTheme>
+    )
+  }
+
   return (
     <UltraFinanceTheme theme={theme} className={className}>
       <Ticker
         markets={markets}
         onSelect={(market) => navigate(`/charts?symbol=${encodeURIComponent(market.symbol)}`)}
         className="bg-page"
+        data-source="kova"
       />
     </UltraFinanceTheme>
   )
