@@ -7,7 +7,7 @@ export function Faq({ summary }: { summary: LiveResource<LandingSummary> }) {
   const counts = summary.data?.counts;
   const dataSources = counts?.data_sources;
   const engines = counts?.engines;
-  const mcpTools = counts?.mcp_tools ?? 76;
+  const mcpTools = counts?.mcp_tools ?? 84;
   const marketCount =
     dataSources && engines
       ? `It includes ${dataSources} data sources and ${engines} backtest engines, plus an options portfolio engine.`
@@ -60,9 +60,8 @@ export function Faq({ summary }: { summary: LiveResource<LandingSummary> }) {
     <section className="landing-section" id="faq" aria-labelledby="faq-title">
       <div className="landing-wrap">
         <ScrollReveal className="section-head">
-          <span className="landing-kicker">Questions</span>
           <h2 id="faq-title" className="landing-h2">
-            How Kova handles trading, data and cost
+            Know what runs and what it costs
           </h2>
           <p className="landing-lede">
             Answers on live trading, local data, markets, licensing and pricing.

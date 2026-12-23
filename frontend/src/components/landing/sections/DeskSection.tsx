@@ -175,9 +175,12 @@ export function DeskSection({ catalog }: DeskSectionProps) {
     <section className="landing-section" id="desk" aria-labelledby="desk-title" ref={sectionRef}>
       <div className="landing-wrap">
         <ScrollReveal className="section-head">
-          <span className="landing-kicker">The Desk</span>
           <h2 id="desk-title" className="landing-h2">
-            Bundled workflows and specialist roles
+            {templateItems.length > 0
+              ? templateItems.length +
+                (templateItems.length === 1 ? " workflow" : " workflows") +
+                ", each with its own specialists"
+              : "Workflows, each with its own specialists"}
           </h2>
           <p className="landing-lede">
             Pick a workflow, inspect its topology, and see the specialist roles it can call.

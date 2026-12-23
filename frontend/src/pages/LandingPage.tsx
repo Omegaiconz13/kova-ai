@@ -62,7 +62,7 @@ export function LandingPage() {
       </a>
       <LandingNav />
       <main id="main">
-        <Hero summary={summary} />
+        <Hero summary={summary} quotes={quotes} />
         <LiveQuoteTape quotes={quotes} />
         <EvidenceField alphas={alphas} readiness={readiness} templates={templates} />
         <GroundTruth capabilities={capabilities} dataSources={dataSources} readiness={readiness} />

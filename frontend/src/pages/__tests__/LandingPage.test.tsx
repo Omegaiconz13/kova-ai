@@ -311,7 +311,7 @@ afterAll(() => {
 });
 
 describe("LandingPage", () => {
-  it("renders the centered Aligned Axis hero with live counts and the primary CTA", async () => {
+  it("renders the hero claim beside the live chart artifact with live counts and the primary CTA", async () => {
     renderLanding();
 
     expect(
@@ -319,7 +319,7 @@ describe("LandingPage", () => {
     ).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /launch the agent/i })[0]).toHaveAttribute("href", "/app");
     expect(screen.queryByRole("link", { name: /open the terminal/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/self-hosted research terminal/i)).toBeInTheDocument();
+    expect(document.querySelector(".landing-kicker")).not.toBeInTheDocument();
     expect(screen.queryByText(/contour desk/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/not live data/i)).not.toBeInTheDocument();
 
@@ -332,9 +332,19 @@ describe("LandingPage", () => {
     expect(await within(proof).findByText("API v0.1.20")).toBeInTheDocument();
 
     expect(document.querySelector(".hero-copy")).toBeInTheDocument();
-    expect(document.querySelector(".hero-artifact")).not.toBeInTheDocument();
+    const artifact = document.querySelector(".hero-artifact") as HTMLElement | null;
+    expect(artifact).toBeInTheDocument();
+    expect(within(artifact as HTMLElement).getByText("SPY")).toBeInTheDocument();
+    expect(within(artifact as HTMLElement).getByText("512.34")).toBeInTheDocument();
+    expect(within(artifact as HTMLElement).getByText("+0.42%")).toBeInTheDocument();
+    expect(
+      within(artifact as HTMLElement).getByRole("img", { name: /price history for spy/i }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(artifact as HTMLElement).getByRole("button", { name: "BTCUSDT" }));
+    expect(within(artifact as HTMLElement).getByText("64,210.50")).toBeInTheDocument();
+    expect(within(artifact as HTMLElement).getByText("-1.20%")).toBeInTheDocument();
     expect(document.querySelector("#tape .tradingview-widget-container")).toBeInTheDocument();
-    expect(document.querySelector(".hero-motion-bg video")).toBeInTheDocument();
+    expect(document.querySelector(".hero-motion-bg")).not.toBeInTheDocument();
   }, 30000);
 
   it("renders evidence, ground truth, desk, options, clean install, open source and FAQ from live data", async () => {
@@ -464,11 +474,10 @@ describe("LandingPage", () => {
     expect(await screen.findByText("Momentum 001")).toBeInTheDocument();
     expect(await screen.findByText("Long Call expiry payoff")).toBeInTheDocument();
     expect(document.querySelector(".hero-copy")).toBeInTheDocument();
-    expect(document.querySelector(".hero-artifact")).not.toBeInTheDocument();
+    expect(document.querySelector(".hero-artifact")).toBeInTheDocument();
     expect(document.querySelector("#tape .tape-static")).toBeInTheDocument();
     expect(document.querySelector("#tape .tradingview-widget-container")).not.toBeInTheDocument();
-    expect(document.querySelector(".hero-motion-bg img")).toBeInTheDocument();
-    expect(document.querySelector(".hero-motion-bg video")).not.toBeInTheDocument();
+    expect(document.querySelector(".hero-motion-bg")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /pause market tape/i })).not.toBeInTheDocument();
   }, 30000);
 });

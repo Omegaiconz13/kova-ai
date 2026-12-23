@@ -79,13 +79,11 @@ export function GroundTruth({ capabilities, dataSources, readiness }: GroundTrut
     <section className="landing-section" id="ground" aria-labelledby="ground-title">
       <div className="landing-wrap">
         <ScrollReveal className="section-head">
-          <span className="landing-kicker">Ground truth</span>
           <h2 id="ground-title" className="landing-h2">
-            Coverage by market and source
+            Know which source covers each market
           </h2>
           <p className="landing-lede">
-            Data sources and configured coverage for each market. The matrix shows which sources
-            cover each market. Readiness shows which universes can run now.
+            See which sources cover each market and which universes can run now.
           </p>
         </ScrollReveal>
 

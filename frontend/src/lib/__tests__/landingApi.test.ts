@@ -103,7 +103,7 @@ describe("fetchLandingSummary", () => {
       desk_roles: null,
       desk_templates: 2,
       broker_connectors: 2,
-      mcp_tools: 76,
+      mcp_tools: 84,
       ui_languages: 11,
     });
     expect(summary.desk_templates.map((template) => template.title)).toEqual([

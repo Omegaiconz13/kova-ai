@@ -60,13 +60,12 @@ export function CleanInstall({ state }: { state: LiveResource<CleanInstallState>
     <section className="landing-section" id="clean" aria-labelledby="clean-title">
       <div className="landing-wrap">
         <ScrollReveal className="section-head">
-          <span className="landing-kicker">Local state</span>
           <h2 id="clean-title" className="landing-h2">
-            Portfolio, accounts and connections
+            See what is already on disk
           </h2>
           <p className="landing-lede">
-            Read from the local endpoints on this machine. Connect a broker or import a CSV in the
-            app to populate them.
+            Read from the local endpoints on this machine; connect a broker or import a CSV to
+            populate them.
           </p>
         </ScrollReveal>
 

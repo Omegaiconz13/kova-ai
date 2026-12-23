@@ -32,7 +32,7 @@ const INSTALL_TABS = [
     label: "MCP",
     lines: ["vibe-trading-mcp", "# or: vibe-trading-mcp --transport http"],
     copy: "vibe-trading-mcp",
-    note: "76 MCP tools over stdio by default. HTTP transport listens on 127.0.0.1:9200/mcp.",
+    note: "84 MCP tools over stdio by default. HTTP transport listens on 127.0.0.1:9200/mcp.",
   },
 ];
 
@@ -78,6 +78,8 @@ export function OpenSource({ summary }: { summary: LiveResource<LandingSummary> 
   const version = summary.data?.service.version;
   const facts = [
     { value: "MIT", label: "Open-source licence" },
+    { value: "Self-hosted", label: "Runs on your machine" },
+    { value: "Paper first", label: "Shadow and paper accounts" },
     { value: counts?.ui_languages ?? "—", label: "UI languages" },
     { value: counts?.mcp_tools ?? "—", label: "MCP tools" },
     { value: counts?.alphas ?? "—", label: "Alphas in the library" },
@@ -87,13 +89,11 @@ export function OpenSource({ summary }: { summary: LiveResource<LandingSummary> 
     <section className="landing-section" id="open" aria-labelledby="open-title">
       <div className="landing-wrap">
         <ScrollReveal className="section-head">
-          <span className="landing-kicker">Open source</span>
           <h2 id="open-title" className="landing-h2">
             Run Kova on your machine
           </h2>
           <p className="landing-lede">
-            Kova is open source under MIT. Clone it, add a model provider key, and keep your data on
-            your machine.
+            Kova is open source under MIT; clone it, add a model provider key and keep your data.
           </p>
         </ScrollReveal>
 

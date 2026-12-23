@@ -284,18 +284,14 @@ export function EvidenceField({ alphas, readiness, templates }: EvidenceFieldPro
       : null;
 
   return (
-    <section className="landing-section" id="evidence" aria-labelledby="evidence-title">
+    <section className="landing-section" id="evidence" aria-labelledby="evidence-title" data-signature data-own>
       <div className="landing-wrap">
         <ScrollReveal className="section-head">
-          <span className="landing-kicker">The library</span>
           <h2 id="evidence-title" className="landing-h2">
             Every alpha has a horizon
           </h2>
           <p className="landing-lede">
-            Each alpha is a rule with a clock: a decay horizon that says how long its signal stays
-            live, and a warm-up that says how much history it needs before the first bar counts.
-            The ridges map every alpha in view across five zoo families on a log scale, from one
-            bar to a year.
+            Each alpha is a rule with a clock: a decay horizon and a warm-up.
           </p>
         </ScrollReveal>
 
@@ -572,8 +568,8 @@ export function EvidenceField({ alphas, readiness, templates }: EvidenceFieldPro
                   </div>
                 </div>
                 <p className="ev-inspector-note">
-                  Decay horizon is how many bars a signal stays live; warm-up is the history the
-                  zoo needs before its first valid bar.
+                  Decay horizon is how long a signal stays live; warm-up is the history it needs
+                  first.
                 </p>
               </>
             ) : (
@@ -666,7 +662,7 @@ export function EvidenceField({ alphas, readiness, templates }: EvidenceFieldPro
 
           <div className="ev-comp-col">
             <div className="ev-card-head">
-              <h3 className="ev-card-title">Universe readiness</h3>
+              <h3 className="ev-card-title">Universes in view</h3>
               <span className="ev-card-meta">
                 {universeRows.length > 0 ? countLabel(universeRows.length, "universe") : "—"}
               </span>

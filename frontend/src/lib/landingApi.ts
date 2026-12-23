@@ -392,7 +392,7 @@ export async function fetchLandingSummary(signal?: AbortSignal): Promise<Landing
       desk_roles: null,
       desk_templates: catalogValue ? templates.length : null,
       broker_connectors: connectionsValue ? connectors.size : null,
-      mcp_tools: 76,
+      mcp_tools: 84,
       ui_languages: 11,
     },
     desk_templates: templates,

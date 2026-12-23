@@ -175,13 +175,12 @@ export function OptionsSection() {
     <section className="landing-section" id="options" aria-labelledby="options-title" ref={sectionRef}>
       <div className="landing-wrap">
         <ScrollReveal className="section-head">
-          <span className="landing-kicker">Options Lab</span>
           <h2 id="options-title" className="landing-h2">
-            Options payoff and Greeks
+            See the payoff before you buy
           </h2>
           <p className="landing-lede">
-            Pick a preset to see the Black-Scholes expiry payoff, portfolio Greeks and Spot × IV
-            grid computed by the backend.
+            Pick a preset to see the expiry payoff, portfolio Greeks and Spot × IV grid from the
+            backend.
           </p>
         </ScrollReveal>
 
