@@ -14,13 +14,52 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX platforms
     fcntl = None  # type: ignore[assignment]
 
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX platforms
+    msvcrt = None  # type: ignore[assignment]
+
 _DOTENV_WRITE_LOCK = threading.Lock()
+
+
+def _lock_fd(fd: int) -> bool:
+    """Acquire an exclusive advisory lock on *fd*; False if unavailable."""
+    if fcntl is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            return True
+        except OSError:
+            return False
+    if msvcrt is not None:
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            return True
+        except OSError:
+            return False
+    return False
+
+
+def _unlock_fd(fd: int) -> None:
+    """Release the advisory lock acquired by :func:`_lock_fd`."""
+    if fcntl is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        return
+    if msvcrt is not None:
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
 
 
 @contextmanager
 def _file_lock(path: Path) -> Iterator[None]:
     """Serialize a read-modify-write across processes via a ``.lock`` sidecar."""
-    if fcntl is None:
+    if fcntl is None and msvcrt is None:
         yield
         return
     lock_path = path.with_name(f"{path.name}.lock")
@@ -29,18 +68,16 @@ def _file_lock(path: Path) -> Iterator[None]:
     except OSError:
         yield
         return
+    locked = False
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-        except OSError:
-            yield
-            return
-        try:
-            yield
-        finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+        locked = _lock_fd(fd)
+        yield
     finally:
-        os.close(fd)
+        try:
+            if locked:
+                _unlock_fd(fd)
+        finally:
+            os.close(fd)
 
 
 def _fsync_directory(path: Path) -> None:
