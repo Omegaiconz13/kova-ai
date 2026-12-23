@@ -18,6 +18,7 @@ from src.scheduling import inbox as i, inbox_worker as w
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
     monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path))
+    w._EMIT_FAILURES.clear()
 
 
 def rule(**kwargs):
@@ -389,6 +390,37 @@ def test_complete_requeues_ticket_when_post_run_writes_keep_failing(monkeypatch)
         row = db.execute("SELECT * FROM tickets WHERE id=?", (key,)).fetchone()
     monkeypatch.setattr(w, "_run", lambda *_: {"AAPL.US": {"return_pct": 1.0}})
     real_db = i._db
+    failing = w._WRITE_ATTEMPTS
+    writes = []
+
+    def busy_db(write=False):
+        if write:
+            writes.append(1)
+            if len(writes) <= failing:
+                raise sqlite3.OperationalError("database is locked")
+        return real_db(write=write)
+
+    monkeypatch.setattr(w, "_db", busy_db)
+    monkeypatch.setattr(w, "_WRITE_RETRY_DELAY", 0)
+
+    w._complete(row)
+
+    with i._db() as db:
+        saved = db.execute("SELECT state,reason,result,tries FROM tickets WHERE id=?", (key,)).fetchone()
+    assert len(writes) == failing + 1
+    assert saved["state"] == "queued"
+    assert saved["reason"] == "manual"
+    assert saved["result"] == "null"
+    assert saved["tries"] == 1
+
+
+def test_complete_records_delivery_failure_when_requeue_write_also_fails(monkeypatch):
+    key = i.submit(i.Request(kind="research", symbol="AAPL.US", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute("UPDATE tickets SET state='running',tries=1 WHERE id=?", (key,))
+        row = db.execute("SELECT * FROM tickets WHERE id=?", (key,)).fetchone()
+    monkeypatch.setattr(w, "_run", lambda *_: {"AAPL.US": {"return_pct": 1.0}})
+    real_db = i._db
     failing = w._WRITE_ATTEMPTS * 2
     writes = []
 
@@ -405,11 +437,40 @@ def test_complete_requeues_ticket_when_post_run_writes_keep_failing(monkeypatch)
     w._complete(row)
 
     with i._db() as db:
-        saved = db.execute("SELECT state,result,tries FROM tickets WHERE id=?", (key,)).fetchone()
+        saved = db.execute("SELECT state,reason,result FROM tickets WHERE id=?", (key,)).fetchone()
     assert len(writes) == failing + 1
-    assert saved["state"] == "queued"
+    assert saved["state"] == "failed"
+    assert saved["reason"] == "result_delivery_failed"
     assert saved["result"] == "null"
-    assert saved["tries"] == 1
+
+
+def test_complete_records_delivery_failure_after_tries_cap(monkeypatch):
+    key = i.submit(i.Request(kind="research", symbol="AAPL.US", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute("UPDATE tickets SET state='running',tries=2 WHERE id=?", (key,))
+        row = db.execute("SELECT * FROM tickets WHERE id=?", (key,)).fetchone()
+    monkeypatch.setattr(w, "_run", lambda *_: {"AAPL.US": {"return_pct": 1.0}})
+    real_db = i._db
+    writes = []
+
+    def flaky_db(write=False):
+        if write:
+            writes.append(1)
+            if len(writes) <= w._WRITE_ATTEMPTS:
+                raise sqlite3.OperationalError("database is locked")
+        return real_db(write=write)
+
+    monkeypatch.setattr(w, "_db", flaky_db)
+    monkeypatch.setattr(w, "_WRITE_RETRY_DELAY", 0)
+
+    w._complete(row)
+
+    with i._db() as db:
+        saved = db.execute("SELECT state,reason,result FROM tickets WHERE id=?", (key,)).fetchone()
+    assert len(writes) == w._WRITE_ATTEMPTS + 1
+    assert saved["state"] == "failed"
+    assert saved["reason"] == "result_delivery_failed"
+    assert saved["result"] == "null"
 
 
 def test_emit_skips_malformed_result_and_continues():
@@ -450,6 +511,61 @@ def test_emit_marks_malformed_row_out_of_outbox_once(monkeypatch):
         emitted = db.execute("SELECT emitted FROM tickets WHERE id=?", (bad,)).fetchone()[0]
     assert emitted == -1
     assert len(logged) == 1
+
+
+def test_emit_retries_transient_failure_and_delivers_all_symbols(monkeypatch):
+    i.subscribe(rule(mode="auto", source="local", topic="return_pct", symbol="AAPL.US"))
+    i.subscribe(rule(mode="auto", source="local", topic="return_pct", symbol="MSFT.US"))
+    key = i.submit(i.Request(symbol="AAPL.US", kind="research", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute(
+            "UPDATE tickets SET state='completed',result=? WHERE id=?",
+            (json.dumps({"AAPL.US": {"return_pct": 9.0}, "MSFT.US": {"return_pct": 9.0}}), key),
+        )
+    real_ingest = w.ingest
+    calls = []
+
+    def flaky_ingest(event, **kwargs):
+        calls.append(event.symbol)
+        if len(calls) == 2:
+            raise sqlite3.OperationalError("database is locked")
+        return real_ingest(event, **kwargs)
+
+    monkeypatch.setattr(w, "ingest", flaky_ingest)
+
+    w._emit()
+    with i._db() as db:
+        assert db.execute("SELECT emitted FROM tickets WHERE id=?", (key,)).fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM signals").fetchone()[0] == 1
+
+    w._emit()
+    with i._db() as db:
+        assert db.execute("SELECT emitted FROM tickets WHERE id=?", (key,)).fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM signals").fetchone()[0] == 2
+
+
+def test_emit_gives_up_after_repeated_transient_failures(monkeypatch):
+    i.subscribe(rule(mode="auto", source="local", topic="return_pct"))
+    key = i.submit(i.Request(symbol="AAPL.US", kind="research", start="2025-01-02", end="2025-12-31"))
+    with i._db(True) as db:
+        db.execute(
+            "UPDATE tickets SET state='completed',result=? WHERE id=?",
+            (json.dumps({"AAPL.US": {"return_pct": 9.0}}), key),
+        )
+
+    def locked(*_args, **_kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(w, "ingest", locked)
+
+    for _ in range(w._EMIT_ATTEMPTS - 1):
+        w._emit()
+        with i._db() as db:
+            assert db.execute("SELECT emitted FROM tickets WHERE id=?", (key,)).fetchone()[0] == 0
+    w._emit()
+    with i._db() as db:
+        assert db.execute("SELECT emitted FROM tickets WHERE id=?", (key,)).fetchone()[0] == -1
+        assert db.execute("SELECT count(*) FROM signals").fetchone()[0] == 0
 
 
 def test_worker_loop_survives_iteration_errors(monkeypatch):

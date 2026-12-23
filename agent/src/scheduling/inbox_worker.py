@@ -29,6 +29,9 @@ log = logging.getLogger(__name__)
 
 _WRITE_ATTEMPTS = 3
 _WRITE_RETRY_DELAY = 0.05
+_MAX_TRIES = 3
+_EMIT_ATTEMPTS = 5
+_EMIT_FAILURES: dict[str, int] = {}
 
 _STRATEGY = """class SignalEngine:
     def __init__(self, **kwargs):
@@ -354,9 +357,9 @@ def _complete(row, cancel=None):
                 log.exception("Research ticket %s could not record its result", row["id"])
             else:
                 time.sleep(_WRITE_RETRY_DELAY * (2 ** attempt))
-    if _retry_terminal_write(row["id"], "failed", "execution_error", "null"):
+    if (row["tries"] or 0) + 1 < _MAX_TRIES and _retry_terminal_write(row["id"], "queued", row["reason"], "null"):
         return
-    if not _retry_terminal_write(row["id"], "queued", row["reason"], "null"):
+    if not _retry_terminal_write(row["id"], "failed", "result_delivery_failed", "null"):
         log.error("Research ticket %s left running after failed terminal writes", row["id"])
 
 
@@ -405,14 +408,34 @@ def _emit():
                     ).fetchone():
                         continue
                 ingest(event, internal=True)
-        except Exception:
+        except (ValueError, TypeError, KeyError, AttributeError):
             log.exception("Could not emit result for ticket %s; removing it from the outbox", row["id"])
+            _EMIT_FAILURES.pop(row["id"], None)
             try:
                 with _db(True) as db:
                     db.execute("UPDATE tickets SET emitted=-1 WHERE id=?", (row["id"],))
             except Exception:
                 log.exception("Could not remove ticket %s from the outbox", row["id"])
             continue
+        except Exception:
+            attempts = _EMIT_FAILURES.get(row["id"], 0) + 1
+            if attempts < _EMIT_ATTEMPTS:
+                _EMIT_FAILURES[row["id"]] = attempts
+                log.warning("Could not emit result for ticket %s (attempt %s); will retry", row["id"], attempts)
+                continue
+            log.exception(
+                "Could not emit result for ticket %s after %s attempts; removing it from the outbox",
+                row["id"],
+                attempts,
+            )
+            _EMIT_FAILURES.pop(row["id"], None)
+            try:
+                with _db(True) as db:
+                    db.execute("UPDATE tickets SET emitted=-1 WHERE id=?", (row["id"],))
+            except Exception:
+                log.exception("Could not remove ticket %s from the outbox", row["id"])
+            continue
+        _EMIT_FAILURES.pop(row["id"], None)
         with _db(True) as db:
             db.execute("UPDATE tickets SET emitted=1 WHERE id=?", (row["id"],))
 
