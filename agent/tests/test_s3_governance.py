@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ from src.governance.ledger import (
     verify_chain_with_archives,
     verify_export,
 )
+from src.governance.manifest import build_run_manifest, diff_manifests
 
 
 # ---------------------------------------------------------------------------
@@ -381,3 +383,41 @@ def test_verify_export_accepts_string_file_path(tmp_path: Path) -> None:
     # A JSON string is still accepted.
     result_from_json = verify_export(dest.read_text(encoding="utf-8"))
     assert result_from_json.ok is True
+
+
+# ---------------------------------------------------------------------------
+# M31 — ManifestDiff.unchanged includes manifest_hash and tools_hash
+# ---------------------------------------------------------------------------
+
+
+def _manifest_kwargs() -> dict:
+    return dict(
+        run_id="run-1",
+        timestamp="2026-08-06T00:00:00.000+00:00",
+        system_prompt="You are a trading research agent.",
+        skills={"tushare": "tushare skill body v1"},
+        tool_names=["get_market_data", "backtest"],
+        package_versions={"numpy": "2.4.4"},
+        extra={"provider": "openrouter"},
+    )
+
+
+def test_manifest_diff_unchanged_considers_manifest_hash() -> None:
+    baseline = build_run_manifest(**_manifest_kwargs())
+    tampered = dataclasses.replace(baseline, manifest_hash="sha256:" + "0" * 64)
+
+    diff = diff_manifests(baseline, tampered)
+    assert diff.manifest_hash_changed is True
+    assert diff.unchanged is False
+
+
+def test_manifest_diff_unchanged_considers_tools_hash() -> None:
+    baseline = build_run_manifest(**_manifest_kwargs())
+    tampered = dataclasses.replace(
+        baseline,
+        tools=dataclasses.replace(baseline.tools, tools_hash="sha256:" + "0" * 64),
+    )
+
+    diff = diff_manifests(baseline, tampered)
+    assert diff.unchanged is False
+    assert diff.tools_hash_changed is True
