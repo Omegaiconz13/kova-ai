@@ -132,6 +132,7 @@ class _FakeRunResult:
     stdout: str = ""
     stderr: str = ""
     artifacts: dict = field(default_factory=dict)
+    timed_out: bool = False
 
 
 def _run_tool(run_dir: Path, result: _FakeRunResult) -> dict:
