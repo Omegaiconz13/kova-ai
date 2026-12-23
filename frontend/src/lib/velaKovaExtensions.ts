@@ -43,6 +43,12 @@ function num(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function finiteNumber(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function inputNumber(inputs: Record<string, InputValue>, key: string, fallback: number): number {
   return num(inputs[key], fallback);
 }
@@ -52,7 +58,7 @@ function inputBool(inputs: Record<string, InputValue>, key: string, fallback: bo
   return typeof value === "boolean" ? value : fallback;
 }
 
-function sma(values: number[], period: number): Array<number | null> {
+export function sma(values: number[], period: number): Array<number | null> {
   const out: Array<number | null> = new Array(values.length).fill(null);
   let sum = 0;
   for (let i = 0; i < values.length; i += 1) {
@@ -63,7 +69,7 @@ function sma(values: number[], period: number): Array<number | null> {
   return out;
 }
 
-function ema(values: number[], period: number): Array<number | null> {
+export function ema(values: number[], period: number): Array<number | null> {
   const out: Array<number | null> = new Array(values.length).fill(null);
   if (!values.length) return out;
   const k = 2 / (period + 1);
@@ -76,7 +82,7 @@ function ema(values: number[], period: number): Array<number | null> {
   return out;
 }
 
-function rsiSeries(closes: number[], period: number): Array<number | null> {
+export function rsiSeries(closes: number[], period: number): Array<number | null> {
   const out: Array<number | null> = new Array(closes.length).fill(null);
   if (closes.length <= period) return out;
   let gain = 0;
@@ -206,7 +212,7 @@ interface RenkoBrick {
   direction: 1 | -1;
 }
 
-function computeRenko(bars: readonly OHLCV[], brickPct: number, minBrickSize = 0): RenkoBrick[] {
+export function computeRenko(bars: readonly OHLCV[], brickPct: number, minBrickSize = 0): RenkoBrick[] {
   if (!bars.length) return [];
   const pct = Math.max(0.01, brickPct) / 100;
   const first = bars[0]!;
@@ -495,9 +501,11 @@ const smcDescriptor = makeNative(
       const lowWindow = bars.slice(i - pivot, i);
       const swingHigh = highWindow.reduce((max, item) => Math.max(max, item.high), -Infinity);
       const swingLow = lowWindow.reduce((min, item) => Math.min(min, item.low), Infinity);
+      const priorHigh = lastHigh;
+      const priorLow = lastLow;
       if (bar.high > swingHigh) lastHigh = { index: i, price: bar.high };
       if (bar.low < swingLow) lastLow = { index: i, price: bar.low };
-      if (lastHigh && bar.close > lastHigh.price && i > lastHigh.index + 1) {
+      if (priorHigh && bar.close > priorHigh.price && i > priorHigh.index + 1) {
         const isChoch = trend === -1;
         markers.push({ time: bar.time, position: "aboveBar", shape: "arrowUp", color: isChoch ? AMBER : GREEN, text: isChoch ? "CHoCH" : "BOS", size: "tiny" });
         if (showOb) {
@@ -507,7 +515,7 @@ const smcDescriptor = makeNative(
         trend = 1;
         lastHigh = null;
       }
-      if (lastLow && bar.close < lastLow.price && i > lastLow.index + 1) {
+      if (priorLow && bar.close < priorLow.price && i > priorLow.index + 1) {
         const isChoch = trend === 1;
         markers.push({ time: bar.time, position: "belowBar", shape: "arrowDown", color: isChoch ? AMBER : RED, text: isChoch ? "CHoCH" : "BOS", size: "tiny" });
         if (showOb) {
@@ -586,19 +594,16 @@ const patternsDescriptor = makeNative(
     const showLabels = inputBool(inputs, "showLabels", true);
     const maxBars = Math.max(30, Math.round(inputNumber(inputs, "maxBars", 300)));
     const markers: MarkerPoint[] = [];
-    const start = Math.max(3, bars.length - maxBars);
+    const start = Math.max(0, bars.length - maxBars);
     for (let i = start; i < bars.length; i += 1) {
       const bar = bars[i]!;
-      const prev = bars[i - 1]!;
-      const prev2 = bars[i - 2]!;
+      const prev = i >= 1 ? bars[i - 1]! : null;
+      const prev2 = i >= 2 ? bars[i - 2]! : null;
       const range = Math.max(1e-12, bar.high - bar.low);
       const body = Math.abs(bar.close - bar.open);
       const upper = bar.high - Math.max(bar.open, bar.close);
       const lower = Math.min(bar.open, bar.close) - bar.low;
       const bull = bar.close >= bar.open;
-      const prevBull = prev.close >= prev.open;
-      const prevBody = Math.abs(prev.close - prev.open);
-      const prev2Body = Math.abs(prev2.close - prev2.open);
       const add = (text: string, bullish: boolean) => {
         if (!showLabels) return;
         markers.push({ time: bar.time, position: bullish ? "belowBar" : "aboveBar", shape: bullish ? "arrowUp" : "arrowDown", color: bullish ? GREEN : RED, text, size: "tiny" });
@@ -607,18 +612,21 @@ const patternsDescriptor = makeNative(
       else if (lower >= body * 2 && upper <= body && bull) add("Hammer", true);
       else if (upper >= body * 2 && lower <= body && !bull) add("Shooting Star", false);
       else if (body >= range * 0.9) add(bull ? "Bull Marubozu" : "Bear Marubozu", bull);
-      if (!prevBull && bull && bar.open <= prev.close && bar.close >= prev.open && body > prevBody) add("Bull Engulfing", true);
-      if (prevBull && !bull && bar.open >= prev.close && bar.close <= prev.open && body > prevBody) add("Bear Engulfing", false);
-      if (!prev2Bull(prev2) && prevBody < prev2Body * 0.5 && bull && bar.close > (prev2.open + prev2.close) / 2) add("Morning Star", true);
-      if (prev2Bull(prev2) && prevBody < prev2Body * 0.5 && !bull && bar.close < (prev2.open + prev2.close) / 2) add("Evening Star", false);
-      if (i >= start + 2) {
-        const a = bars[i - 2]!;
-        const b = bars[i - 1]!;
-        if (a.close > a.open && b.close > b.open && bar.close > bar.open && b.close > a.close && bar.close > b.close) add("Three White Soldiers", true);
-        if (a.close < a.open && b.close < b.open && bar.close < bar.open && b.close < a.close && bar.close < b.close) add("Three Black Crows", false);
-      }
-      if (prevBody > 0 && body < prevBody && ((prevBull && !bull) || (!prevBull && bull)) && Math.max(bar.open, bar.close) <= Math.max(prev.open, prev.close) && Math.min(bar.open, bar.close) >= Math.min(prev.open, prev.close)) {
-        add("Harami", bull);
+      if (prev) {
+        const prevBull = prev.close >= prev.open;
+        const prevBody = Math.abs(prev.close - prev.open);
+        if (!prevBull && bull && bar.open <= prev.close && bar.close >= prev.open && body > prevBody) add("Bull Engulfing", true);
+        if (prevBull && !bull && bar.open >= prev.close && bar.close <= prev.open && body > prevBody) add("Bear Engulfing", false);
+        if (prev2) {
+          const prev2Body = Math.abs(prev2.close - prev2.open);
+          if (!prev2Bull(prev2) && prevBody < prev2Body * 0.5 && bull && bar.close > (prev2.open + prev2.close) / 2) add("Morning Star", true);
+          if (prev2Bull(prev2) && prevBody < prev2Body * 0.5 && !bull && bar.close < (prev2.open + prev2.close) / 2) add("Evening Star", false);
+          if (prev2.close > prev2.open && prev.close > prev.open && bar.close > bar.open && prev.close > prev2.close && bar.close > prev.close) add("Three White Soldiers", true);
+          if (prev2.close < prev2.open && prev.close < prev.open && bar.close < bar.open && prev.close < prev2.close && bar.close < prev.close) add("Three Black Crows", false);
+        }
+        if (prevBody > 0 && body < prevBody && ((prevBull && !bull) || (!prevBull && bull)) && Math.max(bar.open, bar.close) <= Math.max(prev.open, prev.close) && Math.min(bar.open, bar.close) >= Math.min(prev.open, prev.close)) {
+          add("Harami", bull);
+        }
       }
     }
     return { series: markers.length ? [markersSeries("patterns", "Patterns", markers, true)] : [] };
@@ -793,7 +801,7 @@ const volzDescriptor = makeNative(
 
 const sessionDayFormatters = new Map<string, Intl.DateTimeFormat>();
 
-function sessionDayKey(time: number, timezone: string, session: string): string {
+export function sessionDayKey(time: number, timezone: string, session: string): string {
   const match = /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(session);
   if (!match) return new Date(time).toISOString().slice(0, 10);
   const startMinutes = Number(match[1]) * 60 + Number(match[2]);
@@ -904,7 +912,7 @@ const bigTradesDescriptor = makeNative(
     const avg = sma(volumes, length);
     const markers: MarkerPoint[] = [];
     for (let i = length; i < bars.length; i += 1) {
-      const mean = avg[i];
+      const mean = avg[i - 1];
       if (mean == null || mean <= 0) continue;
       if (volumes[i]! >= mean * mult) {
         const bullish = bars[i]!.close >= bars[i]!.open;
@@ -979,7 +987,7 @@ const spcvdDescriptor = makeNative(
 
 // ── Heatmaps ────────────────────────────────────────────────────────────────
 
-function niceStep(value: number): number {
+export function niceStep(value: number): number {
   const power = 10 ** Math.floor(Math.log10(Math.max(1e-12, value)));
   const scaled = value / power;
   const factor = scaled < 1.5 ? 1 : scaled < 2.25 ? 2 : scaled < 3.75 ? 2.5 : scaled < 7.5 ? 5 : 10;
@@ -1019,7 +1027,7 @@ const LIQUIDATION_LEVERAGE: ReadonlyArray<readonly [number, number]> = [
   [10, 0.2],
 ];
 
-function liquidationColumns(bars: readonly OHLCV[], step: number): HeatmapColumn[] {
+export function liquidationColumns(bars: readonly OHLCV[], step: number): HeatmapColumn[] {
   const alive = new Map<number, number>();
   const out: HeatmapColumn[] = [];
   for (const bar of bars) {
@@ -1172,17 +1180,30 @@ function registerDepthHeatmap(): void {
             ctx.setStatus("idle");
             return;
           }
+          const parseLevels = (rows: unknown): number[] => {
+            const out: number[] = [];
+            if (!Array.isArray(rows)) return out;
+            for (const level of rows) {
+              if (!Array.isArray(level)) continue;
+              const price = finiteNumber(level[0]);
+              const size = finiteNumber(level[1]);
+              if (price != null && size != null && price > 0 && size > 0) out.push(price, size);
+            }
+            return out;
+          };
+          const bidLevels = parseLevels(payload.bids);
+          const askLevels = parseLevels(payload.asks);
+          if (!bidLevels.length || !askLevels.length) {
+            ctx.grid.clear();
+            rowsSet = false;
+            ctx.setStatus("idle");
+            return;
+          }
           if (!rowsSet) {
             rowsSet = true;
-            ctx.grid.setRows({ step: niceStep(Number(payload.bids[0]![0]) * 0.0002) });
+            ctx.grid.setRows({ step: niceStep(bidLevels[0]! * 0.0002) });
           }
-          const levels: number[] = [];
-          for (const side of [payload.bids, payload.asks]) {
-            for (const [price, size] of side) {
-              if (Number.isFinite(Number(price)) && Number.isFinite(Number(size))) levels.push(Number(price), Number(size));
-            }
-          }
-          ctx.grid.add({ time: Math.floor(Date.now() / 5000) * 5000, levels });
+          ctx.grid.add({ time: Math.floor(Date.now() / 5000) * 5000, levels: [...bidLevels, ...askLevels] });
           ctx.setStatus("live");
         } catch {
           ctx.setStatus("idle");
@@ -1260,7 +1281,7 @@ function registerFootprintHeatmap(): void {
           const limit = Math.max(4, Math.min(120, Math.round(num(ctx.inputs.limit, 24))));
           const payload = await feedGet<{
             ok?: boolean;
-            bars?: Array<{ time: number; levels?: Array<{ price: number; buy: number; sell: number; total: number; delta: number }> }>;
+            bars?: Array<{ time: number; levels?: Array<{ price: number; buy: number; sell: number; total: number; delta: number }> } | null>;
             coverageNote?: string;
             coveredBars?: number;
             timeframeSupported?: boolean;
@@ -1285,17 +1306,30 @@ function registerFootprintHeatmap(): void {
           }
           setTitle(coverage);
           const metric = String(ctx.inputs.metric ?? "delta");
-          const key = `${metric}:${payload.bars.length}:${payload.bars[0]?.time ?? 0}:${payload.bars[payload.bars.length - 1]?.time ?? 0}`;
+          const lastBar = payload.bars[payload.bars.length - 1];
+          const lastLevels = Array.isArray(lastBar?.levels) ? lastBar.levels : [];
+          let lastFingerprint = 0;
+          for (const level of lastLevels) {
+            const value = finiteNumber(metric === "delta" ? level?.delta : level?.total);
+            if (value != null) lastFingerprint += value;
+          }
+          const key = `${metric}:${payload.bars.length}:${payload.bars[0]?.time ?? 0}:${lastBar?.time ?? 0}:${lastFingerprint}`;
           if (key === lastKey) return;
           lastKey = key;
           const columns: HeatmapColumn[] = [];
           for (const bar of payload.bars) {
-            const levels = bar.levels ?? [];
+            if (!bar || !Number.isFinite(Number(bar.time)) || !Array.isArray(bar.levels)) continue;
+            const levels = bar.levels.filter((level) => {
+              if (!level) return false;
+              const price = finiteNumber(level.price);
+              const size = finiteNumber(metric === "delta" ? level.delta : level.total);
+              return price != null && size != null;
+            });
             if (!levels.length) continue;
             columns.push({
-              time: bar.time,
-              prices: levels.map((level) => level.price),
-              sizes: levels.map((level) => (metric === "delta" ? level.delta : level.total)),
+              time: Number(bar.time),
+              prices: levels.map((level) => Number(level.price)),
+              sizes: levels.map((level) => Number(metric === "delta" ? level.delta : level.total)),
             });
           }
           if (columns.length) {
@@ -1368,15 +1402,27 @@ function registerGexHeatmap(): void {
         if (loading) return;
         loading = true;
         try {
-          const payload = await feedGet<{ ok?: boolean; strikes?: Array<{ strike: number; netGex: number }>; underlyingPrice?: number }>(
+          const payload = await feedGet<{ ok?: boolean; strikes?: Array<{ strike: number; netGex: number } | null>; underlyingPrice?: number }>(
             `/api/markets/feed/gex?symbol=${encodeURIComponent(ctx.symbol)}`,
           );
           lastLoadAt = Date.now();
-          if (stopped || payload.ok === false || !Array.isArray(payload.strikes) || !payload.strikes.length) {
+          if (stopped) return;
+          if (payload.ok === false || !Array.isArray(payload.strikes) || !payload.strikes.length) {
+            ctx.grid.clear();
             ctx.setStatus("idle");
             return;
           }
-          const strikes = payload.strikes;
+          const strikes: Array<{ strike: number; netGex: number }> = [];
+          for (const row of payload.strikes) {
+            const strike = finiteNumber(row?.strike);
+            const netGex = finiteNumber(row?.netGex);
+            if (strike != null && netGex != null) strikes.push({ strike, netGex });
+          }
+          if (!strikes.length) {
+            ctx.grid.clear();
+            ctx.setStatus("idle");
+            return;
+          }
           const sorted = [...strikes].sort((a, b) => a.strike - b.strike);
           const diffs: number[] = [];
           for (let i = 1; i < sorted.length; i += 1) diffs.push(sorted[i]!.strike - sorted[i - 1]!.strike);
