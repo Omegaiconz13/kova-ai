@@ -659,6 +659,7 @@ def test_fit_garch_return_shape():
         "current_vol", "forecast_vol", "horizon", "aic", "bic", "converged",
     }
     assert len(result["forecast_vol"]) == 3
+    assert result["converged"] is True
 
 
 def test_fit_garch_rejects_a_non_positive_horizon():
@@ -990,3 +991,52 @@ def test_fit_garch_marks_non_converged_and_non_finite_fits(monkeypatch):
     result = fit_garch(pd.Series(np.random.default_rng(3).standard_normal(100) * 0.01), horizon=2)
     assert result["converged"] is False
     assert np.isnan(result["omega"])
+
+
+def test_fit_garch_falls_back_to_retvals_when_result_has_no_converged_attribute(monkeypatch):
+    params = {"omega": 0.05, "alpha[1]": 0.10, "beta[1]": 0.85}
+
+    class _RetvalResult(_FakeGarchResult):
+        def __init__(self, retvals):
+            super().__init__(params)
+            del self.converged
+            self.mle_retvals = retvals
+
+    series = pd.Series(np.random.default_rng(4).standard_normal(100) * 0.01)
+    for retvals, expected in [({"converged": True}, True), ({"converged": False}, False), ({}, False)]:
+        _fake_arch(monkeypatch, _RetvalResult(retvals))
+        assert fit_garch(series, horizon=2)["converged"] is expected
+
+    class _OptimizationOutputResult(_FakeGarchResult):
+        def __init__(self, output):
+            super().__init__(params)
+            del self.converged
+            self.optimization_output = output
+
+    _fake_arch(monkeypatch, _OptimizationOutputResult({"success": True}))
+    assert fit_garch(series, horizon=2)["converged"] is True
+
+    class _ConvergenceFlagResult(_FakeGarchResult):
+        def __init__(self, flag):
+            super().__init__(params)
+            del self.converged
+            self.convergence_flag = flag
+
+    for flag, expected_result in [(0, True), (1, False)]:
+        _fake_arch(monkeypatch, _ConvergenceFlagResult(flag))
+        assert fit_garch(series, horizon=2)["converged"] is expected_result
+
+    class _OptimizeResult:
+        def __init__(self, success):
+            self.success = success
+
+    class _OptimizeResultWrapper(_FakeGarchResult):
+        def __init__(self, success):
+            super().__init__(params)
+            del self.converged
+            self.optimization_result = _OptimizeResult(success)
+
+    _fake_arch(monkeypatch, _OptimizeResultWrapper(True))
+    assert fit_garch(series, horizon=2)["converged"] is True
+    _fake_arch(monkeypatch, _OptimizeResultWrapper(False))
+    assert fit_garch(series, horizon=2)["converged"] is False

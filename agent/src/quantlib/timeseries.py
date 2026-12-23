@@ -426,6 +426,38 @@ def granger_test(data: pd.DataFrame, x_col: str, y_col: str, max_lag: int = 5) -
     return {lag: float(results[lag][0]["ssr_ftest"][1]) for lag in range(1, max_lag + 1)}
 
 
+def _arch_converged(result) -> bool:
+    """Read the optimiser convergence flag from an ``arch`` fit result.
+
+    ``arch`` exposes ``convergence_flag`` (the scipy optimiser status, zero on
+    success) and ``optimization_result``; other result shapes and wrappers
+    expose ``converged`` or ``mle_retvals['converged']``.
+    """
+    flag = getattr(result, "converged", None)
+    if flag is not None:
+        return bool(flag)
+    status = getattr(result, "convergence_flag", None)
+    if status is not None and not isinstance(status, bool):
+        return status == 0
+    optimization = getattr(result, "optimization_result", None)
+    if optimization is None:
+        optimization = getattr(result, "optimization_output", None)
+    if isinstance(optimization, dict):
+        if "success" in optimization:
+            return bool(optimization["success"])
+        if "status" in optimization:
+            return optimization["status"] == 0
+    elif optimization is not None and hasattr(optimization, "success"):
+        return bool(optimization.success)
+    retvals = getattr(result, "mle_retvals", None)
+    if isinstance(retvals, dict):
+        if "converged" in retvals:
+            return bool(retvals["converged"])
+        if "success" in retvals:
+            return bool(retvals["success"])
+    return False
+
+
 def fit_garch(returns: pd.Series, horizon: int = 5) -> dict:
     """Fit a GARCH(1,1) model and forecast forward volatility.
 
@@ -465,7 +497,7 @@ def fit_garch(returns: pd.Series, horizon: int = 5) -> dict:
         dist="normal",
     )
     result = model.fit(disp="off")
-    converged = bool(getattr(result, "converged", False))
+    converged = _arch_converged(result)
 
     omega = float(result.params["omega"]) / 10000.0
     alpha = float(result.params["alpha[1]"])
