@@ -14,7 +14,7 @@ from slack_sdk.web.async_client import AsyncWebClient
 from slackify_markdown import slackify_markdown
 
 from src.channels import slack_probe
-from src.channels.bus.events import OutboundMessage
+from src.channels.bus.events import InboundMessage, OutboundMessage
 from src.channels.bus.queue import MessageBus
 from src.channels.base import BaseChannel
 from src.channels.utils import get_media_dir
@@ -683,7 +683,17 @@ class SlackChannel(BaseChannel):
         return str(sender_id) in allow_from or is_approved(self.name, str(sender_id))
 
     def _dm_sender_allowed(self, sender_id: str) -> bool:
-        allow_from = [*self.config.allow_from, *self.config.dm.allow_from]
+        """Authorize a DM sender under ``dm.policy="allowlist"``.
+
+        ``dm.allow_from`` is authoritative when set, so a top-level ``"*"``
+        does not open DMs that have their own allowlist. When
+        ``dm.allow_from`` is empty, the top-level ``allow_from`` list applies
+        as a fallback; when both are empty, only pairing-approved senders are
+        allowed.
+        """
+        allow_from = self.config.dm.allow_from or self.config.allow_from
+        if not allow_from:
+            return is_approved(self.name, str(sender_id))
         if "*" in allow_from:
             return True
         return str(sender_id) in allow_from or is_approved(self.name, str(sender_id))
@@ -728,6 +738,37 @@ class SlackChannel(BaseChannel):
         # BaseChannel._handle_message runs; this still enforces the top-level
         # sender allowlist for callers that check is_allowed directly.
         return self._sender_allowed(sender_id)
+
+    async def _handle_message(
+        self,
+        sender_id: str,
+        chat_id: str,
+        content: str,
+        media: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+        session_key: str | None = None,
+        is_dm: bool = False,
+    ) -> None:
+        """Publish an inbound message whose Slack policy was already checked.
+
+        Slack's channel-aware ``_is_allowed`` gate runs before this method
+        (and issues pairing replies for denied DMs), so skip BaseChannel's
+        top-level-only ``is_allowed`` re-check and publish directly.
+        """
+        meta = metadata or {}
+        if self.supports_streaming:
+            meta = {**meta, "_wants_stream": True}
+        await self.bus.publish_inbound(
+            InboundMessage(
+                channel=self.name,
+                sender_id=str(sender_id),
+                chat_id=str(chat_id),
+                content=content,
+                media=media or [],
+                metadata=meta,
+                session_key_override=session_key,
+            )
+        )
 
     @staticmethod
     def _infer_channel_type(chat_id: str) -> str:
