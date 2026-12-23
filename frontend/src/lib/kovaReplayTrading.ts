@@ -259,6 +259,9 @@ export class ReplayTradingEngine {
     const qty = clampQty(request.qty);
     if (qty <= 0) return { ok: false, error: "Quantity must be greater than zero." };
     if (!bar || !Number.isFinite(bar.close) || bar.close <= 0) return { ok: false, error: "No replay bar is available yet." };
+    if (this.lastProcessedTime == null || bar.time !== this.lastProcessedTime) {
+      return { ok: false, error: "No replay bar is available yet." };
+    }
     const sl = request.sl != null && request.sl > 0 ? request.sl : undefined;
     const tp = request.tp != null && request.tp > 0 ? request.tp : undefined;
     if (request.type === "market") {
@@ -293,6 +296,7 @@ export class ReplayTradingEngine {
 
   closePositionAtMarket(bar: ReplayBar, reason = "manual"): boolean {
     if (!this.position) return false;
+    if (this.lastProcessedTime == null || bar.time !== this.lastProcessedTime) return false;
     this.closePosition(bar.close, bar.time, reason);
     this.lastPrice = bar.close;
     this.lastTime = bar.time;
@@ -443,7 +447,17 @@ export function runSmaBacktest(bars: readonly ReplayBar[], options: BacktestOpti
   const slippageBps = Math.max(0, finite(options.slippageBps, 1));
   const slPct = Math.max(0, finite(options.slPct, 0));
   const tpPct = Math.max(0, finite(options.tpPct, 0));
-  const sorted = [...bars].filter((bar) => bar && Number.isFinite(bar.time) && Number.isFinite(bar.close)).sort((a, b) => a.time - b.time);
+  const sorted = [...bars]
+    .filter(
+      (bar) =>
+        bar &&
+        [bar.time, bar.open, bar.high, bar.low, bar.close].every((value) => Number.isFinite(value)) &&
+        bar.open > 0 &&
+        bar.high > 0 &&
+        bar.low > 0 &&
+        bar.close > 0,
+    )
+    .sort((a, b) => a.time - b.time);
   const closes = sorted.map((bar) => bar.close);
   const trades: ReplayTrade[] = [];
   const equityCurve: ReplayEquityPoint[] = [];
@@ -516,6 +530,7 @@ export function runSmaBacktest(bars: readonly ReplayBar[], options: BacktestOpti
   if (position) {
     const last = sorted[sorted.length - 1]!;
     close(last.close, last.time, "end of data");
+    if (equityCurve.length) equityCurve[equityCurve.length - 1] = { time: last.time, equity: balance };
   }
   const finalEquity = balance;
   const stats = computeStats(trades, equityCurve, initialBalance);

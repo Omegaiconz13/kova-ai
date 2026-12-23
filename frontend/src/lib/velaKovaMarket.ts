@@ -8,8 +8,6 @@
 import { loadTrades, saveTrades, type TradeExecution } from "@/lib/journal";
 import { authHeaders } from "@/lib/apiAuth";
 
-export const BINANCE_REST = "https://api.binance.com/api/v3";
-export const BINANCE_WS = "wss://stream.binance.com:9443/stream?streams=";
 export const WATCHLIST_KEY = "kova_vela_watchlist_v2";
 export const PAPER_KEY = "kova_paper_account_v1";
 export const JOURNAL_EVENT = "kova:journal-changed";
@@ -108,30 +106,38 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 export function bareSymbol(symbol: string | undefined): string {
-  return (symbol ?? "").replace(/^[a-z]+:/i, "").trim().toUpperCase();
+  return (symbol ?? "").trim().replace(/^[a-z]+:/i, "").trim().toUpperCase().replace(/=X$/, "");
 }
 
 const CRYPTO_BASE_SYMBOLS = new Set(
   SYMBOL_CATALOG.filter((entry) => entry.group === "crypto").map((entry) => entry.symbol.replace(/USDT$/, "")),
 );
 
+const CRYPTO_VENUE_SUFFIX =
+  /\.(?:P|BINANCE|BINANCEFUTURES|BINANCE_FUTURES|SPOT|BYBIT|MEXC|OKX|COINBASE|KRAKEN|BITSTAMP|DERIBIT|HYPERLIQUID|KUCOIN|PERP)(?:\.P)?$/i;
+
 export function binanceSymbol(symbol: string): string | null {
   const bare = bareSymbol(symbol);
   if (!bare) return null;
+  const stripped = bare.replace(CRYPTO_VENUE_SUFFIX, "");
   // Known stocks and FX pairs never go to Binance, even when the ticker ends in USD.
-  const known = SYMBOL_CATALOG.find((entry) => entry.symbol === bare);
+  const known = SYMBOL_CATALOG.find((entry) => entry.symbol === bare || entry.symbol === stripped);
   if (known && known.group !== "crypto") return null;
-  if (/^[A-Z0-9]{2,12}USDT$/.test(bare)) return bare;
-  if (/^[A-Z0-9]{2,10}USD$/.test(bare)) return `${bare}T`;
-  const compact = bare.replace(/[-_/]/g, "");
-  const base = compact.replace(/(?:USDT|USDC|USD1|USDS|BUSD|USD|EUR|PERP)$/, "");
+  const candidate = stripped || bare;
+  const normalized = candidate.startsWith("XBT") ? `BTC${candidate.slice(3)}` : candidate;
+  if (/^[A-Z0-9]{2,12}USDT$/.test(normalized)) return normalized;
+  if (/^[A-Z0-9]{2,10}USD$/.test(normalized)) return `${normalized}T`;
+  const compact = normalized.replace(/[-_/]/g, "");
+  const withoutContract = compact.replace(/(?:PERPETUAL|PERP|SWAP)$/, "");
+  const base = withoutContract.replace(/(?:USDT|USDC|USD1|USDS|BUSD|USD|EUR)$/, "");
   if (base !== compact && CRYPTO_BASE_SYMBOLS.has(base)) return `${base}USDT`;
-  if (CRYPTO_BASE_SYMBOLS.has(bare)) return `${bare}USDT`;
+  if (CRYPTO_BASE_SYMBOLS.has(normalized)) return `${normalized}USDT`;
   return null;
 }
 
 export function isCryptoSymbol(symbol: string): boolean {
-  return binanceSymbol(symbol) != null;
+  const bare = bareSymbol(symbol);
+  return binanceSymbol(bare) != null || CRYPTO_VENUE_SUFFIX.test(bare);
 }
 
 export function catalogEntry(symbol: string): SymbolMeta | null {
@@ -143,8 +149,10 @@ export function symbolMeta(symbol: string): SymbolMeta {
   const bare = bareSymbol(symbol);
   const known = catalogEntry(bare);
   if (known) return known;
-  if (binanceSymbol(bare)) {
-    return { symbol: bare, name: bare.replace(/USDT$/, " / USDT"), exchange: "Binance · Spot", group: "crypto", basePrice: 100 };
+  if (binanceSymbol(bare) || CRYPTO_VENUE_SUFFIX.test(bare)) {
+    const display = bare.replace(CRYPTO_VENUE_SUFFIX, "").replace(/[-_/]/g, "");
+    const name = display.replace(/(USDT|USDC|USD)$/, " / $1");
+    return { symbol: bare, name, exchange: "Binance · Spot", group: "crypto", basePrice: 100 };
   }
   if (/^[A-Z]{3}\/?[A-Z]{3}$/.test(bare)) {
     return { symbol: bare, name: bare, exchange: "FX · OANDA", group: "forex", basePrice: 1 };
@@ -240,6 +248,7 @@ function mulberry32(seed: number): () => number {
 }
 
 export function fallbackSpark(symbol: string, base: number, points = 24, pctHint?: number): number[] {
+  if (points <= 0) return [];
   const day = new Date();
   const bucket = `${symbol}:${day.getUTCFullYear()}-${day.getUTCMonth()}-${day.getUTCDate()}-${day.getUTCHours()}`;
   const random = mulberry32(hashString(bucket));
@@ -329,12 +338,14 @@ export type LseQuotePayload = {
   spark: number[];
   live?: boolean;
   source?: string;
+  sourceLabel?: string;
   updatedAt?: number;
 };
 
 export type LseQuoteResponse = {
   ok: boolean;
   source?: string;
+  sourceLabel?: string;
   symbol?: string;
   quote?: LseQuotePayload;
   needsApiKey?: boolean;
@@ -346,6 +357,7 @@ export type LseQuoteResponse = {
 export type LseQuotesResponse = {
   ok: boolean;
   source?: string;
+  sourceLabel?: string;
   quotes?: Record<string, LseQuotePayload>;
   errors?: Record<string, { code?: string; message?: string }>;
   needsApiKey?: boolean;
@@ -387,9 +399,25 @@ export function fetchLseBars(
   return fetchLseJson<LseBarsResponse>(`/api/markets/bars?${query.toString()}`, 15_000);
 }
 
-export function fetchLseQuotes(symbols: string[]): Promise<LseQuotesResponse> {
+export function fetchLseQuotes(symbols: string[], timeoutMs = 15_000): Promise<LseQuotesResponse> {
   const query = new URLSearchParams({ symbols: symbols.map(bareSymbol).join(",") });
-  return fetchLseJson<LseQuotesResponse>(`/api/markets/quotes?${query.toString()}`, 15_000);
+  return fetchLseJson<LseQuotesResponse>(`/api/markets/quotes?${query.toString()}`, timeoutMs);
+}
+
+const SOURCE_LABELS: Record<string, string> = {
+  "lse-data": "LSE Data",
+  yahoo: "Yahoo Finance",
+  yfinance: "Yahoo Finance",
+  twelve: "Twelve Data",
+  binance: "Binance",
+  kova: "Kova Unified",
+  simulated: "Simulated",
+};
+
+export function sourceLabelFor(source: string | undefined): string {
+  const key = (source ?? "").trim();
+  if (!key) return "";
+  return SOURCE_LABELS[key.toLowerCase()] ?? key;
 }
 
 export function fetchLseQuote(symbol: string): Promise<LseQuoteResponse> {
@@ -408,6 +436,11 @@ export function lsePayloadToQuote(symbol: string, payload: LseQuotePayload): Quo
   const open = Number(payload.open);
   const high = Number(payload.high);
   const low = Number(payload.low);
+  const source = typeof payload.source === "string" && payload.source.trim() ? payload.source.trim() : "lse-data";
+  const sourceLabel =
+    typeof payload.sourceLabel === "string" && payload.sourceLabel.trim()
+      ? payload.sourceLabel.trim()
+      : sourceLabelFor(source);
   return {
     symbol: meta.symbol,
     name: meta.name,
@@ -422,7 +455,8 @@ export function lsePayloadToQuote(symbol: string, payload: LseQuotePayload): Quo
     spark: spark.length >= 2 ? spark : fallbackSpark(meta.symbol, price, 24, Number.isFinite(pct) ? pct : 0),
     live: payload.live !== false,
     updatedAt: Number(payload.updatedAt) || Date.now(),
-    source: "lse-data",
+    source,
+    sourceLabel,
   };
 }
 
@@ -431,12 +465,16 @@ async function loadLseQuotes(
 ): Promise<{ quotes: Record<string, Quote>; needsApiKey: boolean; message?: string }> {
   if (!symbols.length) return { quotes: {}, needsApiKey: false };
   try {
-    const payload = await fetchLseQuotes(symbols);
+    const payload = await fetchLseQuotes(symbols, 10_000);
     const quotes: Record<string, Quote> = {};
     for (const symbol of symbols) {
       const raw = payload.quotes?.[symbol];
       if (!raw) continue;
-      const quote = lsePayloadToQuote(symbol, raw);
+      const quote = lsePayloadToQuote(symbol, {
+        ...raw,
+        source: raw.source ?? payload.source,
+        sourceLabel: raw.sourceLabel ?? payload.sourceLabel,
+      });
       if (quote) quotes[symbol] = quote;
     }
     return {
@@ -459,82 +497,6 @@ export function getCachedQuote(symbol: string): Quote | null {
 export function seedQuoteCache(quotes: Record<string, Quote> | Quote[]): void {
   const rows = Array.isArray(quotes) ? quotes : Object.values(quotes);
   for (const quote of rows) quoteCache.set(bareSymbol(quote.symbol), quote);
-}
-
-type BinanceTickerRow = {
-  symbol?: string;
-  lastPrice?: string;
-  openPrice?: string;
-  highPrice?: string;
-  lowPrice?: string;
-  priceChangePercent?: string;
-  quoteVolume?: string;
-};
-
-type BinanceKline = Array<string | number>;
-
-async function loadCryptoQuotes(symbols: string[], result: Record<string, Quote>): Promise<void> {
-  if (!symbols.length) return;
-  const binanceSymbols = symbols
-    .map((symbol) => binanceSymbol(symbol))
-    .filter((value): value is string => Boolean(value));
-  if (!binanceSymbols.length) return;
-  let tickers: BinanceTickerRow[] = [];
-  try {
-    const url = `${BINANCE_REST}/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(binanceSymbols))}`;
-    const payload = await fetchJson<BinanceTickerRow[] | BinanceTickerRow>(url);
-    tickers = Array.isArray(payload) ? payload : [payload];
-  } catch {
-    tickers = [];
-  }
-  const tickerBySymbol = new Map(tickers.map((row) => [String(row.symbol ?? ""), row]));
-
-  await Promise.all(
-    symbols.map(async (symbol) => {
-      const bSymbol = binanceSymbol(symbol);
-      if (!bSymbol) return;
-      const meta = symbolMeta(symbol);
-      const ticker = tickerBySymbol.get(bSymbol);
-      let spark: number[] = [];
-      try {
-        const klines = await fetchJson<BinanceKline[]>(
-          `${BINANCE_REST}/klines?symbol=${encodeURIComponent(bSymbol)}&interval=1h&limit=24`,
-        );
-        if (Array.isArray(klines)) {
-          spark = klines
-            .map((row) => Number(Array.isArray(row) ? row[4] : NaN))
-            .filter((value) => Number.isFinite(value) && value > 0);
-        }
-      } catch {
-        spark = [];
-      }
-      const price = Number(ticker?.lastPrice);
-      if (!Number.isFinite(price) || price <= 0) return;
-      const open = Number(ticker?.openPrice) || spark[0] || price;
-      const high = Number(ticker?.highPrice) || Math.max(...(spark.length ? spark : [price]), price);
-      const low = Number(ticker?.lowPrice) || Math.min(...(spark.length ? spark : [price]), price);
-      const pctRaw = Number(ticker?.priceChangePercent);
-      const pct = Number.isFinite(pctRaw) ? pctRaw : open > 0 ? ((price - open) / open) * 100 : 0;
-      if (spark.length < 2) spark = fallbackSpark(meta.symbol, price, 24, pct);
-      else spark[spark.length - 1] = price;
-      result[meta.symbol] = {
-        symbol: meta.symbol,
-        name: meta.name,
-        exchange: meta.exchange,
-        group: "crypto",
-        price,
-        pct,
-        open,
-        high,
-        low,
-        volume: Number(ticker?.quoteVolume) || 0,
-        spark,
-        live: true,
-        updatedAt: Date.now(),
-        source: "binance",
-      };
-    }),
-  );
 }
 
 type YahooChart = {
@@ -582,6 +544,7 @@ async function loadYahooQuote(symbol: string): Promise<Quote | null> {
       live: true,
       updatedAt: Date.now(),
       source: "yahoo",
+      sourceLabel: "Yahoo Finance",
     };
   } catch {
     return null;
@@ -619,6 +582,7 @@ async function loadTwelveQuote(symbol: string, key: string): Promise<Quote | nul
       live: true,
       updatedAt: Date.now(),
       source: "twelve",
+      sourceLabel: "Twelve Data",
     };
   } catch {
     return null;
@@ -662,12 +626,17 @@ type FeedQuoteRow = {
 
 type FeedQuotesResponse = { ok?: boolean; quotes?: FeedQuoteRow[] };
 
+const UNIFIED_QUOTE_BATCH_SIZE = 4;
+const UNIFIED_QUOTE_TIMEOUT_MS = 8_000;
+const UNIFIED_QUOTE_SINGLE_TIMEOUT_MS = 5_000;
+const UNIFIED_SPARK_TIMEOUT_MS = 4_000;
+
 async function loadUnifiedSpark(symbol: string, price: number): Promise<number[]> {
   for (const timeframe of ["60", "D"]) {
     try {
       const payload = await fetchApiJson<{ ok?: boolean; bars?: Array<Record<string, unknown>> }>(
         `/api/markets/feed/bars?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&limit=24`,
-        8_000,
+        UNIFIED_SPARK_TIMEOUT_MS,
       );
       if (payload.ok === false || !Array.isArray(payload.bars)) continue;
       const closes = payload.bars
@@ -681,76 +650,105 @@ async function loadUnifiedSpark(symbol: string, price: number): Promise<number[]
   return [price];
 }
 
+async function applyFeedQuoteRow(row: FeedQuoteRow | null | undefined, result: Record<string, Quote>): Promise<void> {
+  if (!row || row.ok === false) return;
+  const price = Number(row.price);
+  if (!Number.isFinite(price) || price <= 0) return;
+  const sym = bareSymbol(String(row.symbol ?? ""));
+  if (!sym) return;
+  const meta = symbolMeta(sym);
+  const open = Number(row.open) || price;
+  const high = Number(row.high) || price;
+  const low = Number(row.low) || price;
+  const pctRaw = row.changePercent;
+  const pct = pctRaw != null && Number.isFinite(Number(pctRaw))
+    ? Number(pctRaw)
+    : open > 0
+      ? ((price - open) / open) * 100
+      : 0;
+  const cached = quoteCache.get(sym);
+  let spark = cached && cached.live && cached.source !== "simulated" && cached.spark?.length ? cached.spark : [];
+  if (spark.length < 2) spark = await loadUnifiedSpark(sym, price);
+  if (spark.length >= 2) spark[spark.length - 1] = price;
+  result[sym] = {
+    symbol: sym,
+    name: meta.name,
+    exchange: row.sourceLabel || meta.exchange,
+    group: meta.group,
+    price,
+    pct,
+    open,
+    high,
+    low,
+    volume: Number(row.volume) || 0,
+    spark,
+    live: true,
+    updatedAt: Date.now(),
+    source: row.source || "kova",
+    sourceLabel: row.sourceLabel,
+    delayMinutes: Number(row.delayMinutes) || 0,
+    failover: row.failover === true,
+  };
+}
+
 async function loadUnifiedQuotes(symbols: string[], result: Record<string, Quote>): Promise<void> {
   if (!symbols.length) return;
-  try {
-    const payload = await fetchApiJson<FeedQuotesResponse>(
-      `/api/markets/feed/quotes?symbols=${encodeURIComponent(symbols.join(","))}`,
-      20_000,
-    );
-    const rows = Array.isArray(payload.quotes) ? payload.quotes : [];
-    await Promise.all(
-      rows.map(async (row) => {
-        if (!row || row.ok === false) return;
-        const price = Number(row.price);
-        if (!Number.isFinite(price) || price <= 0) return;
-        const sym = bareSymbol(String(row.symbol ?? ""));
-        if (!sym) return;
-        const meta = symbolMeta(sym);
-        const open = Number(row.open) || price;
-        const high = Number(row.high) || price;
-        const low = Number(row.low) || price;
-        const pct = Number.isFinite(Number(row.changePercent))
-          ? Number(row.changePercent)
-          : open > 0
-            ? ((price - open) / open) * 100
-            : 0;
-        const cached = quoteCache.get(sym);
-        let spark = cached?.spark?.length ? cached.spark : [];
-        if (spark.length < 2) spark = await loadUnifiedSpark(sym, price);
-        if (spark.length >= 2) spark[spark.length - 1] = price;
-        result[sym] = {
-          symbol: sym,
-          name: meta.name,
-          exchange: row.sourceLabel || meta.exchange,
-          group: meta.group,
-          price,
-          pct,
-          open,
-          high,
-          low,
-          volume: Number(row.volume) || 0,
-          spark,
-          live: true,
-          updatedAt: Date.now(),
-          source: row.source || "kova",
-          sourceLabel: row.sourceLabel,
-          delayMinutes: Number(row.delayMinutes) || 0,
-          failover: row.failover === true,
-        };
-      }),
-    );
-  } catch {
-    /* fall through to the legacy loaders */
+  const batches: string[][] = [];
+  for (let index = 0; index < symbols.length; index += UNIFIED_QUOTE_BATCH_SIZE) {
+    batches.push(symbols.slice(index, index + UNIFIED_QUOTE_BATCH_SIZE));
   }
+  await Promise.all(
+    batches.map(async (batch) => {
+      try {
+        const payload = await fetchApiJson<FeedQuotesResponse>(
+          `/api/markets/feed/quotes?symbols=${encodeURIComponent(batch.join(","))}`,
+          UNIFIED_QUOTE_TIMEOUT_MS,
+        );
+        const rows = Array.isArray(payload.quotes) ? payload.quotes : [];
+        await Promise.all(rows.map((row) => applyFeedQuoteRow(row, result)));
+      } catch {
+        /* this batch falls through to the per-symbol and legacy loaders */
+      }
+    }),
+  );
+}
+
+async function loadUnifiedQuoteSingles(symbols: string[], result: Record<string, Quote>): Promise<void> {
+  if (!symbols.length) return;
+  await Promise.all(
+    symbols.map(async (symbol) => {
+      try {
+        const payload = await fetchApiJson<FeedQuoteRow>(
+          `/api/markets/feed/quote?symbol=${encodeURIComponent(symbol)}`,
+          UNIFIED_QUOTE_SINGLE_TIMEOUT_MS,
+        );
+        await applyFeedQuoteRow({ ...payload, symbol: payload.symbol ?? symbol }, result);
+      } catch {
+        /* fall through to the cached/fallback quote */
+      }
+    }),
+  );
 }
 
 /** Load live quotes for a set of symbols. The unified backend feed is tried
- *  first (crypto venues, equities, indices, futures, FX); legacy Binance/LSE/
- *  Twelve/Yahoo paths fill any gaps. Simulated quotes are marked `live:false`
- *  and must never drive alerts or paper fills. */
+ *  first in small batches (crypto venues, equities, indices, futures, FX);
+ *  missing crypto symbols get one short per-symbol retry, and legacy LSE/
+ *  Twelve/Yahoo paths fill any remaining non-crypto gaps. Simulated quotes are
+ *  marked `live:false` and must never drive alerts or paper fills. */
 export async function loadQuotes(symbols: string[]): Promise<Record<string, Quote>> {
   const unique = Array.from(new Set(symbols.map(bareSymbol).filter(Boolean)));
   const result: Record<string, Quote> = {};
   await loadUnifiedQuotes(unique, result);
   const missing = unique.filter((symbol) => !result[symbol]);
-  const crypto = missing.filter((symbol) => isCryptoSymbol(symbol));
+  const cryptoMissing = missing.filter((symbol) => isCryptoSymbol(symbol));
   const other = missing.filter((symbol) => !isCryptoSymbol(symbol));
-  if (crypto.length) await loadCryptoQuotes(crypto, result);
-  if (other.length) {
-    const lse = await loadLseQuotes(other);
-    for (const [symbol, quote] of Object.entries(lse.quotes)) result[symbol] = quote;
-  }
+  const [lse] = await Promise.all([
+    other.length
+      ? loadLseQuotes(other)
+      : Promise.resolve({ quotes: {} as Record<string, Quote>, needsApiKey: false }),
+    cryptoMissing.length ? loadUnifiedQuoteSingles(cryptoMissing, result) : Promise.resolve(),
+  ]);
+  for (const [symbol, quote] of Object.entries(lse.quotes)) result[symbol] = quote;
   await Promise.all(
     other
       .filter((symbol) => !result[symbol])
@@ -759,15 +757,18 @@ export async function loadQuotes(symbols: string[]): Promise<Record<string, Quot
       }),
   );
   for (const symbol of unique) {
-    if (!result[symbol]) {
+    let quote = result[symbol];
+    if (!quote || (!quote.live && quote.source === "simulated")) {
       const cached = quoteCache.get(symbol);
-      result[symbol] = cached ?? fallbackQuote(symbol);
+      if (cached && cached.live && cached.source !== "simulated") quote = cached;
     }
+    if (!quote) quote = fallbackQuote(symbol);
+    result[symbol] = quote;
     if (quoteCache.size >= 200 && !quoteCache.has(symbol)) {
       const oldest = quoteCache.keys().next().value;
       if (oldest) quoteCache.delete(oldest);
     }
-    quoteCache.set(symbol, result[symbol]);
+    quoteCache.set(symbol, quote);
   }
   return result;
 }
@@ -792,22 +793,6 @@ export async function fetchCloses(symbol: string): Promise<number[]> {
     }
   } catch {
     /* fall through to the legacy loaders */
-  }
-  const bSymbol = binanceSymbol(bare);
-  if (bSymbol) {
-    try {
-      const klines = await fetchJson<BinanceKline[]>(
-        `${BINANCE_REST}/klines?symbol=${encodeURIComponent(bSymbol)}&interval=1h&limit=80`,
-      );
-      if (Array.isArray(klines)) {
-        const closes = klines
-          .map((row) => Number(Array.isArray(row) ? row[4] : NaN))
-          .filter((value) => Number.isFinite(value) && value > 0);
-        if (closes.length > 2) return closes;
-      }
-    } catch {
-      /* no real closes */
-    }
   }
   if (!isCryptoSymbol(bare)) {
     try {
@@ -956,7 +941,7 @@ export function computePaperStats(account: PaperAccount, quotes: Record<string, 
   const unrealized: Record<string, number> = {};
   for (const position of account.positions) {
     const quote = quotes[position.symbol] ?? getCachedQuote(position.symbol);
-    const price = quote?.price ?? position.entry;
+    const price = quote && quote.live && quote.source !== "simulated" ? quote.price : position.entry;
     const pnl = (position.side === "buy" ? 1 : -1) * (price - position.entry) * position.qty;
     openPnl += pnl;
     unrealized[position.id] = pnl;
@@ -1006,6 +991,9 @@ export async function placePaperOrder(input: PaperOrderInput): Promise<PaperOrde
   let price = Number(input.price);
   if (!(price > 0) || !Number.isFinite(price)) {
     const quote = await loadQuote(symbol);
+    if (!quote.live || quote.source === "simulated") {
+      return { ok: false, error: "Live quote unavailable — paper orders are blocked until a real price loads." };
+    }
     price = quote.price;
   }
   if (!(price > 0) || !Number.isFinite(price)) return { ok: false, error: "Could not get a fill price." };

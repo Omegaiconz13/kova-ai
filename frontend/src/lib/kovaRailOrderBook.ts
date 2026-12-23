@@ -9,10 +9,11 @@
 
 import type { WidgetContext } from "@luxalgo/vela/plugin";
 import { authHeaders } from "@/lib/apiAuth";
-import { bareSymbol, el, formatPrice } from "@/lib/velaKovaMarket";
+import { KOVA_MARKET_EVENT, bareSymbol, el, formatPrice } from "@/lib/velaKovaMarket";
 
 type DepthPayload = {
   ok?: boolean;
+  code?: string;
   bids?: Array<[number | string, number | string]>;
   asks?: Array<[number | string, number | string]>;
   sourceLabel?: string;
@@ -88,6 +89,8 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
   let live = false;
   let loading = false;
   let sourceLabel = "";
+  let retryTimer: number | null = null;
+  let retryCount = 0;
 
   const setBadge = (state: "connecting" | "live" | "retry" | "hidden") => {
     if (state === "hidden") {
@@ -195,25 +198,38 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
       if (disposed || streamSymbol !== symbol) return;
       if (depth.ok === false || !Array.isArray(depth.bids) || !Array.isArray(depth.asks)) {
         live = false;
+        if (depth.code === "unsupported") showEmpty(null);
         setBadge("retry");
         return;
       }
-      lastBids = depth.bids
-        .map(([p, q]) => [Number(p), Number(q)] as [number, number])
-        .filter(([p, q]) => p > 0 && q > 0);
-      lastAsks = depth.asks
-        .map(([p, q]) => [Number(p), Number(q)] as [number, number])
-        .filter(([p, q]) => p > 0 && q > 0);
+      const parseLevels = (rows: unknown): Array<[number, number]> => {
+        if (!Array.isArray(rows)) return [];
+        const out: Array<[number, number]> = [];
+        for (const row of rows) {
+          if (!Array.isArray(row)) continue;
+          const price = Number(row[0]);
+          const qty = Number(row[1]);
+          if (Number.isFinite(price) && Number.isFinite(qty) && price > 0 && qty > 0) out.push([price, qty]);
+        }
+        return out;
+      };
+      lastBids = parseLevels(depth.bids);
+      lastAsks = parseLevels(depth.asks);
       if (depth.sourceLabel) sourceLabel = depth.sourceLabel;
       if (tradePayload.ok !== false && Array.isArray(tradePayload.trades)) {
         lastTrades = tradePayload.trades
-          .map((row) => ({
-            price: Number(row.price),
-            qty: Number(row.size),
-            buyerMaker: String(row.side ?? "").toLowerCase() === "sell",
-            time: Number(row.time) || Date.now(),
-          }))
-          .filter((row) => row.price > 0 && row.qty > 0)
+          .filter((row): row is TradeRow => Boolean(row) && typeof row === "object")
+          .map((row) => {
+            const rawTime = Number(row.time);
+            const time = Number.isFinite(rawTime) && rawTime > 0 ? (rawTime < 1e11 ? rawTime * 1000 : rawTime) : Date.now();
+            return {
+              price: Number(row.price),
+              qty: Number(row.size),
+              buyerMaker: String(row.side ?? "").toLowerCase() === "sell",
+              time,
+            };
+          })
+          .filter((row) => Number.isFinite(row.price) && Number.isFinite(row.qty) && row.price > 0 && row.qty > 0)
           .sort((a, b) => b.time - a.time);
       }
       showEmpty(symbol);
@@ -268,7 +284,19 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
       trades.replaceChildren();
       showEmpty(null);
       setBadge("hidden");
+      if (retryTimer == null && retryCount < 20) {
+        retryTimer = window.setTimeout(() => {
+          retryTimer = null;
+          retryCount += 1;
+          if (!disposed && opened) syncMarket();
+        }, 500);
+      }
       return;
+    }
+    retryCount = 0;
+    if (retryTimer != null) {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
     }
     if (active === streamSymbol && timer != null) return;
     lastBids = [];
@@ -280,6 +308,9 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
     spread.textContent = "Waiting for depth…";
     connect(active);
   };
+
+  const onMarketChange = () => syncMarket();
+  window.addEventListener(KOVA_MARKET_EVENT, onMarketChange);
 
   symbolLabel.textContent = active || "No active symbol";
   showEmpty(null);
@@ -295,6 +326,9 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
     destroy: () => {
       disposed = true;
       stopStream();
+      window.removeEventListener(KOVA_MARKET_EVENT, onMarketChange);
+      if (retryTimer != null) window.clearTimeout(retryTimer);
+      retryTimer = null;
       off?.();
       off = null;
     },

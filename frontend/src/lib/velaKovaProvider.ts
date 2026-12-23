@@ -84,21 +84,29 @@ function numeric(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function strictNumber(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export function toVelaBars(payload: FeedEnvelope): OHLCV[] {
   const rows = Array.isArray(payload.bars) ? payload.bars : [];
   const byTime = new Map<number, OHLCV>();
   for (const raw of rows) {
     if (!raw || typeof raw !== "object") continue;
     const row = raw as Record<string, unknown>;
-    const rawTime = numeric(row.time, NaN);
-    const time = rawTime > 0 && rawTime < 1e11 ? rawTime * 1000 : rawTime;
-    const open = numeric(row.open, NaN);
-    const high = numeric(row.high, NaN);
-    const low = numeric(row.low, NaN);
-    const close = numeric(row.close, NaN);
-    if (![time, open, high, low, close].every((value) => Number.isFinite(value))) continue;
-    const volume = numeric(row.volume, 0);
-    byTime.set(time, { time, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 });
+    const rawTime = strictNumber(row.time);
+    if (rawTime == null || rawTime <= 0) continue;
+    const time = rawTime < 1e11 ? rawTime * 1000 : rawTime;
+    const open = strictNumber(row.open);
+    const high = strictNumber(row.high);
+    const low = strictNumber(row.low);
+    const close = strictNumber(row.close);
+    if (open == null || high == null || low == null || close == null) continue;
+    if (open <= 0 || high <= 0 || low <= 0 || close <= 0) continue;
+    const volume = strictNumber(row.volume);
+    byTime.set(time, { time, open, high, low, close, volume: volume != null && volume >= 0 ? volume : 0 });
   }
   return [...byTime.values()].sort((a, b) => a.time - b.time);
 }
@@ -142,6 +150,12 @@ export type StreamPlan =
   | { kind: "okx"; instId: string; bar: string }
   | { kind: "hyperliquid"; coin: string; interval: string };
 
+const unreachableStreamKinds = new Set<StreamPlan["kind"]>();
+
+export function resetStreamHealth(): void {
+  unreachableStreamKinds.clear();
+}
+
 const FX_PAIR = /^[A-Z]{6}$/;
 const FX_YAHOO = /^([A-Z]{6})=X$/;
 const FX_METALS = new Set(["XAUUSD", "XAGUSD"]);
@@ -158,7 +172,7 @@ function feedFxTicker(ticker: string): string {
 }
 
 export function streamPlan(ticker: string, timeframe: string): StreamPlan | null {
-  const text = ticker.toUpperCase().replace(/^KOVA:/, "");
+  const text = ticker.trim().toUpperCase().replace(/^KOVA:/, "");
   if (text.endsWith(".BYBIT.P") || text.endsWith(".BYBIT")) {
     const linear = text.endsWith(".BYBIT.P");
     const interval = INTERVAL_BYBIT[timeframe];
@@ -178,12 +192,12 @@ export function streamPlan(ticker: string, timeframe: string): StreamPlan | null
   }
   if (text.endsWith(".HYPERLIQUID")) {
     const interval = INTERVAL_HYPER[timeframe];
-    const coin = text.replace(/\.HYPERLIQUID$/, "").replace(/(USDT|USDC|USD)$/, "");
+    const coin = text.replace(/\.HYPERLIQUID$/, "").replace(/[-_/]/g, "").replace(/(USDT|USDC|USD)$/, "");
     return interval && coin ? { kind: "hyperliquid", coin, interval } : null;
   }
   if (text.endsWith(".BINANCEFUTURES") || text.endsWith(".BINANCE_FUTURES") || text.endsWith(".P")) {
     const interval = INTERVAL_BINANCE[timeframe];
-    const symbol = text.replace(/\.(BINANCEFUTURES|BINANCE_FUTURES|P)$/, "").replace(/[/-]/g, "");
+    const symbol = text.replace(/^BINANCE:/, "").replace(/\.(BINANCEFUTURES|BINANCE_FUTURES|P)$/, "").replace(/[/-]/g, "");
     return interval && symbol ? { kind: "binance", futures: true, symbol, interval } : null;
   }
   if (/^[A-Z0-9]{2,14}(?:USDT|USDC|FDUSD|BUSD)$/.test(text) || /^(?:BINANCE:)/.test(text)) {
@@ -241,7 +255,6 @@ export class KovaMarketProvider implements DataProvider {
     } catch {
       /* backend unavailable; fall back to the local catalog */
     }
-    this.symbols = FALLBACK_SYMBOLS;
     return FALLBACK_SYMBOLS;
   }
 
@@ -303,12 +316,16 @@ export class KovaMarketProvider implements DataProvider {
   async getBars(ticker: string, timeframe: string, range: BarRange): Promise<OHLCV[]> {
     const symbol = bareFxTicker(ticker);
     const lookup = feedFxTicker(symbol);
+    const parsedLimit = range?.limit == null ? NaN : Number(range.limit);
+    const limit = Number.isFinite(parsedLimit) ? Math.max(2, Math.min(5000, Math.round(parsedLimit))) : 500;
+    const from = range?.from == null ? NaN : Number(range.from);
+    const to = range?.to == null ? NaN : Number(range.to);
     const params: Record<string, string | number | undefined> = {
       symbol: lookup,
       timeframe,
-      limit: Math.max(2, Math.min(5000, Math.round(range?.limit ?? 500))),
-      from: range?.from != null ? String(range.from) : undefined,
-      to: range?.to != null ? String(range.to) : undefined,
+      limit,
+      from: Number.isFinite(from) ? String(from) : undefined,
+      to: Number.isFinite(to) ? String(to) : undefined,
     };
     try {
       const payload = await feedFetch<FeedEnvelope>("/api/markets/feed/bars", params, 25_000);
@@ -405,13 +422,17 @@ export class KovaMarketProvider implements DataProvider {
     };
 
     const plan = streamPlan(ticker, timeframe);
-    if (!plan) {
+    if (!plan || unreachableStreamKinds.has(plan.kind)) {
       startPoll();
     } else {
+      let wsOpened = false;
       try {
         if (plan.kind === "binance") {
           const stream = `${plan.symbol.toLowerCase()}@kline_${plan.interval}`;
           ws = new WebSocket(`${plan.futures ? "wss://fstream.binance.com/ws" : "wss://stream.binance.com:9443/ws"}/${stream}`);
+          ws.onopen = () => {
+            wsOpened = true;
+          };
           ws.onmessage = (event) => {
             try {
               const message = JSON.parse(String(event.data)) as { k?: Record<string, unknown> };
@@ -425,7 +446,10 @@ export class KovaMarketProvider implements DataProvider {
           };
         } else if (plan.kind === "bybit") {
           ws = new WebSocket(plan.linear ? "wss://stream.bybit.com/v5/public/linear" : "wss://stream.bybit.com/v5/public/spot");
-          ws.onopen = () => ws?.send(JSON.stringify({ op: "subscribe", args: [`kline.${plan.interval}.${plan.symbol}`] }));
+          ws.onopen = () => {
+            wsOpened = true;
+            ws?.send(JSON.stringify({ op: "subscribe", args: [`kline.${plan.interval}.${plan.symbol}`] }));
+          };
           ws.onmessage = (event) => {
             try {
               const message = JSON.parse(String(event.data)) as { topic?: string; data?: Array<Record<string, unknown>> };
@@ -440,7 +464,10 @@ export class KovaMarketProvider implements DataProvider {
           };
         } else if (plan.kind === "okx") {
           ws = new WebSocket("wss://ws.okx.com:8443/ws/v5/business");
-          ws.onopen = () => ws?.send(JSON.stringify({ op: "subscribe", args: [{ channel: `candle${plan.bar}`, instId: plan.instId }] }));
+          ws.onopen = () => {
+            wsOpened = true;
+            ws?.send(JSON.stringify({ op: "subscribe", args: [{ channel: `candle${plan.bar}`, instId: plan.instId }] }));
+          };
           ws.onmessage = (event) => {
             try {
               const message = JSON.parse(String(event.data)) as { data?: Array<Array<string>> };
@@ -456,7 +483,10 @@ export class KovaMarketProvider implements DataProvider {
           };
         } else if (plan.kind === "hyperliquid") {
           ws = new WebSocket("wss://api.hyperliquid.xyz/ws");
-          ws.onopen = () => ws?.send(JSON.stringify({ method: "subscribe", subscription: { type: "candle", coin: plan.coin, interval: plan.interval } }));
+          ws.onopen = () => {
+            wsOpened = true;
+            ws?.send(JSON.stringify({ method: "subscribe", subscription: { type: "candle", coin: plan.coin, interval: plan.interval } }));
+          };
           ws.onmessage = (event) => {
             try {
               const message = JSON.parse(String(event.data)) as { channel?: string; data?: Record<string, unknown> };
@@ -471,6 +501,7 @@ export class KovaMarketProvider implements DataProvider {
         }
         if (ws) {
           ws.onerror = () => {
+            if (!wsOpened) unreachableStreamKinds.add(plan.kind);
             try {
               ws?.close();
             } catch {
@@ -479,15 +510,20 @@ export class KovaMarketProvider implements DataProvider {
             startPoll();
           };
           ws.onclose = () => {
+            if (!wsOpened) unreachableStreamKinds.add(plan.kind);
             if (!stopped) startPoll();
           };
           wsTimer = window.setTimeout(() => {
-            if (ws && ws.readyState !== WebSocket.OPEN && !stopped) startPoll();
+            if (ws && ws.readyState !== WebSocket.OPEN && !stopped) {
+              unreachableStreamKinds.add(plan.kind);
+              startPoll();
+            }
           }, 4_000);
         } else {
           startPoll();
         }
       } catch {
+        unreachableStreamKinds.add(plan.kind);
         startPoll();
       }
     }

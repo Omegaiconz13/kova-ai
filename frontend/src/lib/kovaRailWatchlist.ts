@@ -9,6 +9,7 @@ import type { WidgetContext, SidePanelHeader } from "@luxalgo/vela/plugin";
 import {
   DEFAULT_WATCHLIST,
   GROUP_LABELS,
+  KOVA_MARKET_EVENT,
   SYMBOL_CATALOG,
   bareSymbol,
   catalogEntry,
@@ -21,6 +22,7 @@ import {
   loadQuotes,
   readWatchlist,
   seedQuoteCache,
+  sourceLabelFor,
   symbolMeta,
   writeWatchlist,
   type MarketGroup,
@@ -131,12 +133,12 @@ function sparklineSvg(values: number[], up: boolean): SVGSVGElement {
   return svg;
 }
 
-function radialGauge(quote: Quote): HTMLElement {
+function radialGauge(quote: Quote, live = true): HTMLElement {
   const range = quote.high - quote.low;
-  const pos = range > 0 ? Math.min(1, Math.max(0, (quote.price - quote.low) / range)) : 0.5;
+  const pos = live && range > 0 ? Math.min(1, Math.max(0, (quote.price - quote.low) / range)) : 0.5;
   const radius = 26;
   const circumference = 2 * Math.PI * radius;
-  const dash = circumference * pos;
+  const dash = live ? circumference * pos : 0;
   const wrap = el("div", "kova-gauge");
   wrap.innerHTML = `
     <svg viewBox="0 0 64 64" aria-hidden="true">
@@ -145,17 +147,112 @@ function radialGauge(quote: Quote): HTMLElement {
         stroke-linecap="round" stroke-dasharray="${dash.toFixed(2)} ${circumference.toFixed(2)}"
         transform="rotate(-90 32 32)" />
     </svg>
-    <span>${Math.round(pos * 100)}%</span>`;
+    <span>${live ? `${Math.round(pos * 100)}%` : "—"}</span>`;
   return wrap;
 }
 
-function dailyCloseCountdown(): string {
-  const now = new Date();
-  const nextMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
-  const totalSeconds = Math.max(0, Math.floor((nextMidnight - now.getTime()) / 1000));
+type MarketClose = { timeZone: string; hour: number; minute: number };
+
+const US_MARKET_CLOSE: Partial<Record<MarketGroup, MarketClose>> = {
+  stocks: { timeZone: "America/New_York", hour: 16, minute: 0 },
+  commodities: { timeZone: "America/New_York", hour: 17, minute: 0 },
+};
+
+const EXCHANGE_CLOSE_BY_SUFFIX: Array<{ suffix: string; close: MarketClose }> = [
+  { suffix: ".HK", close: { timeZone: "Asia/Hong_Kong", hour: 16, minute: 0 } },
+  { suffix: ".NS", close: { timeZone: "Asia/Kolkata", hour: 15, minute: 30 } },
+  { suffix: ".BO", close: { timeZone: "Asia/Kolkata", hour: 15, minute: 30 } },
+  { suffix: ".T", close: { timeZone: "Asia/Tokyo", hour: 15, minute: 0 } },
+  { suffix: ".SH", close: { timeZone: "Asia/Shanghai", hour: 15, minute: 0 } },
+  { suffix: ".SS", close: { timeZone: "Asia/Shanghai", hour: 15, minute: 0 } },
+  { suffix: ".SZ", close: { timeZone: "Asia/Shanghai", hour: 15, minute: 0 } },
+  { suffix: ".KS", close: { timeZone: "Asia/Seoul", hour: 15, minute: 30 } },
+  { suffix: ".KQ", close: { timeZone: "Asia/Seoul", hour: 15, minute: 30 } },
+  { suffix: ".AX", close: { timeZone: "Australia/Sydney", hour: 16, minute: 0 } },
+  { suffix: ".TO", close: { timeZone: "America/Toronto", hour: 16, minute: 0 } },
+  { suffix: ".L", close: { timeZone: "Europe/London", hour: 16, minute: 30 } },
+  { suffix: ".DE", close: { timeZone: "Europe/Berlin", hour: 17, minute: 30 } },
+  { suffix: ".F", close: { timeZone: "Europe/Berlin", hour: 17, minute: 30 } },
+  { suffix: ".PA", close: { timeZone: "Europe/Paris", hour: 17, minute: 30 } },
+  { suffix: ".AS", close: { timeZone: "Europe/Amsterdam", hour: 17, minute: 30 } },
+  { suffix: ".SW", close: { timeZone: "Europe/Zurich", hour: 17, minute: 30 } },
+];
+
+function marketCloseFor(symbol: string): MarketClose | null {
+  const bare = symbol.trim().toUpperCase();
+  if (!bare) return null;
+  const bySuffix = EXCHANGE_CLOSE_BY_SUFFIX.find((entry) => bare.endsWith(entry.suffix));
+  if (bySuffix) return bySuffix.close;
+  if (bare.endsWith("=F")) return US_MARKET_CLOSE.commodities ?? null;
+  return US_MARKET_CLOSE[symbolMeta(bare).group] ?? null;
+}
+
+function zonedParts(date: Date, timeZone: string) {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(date);
+  const pick = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  return {
+    year: pick("year"),
+    month: pick("month"),
+    day: pick("day"),
+    hour: pick("hour") % 24,
+    minute: pick("minute"),
+    second: pick("second"),
+  };
+}
+
+function timeZoneOffsetMs(date: Date, timeZone: string): number {
+  const parts = zonedParts(date, timeZone);
+  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  return asUtc - Math.floor(date.getTime() / 1000) * 1000;
+}
+
+function nextMarketClose(now: Date, close: MarketClose): number {
+  const parts = zonedParts(now, close.timeZone);
+  for (let offset = 0; offset < 8; offset += 1) {
+    const weekday = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + offset)).getUTCDay();
+    if (weekday === 0 || weekday === 6) continue;
+    const wall = Date.UTC(parts.year, parts.month - 1, parts.day + offset, close.hour, close.minute, 0);
+    let candidate = wall - timeZoneOffsetMs(new Date(wall), close.timeZone);
+    candidate = wall - timeZoneOffsetMs(new Date(candidate), close.timeZone);
+    if (candidate > now.getTime()) return candidate;
+  }
+  return now.getTime();
+}
+
+function timeZoneLabel(date: Date, timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" }).formatToParts(date);
+    return parts.find((part) => part.type === "timeZoneName")?.value ?? timeZone;
+  } catch {
+    return timeZone;
+  }
+}
+
+function formatCountdown(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+}
+
+export function dailyCloseCountdown(symbol = "", now = new Date()): string {
+  const close = marketCloseFor(symbol);
+  if (close) {
+    const target = nextMarketClose(now, close);
+    return `${formatCountdown(target - now.getTime())} ${timeZoneLabel(new Date(target), close.timeZone)}`;
+  }
+  const nextMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  return `${formatCountdown(nextMidnight - now.getTime())} UTC`;
 }
 
 function readActive(ctx: WidgetContext): string {
@@ -368,7 +465,7 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
   const headWrap = el("div", "kova-wl-head");
   const listWrap = el("div", "kova-wl-list-wrap");
   const detailsWrap = el("div", "kova-wl-details-wrap");
-  const countdownEl = el("span", "kova-wl-countdown-value", dailyCloseCountdown());
+  const countdownEl = el("span", "kova-wl-countdown-value", dailyCloseCountdown(active || symbols[0] || ""));
   root.append(filterBar, searchInput, addModal, headWrap, listWrap, detailsWrap, toasts);
 
   const showStatus = (text: string) => {
@@ -553,48 +650,57 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
   const rowFor = (symbol: string, vis: Visibility): HTMLElement => {
     const quote = ensureQuote(symbol);
     const meta = catalogEntry(symbol) ?? symbolMeta(symbol);
+    const live = quote.live && quote.source !== "simulated";
     const up = quote.pct >= 0;
     const wrap = el("div", "kova-wl-row-wrap");
     const row = el("button", `kova-wl-row${symbol === active ? " is-active" : ""}`);
     row.type = "button";
     row.dataset.symbol = symbol;
     row.setAttribute("aria-pressed", String(symbol === active));
-    row.setAttribute("aria-label", `${symbol} ${meta.name}, ${formatPrice(quote.price)}, ${formatPct(quote.pct)}`);
+    row.setAttribute(
+      "aria-label",
+      `${symbol} ${meta.name}, ${live ? formatPrice(quote.price) : "—"}, ${live ? formatPct(quote.pct) : "—"}`,
+    );
 
     const badge = symbolBadge(symbol, meta);
     const name = el("span", "kova-wl-name");
-    const statusSuffix = quote.live
-      ? quote.source === "lse-data"
-        ? " · LSE Data"
+    const sourceLabel = quote.sourceLabel || sourceLabelFor(quote.source);
+    const statusSuffix = live
+      ? sourceLabel && !quote.exchange.toLowerCase().includes(sourceLabel.toLowerCase())
+        ? ` · ${sourceLabel}`
         : ""
-      : " · Simulated";
+      : " · Unavailable";
     name.append(el("span", "kova-wl-symbol", symbol), el("span", "kova-wl-exchange", `${meta.exchange}${statusSuffix}`));
     row.append(badge, name);
 
     if (vis.showSpark) {
       const spark = el("span", "kova-wl-spark-wrap");
-      spark.appendChild(sparklineSvg(quote.spark, up));
+      if (live) spark.appendChild(sparklineSvg(quote.spark, up));
       row.appendChild(spark);
     }
     if (prefs.display === "financials") {
-      if (vis.showVol) row.appendChild(el("span", "kova-wl-vol", formatCompact(quote.volume)));
+      if (vis.showVol) row.appendChild(el("span", "kova-wl-vol", live ? formatCompact(quote.volume) : "—"));
       if (vis.showRange) {
         const range = Math.max(0, quote.high - quote.low);
-        row.appendChild(el("span", "kova-wl-range", formatPrice(range)));
+        row.appendChild(el("span", "kova-wl-range", live ? formatPrice(range) : "—"));
       }
     } else {
       if (vis.showPrice) {
         const priceCell = el("span", "kova-wl-price-cell");
-        priceCell.appendChild(el("span", "kova-wl-price", formatPrice(quote.price)));
+        priceCell.appendChild(el("span", "kova-wl-price", live ? formatPrice(quote.price) : "—"));
         if (vis.showAbs) {
           const change = quote.price - quote.open;
-          const changeText = `${change > 0 ? "+" : change < 0 ? "−" : ""}${formatPrice(Math.abs(change))}`;
+          const changeText = live
+            ? `${change > 0 ? "+" : change < 0 ? "−" : ""}${formatPrice(Math.abs(change))}`
+            : "—";
           priceCell.appendChild(el("span", `kova-wl-abs ${change >= 0 ? "is-up" : "is-down"}`, changeText));
         }
         row.appendChild(priceCell);
       }
-      if (vis.showPct) row.appendChild(el("span", `kova-wl-pct ${up ? "is-up" : "is-down"}`, formatPct(quote.pct)));
-      if (vis.showVol) row.appendChild(el("span", "kova-wl-vol", formatCompact(quote.volume)));
+      if (vis.showPct) {
+        row.appendChild(el("span", `kova-wl-pct ${up ? "is-up" : "is-down"}`, live ? formatPct(quote.pct) : "—"));
+      }
+      if (vis.showVol) row.appendChild(el("span", "kova-wl-vol", live ? formatCompact(quote.volume) : "—"));
     }
 
     row.addEventListener("click", () => {
@@ -687,6 +793,7 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     const symbol = active || symbols[0];
     const quote = ensureQuote(symbol);
     const meta = catalogEntry(symbol) ?? symbolMeta(symbol);
+    const live = quote.live && quote.source !== "simulated";
     const up = quote.pct >= 0;
     const card = el("section", "kova-wl-details");
     card.dataset.symbol = symbol;
@@ -701,10 +808,16 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     nameWrap.append(symbolRow, el("span", "kova-wl-details-title", `${meta.name} · ${GROUP_LABELS[meta.group]}`));
     const priceWrap = el("div", "kova-wl-details-price");
     const change = quote.price - quote.open;
-    const changeText = `${change > 0 ? "+" : change < 0 ? "−" : ""}${formatPrice(Math.abs(change))} today`;
+    const changeText = live
+      ? `${change > 0 ? "+" : change < 0 ? "−" : ""}${formatPrice(Math.abs(change))} today`
+      : "—";
     priceWrap.append(
-      el("span", "kova-wl-details-last", formatPrice(quote.price)),
-      el("span", `kova-wl-details-change ${up ? "is-up" : "is-down"}`, `${formatPct(quote.pct)} · ${changeText}`),
+      el("span", "kova-wl-details-last", live ? formatPrice(quote.price) : "—"),
+      el(
+        "span",
+        `kova-wl-details-change ${up ? "is-up" : "is-down"}`,
+        live ? `${formatPct(quote.pct)} · ${changeText}` : "—",
+      ),
     );
     const detailsToggle = el("button", "kova-icon-btn kova-wl-details-toggle", prefs.detailsOpen ? "−" : "+");
     detailsToggle.type = "button";
@@ -723,15 +836,15 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
 
     if (prefs.detailsOpen) {
       const body = el("div", "kova-wl-details-body");
-      body.append(radialGauge(quote));
+      body.append(radialGauge(quote, live));
       const stats = el("dl", "kova-wl-stats");
       const range = Math.max(0, quote.high - quote.low);
       for (const [label, value] of [
-        ["Open", formatPrice(quote.open)],
-        ["High", formatPrice(quote.high)],
-        ["Low", formatPrice(quote.low)],
-        ["Range", formatPrice(range)],
-        ["Volume", formatCompact(quote.volume)],
+        ["Open", live ? formatPrice(quote.open) : "—"],
+        ["High", live ? formatPrice(quote.high) : "—"],
+        ["Low", live ? formatPrice(quote.low) : "—"],
+        ["Range", live ? formatPrice(range) : "—"],
+        ["Volume", live ? formatCompact(quote.volume) : "—"],
       ] as const) {
         const row = el("div", "kova-wl-stat");
         row.append(el("dt", undefined, label), el("dd", undefined, value));
@@ -743,19 +856,27 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
 
       const foot = el("div", "kova-wl-details-foot");
       const closeWrap = el("span", "kova-wl-countdown");
-      countdownEl.textContent = dailyCloseCountdown();
+      countdownEl.textContent = dailyCloseCountdown(symbol);
       closeWrap.append(el("span", undefined, "Daily candle closes in "), countdownEl);
-      const detailStatus = !quote.live
-        ? "Simulated"
-        : quote.source === "lse-data"
-          ? "LSE Data"
-          : "Live";
-      const live = el("span", `kova-wl-detail-status${quote.live ? " is-live" : ""}`, detailStatus);
-      foot.append(closeWrap, live);
+      const detailStatus = !live
+        ? "Unavailable"
+        : quote.sourceLabel || sourceLabelFor(quote.source) || "Live";
+      const statusEl = el("span", `kova-wl-detail-status${live ? " is-live" : ""}`, detailStatus);
+      foot.append(closeWrap, statusEl);
       card.appendChild(foot);
     }
     detailsWrap.replaceChildren(card);
   };
+
+  const syncActiveSymbol = () => {
+    const next = readActive(ctx);
+    if (next === active) return;
+    active = next;
+    renderList();
+    renderDetails();
+    if (next) void refreshQuotes([next]);
+  };
+  window.addEventListener(KOVA_MARKET_EVENT, syncActiveSymbol);
 
   const start = () => {
     if (started) return;
@@ -763,7 +884,7 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     void refreshQuotes();
     timer = window.setInterval(() => void refreshQuotes(), 15_000);
     countdownTimer = window.setInterval(() => {
-      countdownEl.textContent = dailyCloseCountdown();
+      countdownEl.textContent = dailyCloseCountdown(active || symbols[0] || "");
     }, 1000);
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver((entries) => {
@@ -790,12 +911,7 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
     onChart: () => {
       if (!chartOff) {
         try {
-          chartOff = ctx.chart.on("market:changed", () => {
-            active = readActive(ctx);
-            renderList();
-            renderDetails();
-            if (active) void refreshQuotes([active]);
-          });
+          chartOff = ctx.chart.on("market:changed", syncActiveSymbol);
         } catch {
           /* chart not ready */
         }
@@ -813,6 +929,7 @@ export function mountWatchlist(ctx: WidgetContext, body: HTMLElement, header: Si
       resizeObserver?.disconnect();
       resizeObserver = null;
       document.removeEventListener("mousedown", onDocPointer);
+      window.removeEventListener(KOVA_MARKET_EVENT, syncActiveSymbol);
       chartOff?.();
       chartOff = null;
     },

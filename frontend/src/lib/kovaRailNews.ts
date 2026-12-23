@@ -24,6 +24,14 @@ type NewsPayload = {
   error?: string;
 };
 
+function readActive(ctx: WidgetContext): string {
+  try {
+    return bareSymbol(ctx.symbol);
+  } catch {
+    return "";
+  }
+}
+
 function formatWhen(value: number | null | undefined): string {
   if (!value || !Number.isFinite(value)) return "";
   const ms = value > 1e12 ? value : value * 1000;
@@ -38,6 +46,7 @@ export function mountNews(ctx: WidgetContext, body: HTMLElement) {
 
   let disposed = false;
   let loading = false;
+  let queued = false;
   let lastSymbol = "";
 
   const toolbar = el("div", "kova-news-toolbar");
@@ -66,8 +75,9 @@ export function mountNews(ctx: WidgetContext, body: HTMLElement) {
       ...items.map((item) => {
         const row = el("article", "kova-news-item");
         const headline = el("a", "kova-news-headline", item.title || "Untitled");
-        if (item.link) {
-          headline.href = item.link;
+        const link = typeof item.link === "string" ? item.link.trim() : "";
+        if (/^https?:\/\//i.test(link)) {
+          headline.href = link;
           headline.target = "_blank";
           headline.rel = "noopener noreferrer";
         }
@@ -84,9 +94,19 @@ export function mountNews(ctx: WidgetContext, body: HTMLElement) {
   };
 
   const load = async (force = false) => {
-    if (disposed || loading) return;
-    const symbol = bareSymbol(ctx.symbol);
-    if (!symbol) return;
+    if (disposed) return;
+    if (loading) {
+      queued = true;
+      return;
+    }
+    const symbol = readActive(ctx);
+    if (!symbol) {
+      lastSymbol = "";
+      statusEl.hidden = false;
+      statusEl.textContent = "No active symbol.";
+      listWrap.replaceChildren();
+      return;
+    }
     if (!force && symbol === lastSymbol) return;
     lastSymbol = symbol;
     loading = true;
@@ -112,6 +132,10 @@ export function mountNews(ctx: WidgetContext, body: HTMLElement) {
       listWrap.replaceChildren(el("p", "kova-empty-state", "Headlines could not load."));
     } finally {
       loading = false;
+      if (queued && !disposed) {
+        queued = false;
+        void load(true);
+      }
     }
   };
 

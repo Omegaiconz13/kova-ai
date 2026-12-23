@@ -16,6 +16,9 @@ export type ActiveRightPanel =
   | "alerts"
   | "order"
   | "orderbook"
+  | "orderflow"
+  | "screener"
+  | "news"
   | "journal"
   | "calendar"
   | "pine"
@@ -33,6 +36,9 @@ export const RIGHT_PANEL_TO_VELA: Record<Exclude<ActiveRightPanel, null | "setti
   alerts: "kova.alerts",
   order: "kova.order",
   orderbook: "kova.orderbook",
+  orderflow: "kova.orderflow",
+  screener: "kova.screener",
+  news: "kova.news",
   journal: "kova.journal",
   calendar: "kova.calendar",
   pine: "kova.pine",
