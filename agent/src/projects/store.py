@@ -23,6 +23,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import re
 import sqlite3
 from collections.abc import Sequence
@@ -104,6 +105,12 @@ def default_root() -> Path:
 def _no_nan(value: Any) -> Any:
     """Return None for a NaN float, as SQLite stored one; anything else as is."""
     return None if isinstance(value, float) and math.isnan(value) else value
+
+
+def _unlink_index_files(path: Path) -> None:
+    """Remove an index database and its SQLite sidecar files."""
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{path}{suffix}").unlink(missing_ok=True)
 
 
 def _provenance_of(revision: NoteRevision) -> dict[str, Any]:
@@ -673,8 +680,11 @@ class ProjectStore:
         current = self.get_idea(idea.idea_id)
         if current is None:
             raise KeyError(f"idea not found: {idea.idea_id}")
-        _owner_check(current.source, source, "this idea")
         with self._root_lock(), self._project_lock(current.project_id):
+            current = self.get_idea(idea.idea_id)
+            if current is None:
+                raise KeyError(f"idea not found: {idea.idea_id}")
+            _owner_check(current.source, source, "this idea")
             validate_validation_status_transition(
                 ValidationStatus(current.validation_status), ValidationStatus(idea.validation_status)
             )
@@ -755,12 +765,12 @@ class ProjectStore:
         values = {name: _no_nan(getattr(result, name)) for name in (*_BENCH_WINDOW, *_BENCH_METRICS)}
         return any(self._bench_key(row) == self._bench_key(values) for row in read_jsonl(self._bench_path(idea)))
 
-    def benches(self, idea_id: str, *, limit: int = 50, bench_types: Sequence[str] | None = None) -> list[BenchResult]:
+    def benches(self, idea_id: str, *, limit: int | None = 50, bench_types: Sequence[str] | None = None) -> list[BenchResult]:
         """Return an idea's bench results, newest first.
 
         Args:
             idea_id: Idea id.
-            limit: Maximum rows, applied after the type filter.
+            limit: Maximum rows, applied after the type filter; None for all rows.
             bench_types: Only these bench types when given.
 
         Returns:
@@ -775,7 +785,9 @@ class ProjectStore:
         if bench_types is not None:
             rows = [row for row in rows if row.get("bench_type") in set(bench_types)]
         rows.sort(key=lambda row: (row.get("created_at", ""), int(row.get("id", 0))), reverse=True)
-        return [self._bench_from_row(idea_id, row) for row in rows[:limit]]
+        if limit is not None:
+            rows = rows[:limit]
+        return [self._bench_from_row(idea_id, row) for row in rows]
 
     @staticmethod
     def _bench_from_row(idea_id: str, row: dict[str, Any]) -> BenchResult:
@@ -1375,27 +1387,60 @@ class ProjectStore:
     def rebuild_index(self) -> dict[str, int]:
         """Recreate the index from the files.
 
+        The new index is built in a temporary database and swapped in only
+        after it is complete, so a failed rebuild keeps the old index and the
+        stale marker.
+
         Returns:
             Counts of indexed projects, ideas, notes and edges.
         """
         with self._root_lock():
+            index_path = self.root / "index.db"
+            tmp_path = self.root / "index.rebuild.db"
+            _unlink_index_files(tmp_path)
+            tmp: ProjectIndex | None = None
+            closed = False
+            replaced = False
+            try:
+                tmp = ProjectIndex(tmp_path)
+                counts = self._fill_index(tmp)
+                tmp.close()
+                tmp = None
+                self.index.close()
+                closed = True
+                for suffix in ("-wal", "-shm"):
+                    Path(f"{index_path}{suffix}").unlink(missing_ok=True)
+                os.replace(tmp_path, index_path)
+                replaced = True
+                self.index = ProjectIndex(index_path)
+            except BaseException:
+                self._stale_marker.touch()
+                if tmp is not None:
+                    tmp.close()
+                if closed and not replaced:
+                    self.index = ProjectIndex(index_path)
+                raise
+            finally:
+                _unlink_index_files(tmp_path)
             self._stale_marker.unlink(missing_ok=True)
-            self.index.clear()
-            counts = {"projects": 0, "ideas": 0, "notes": 0, "edges": 0}
-            for project in self.list_projects():
-                # Each project's lock keeps a concurrent save from being
-                # overwritten by the older state read here.
-                with self._project_lock(project.project_id):
-                    project = self.get_project(project.project_id) or project
-                    self.index.put_project(project)
-                    counts["projects"] += 1
-                    for idea in self.list_ideas(project_id=project.project_id):
-                        self.index.put_idea(idea)
-                        counts["ideas"] += 1
-                    for revision in self.list_notes(project.project_id):
-                        self.index.put_note(revision)
-                        counts["notes"] += 1
-                    for edge in self.edges(project.project_id):
-                        self.index.put_edge(project.project_id, edge)
-                        counts["edges"] += 1
             return counts
+
+    def _fill_index(self, index: ProjectIndex) -> dict[str, int]:
+        counts = {"projects": 0, "ideas": 0, "notes": 0, "edges": 0}
+        for project in self.list_projects():
+            # Each project's lock keeps a concurrent save from being
+            # overwritten by the older state read here.
+            with self._project_lock(project.project_id):
+                project = self.get_project(project.project_id) or project
+                index.put_project(project)
+                counts["projects"] += 1
+                for idea in self.list_ideas(project_id=project.project_id):
+                    index.put_idea(idea)
+                    counts["ideas"] += 1
+                for revision in self.list_notes(project.project_id):
+                    index.put_note(revision)
+                    counts["notes"] += 1
+                for edge in self.edges(project.project_id):
+                    index.put_edge(project.project_id, edge)
+                    counts["edges"] += 1
+        return counts
