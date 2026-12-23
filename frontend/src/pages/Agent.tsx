@@ -1438,14 +1438,14 @@ export function Agent() {
   const queuePrompt = useCallback(async (
     prompt: string,
     attachments: ComposerAttachment[],
-  ) => {
+  ): Promise<boolean> => {
     const sid = act().sessionId;
-    if (!sid) return;
+    if (!sid) return false;
     const finalPrompt = buildChatPrompt(prompt, attachments, swarmMode);
     if (promptExceedsLimit(finalPrompt, MAX_MESSAGE_CHARS)) {
       toast.error(t('agent.messageTooLong', { limit: MAX_MESSAGE_CHARS.toLocaleString() }));
       composerRef.current?.fill(prompt);
-      return;
+      return false;
     }
     if (swarmMode) setSwarmMode(false);
     try {
@@ -1466,11 +1466,13 @@ export function Agent() {
         act().setStatus("streaming");
       }
       forceScrollToBottom();
+      return true;
     } catch (error) {
       const message = isAuthRequiredError(error) ? AUTH_REQUIRED_MESSAGE
         : error instanceof ApiError && error.status === 409 ? error.message : t('agent.queue.failed' as never);
       toast.error(message);
       composerRef.current?.fill(prompt);
+      return false;
     }
   }, [forceScrollToBottom, swarmMode, t]);
 
@@ -1481,8 +1483,7 @@ export function Agent() {
     if (!prompt.trim() && attachments.length === 0) return false;
     if (status === "streaming") {
       if (goalComposerActive) return false;
-      void queuePrompt(prompt, attachments);
-      return true;
+      return queuePrompt(prompt, attachments);
     }
     const finalPrompt = buildChatPrompt(prompt, attachments, swarmMode);
     const limit = goalComposerActive ? MAX_GOAL_CHARS : MAX_MESSAGE_CHARS;

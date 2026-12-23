@@ -213,6 +213,37 @@ describe("Agent S2 fixes", () => {
     expect(messages.some((message) => message.meta?.pendingSend)).toBe(false);
   });
 
+  it("keeps a question card answerable when queueing the answer fails", async () => {
+    apiMock.getSessionThread.mockResolvedValue({
+      items: [
+        { seq: 1, turn_id: "attempt-1", ts: 1, type: "turn_start", prompt: "go" },
+        {
+          seq: 2,
+          turn_id: "attempt-1",
+          ts: 2,
+          type: "question",
+          question_id: "q1",
+          prompt: "Choose one",
+          options: ["Alpha", "Beta"],
+          allow_free_text: true,
+        },
+      ],
+      cursor: 2,
+      has_more: false,
+    });
+    apiMock.sendMessage.mockRejectedValue(new Error("network down"));
+    const { handlers } = await renderSession();
+    act(() => { handlers["run.started"]({ turn_id: "attempt-1" }); });
+    expect(useAgentStore.getState().status).toBe("streaming");
+
+    const option = await screen.findByRole("button", { name: "Beta" });
+    fireEvent.click(option);
+
+    await waitFor(() => expect(apiMock.sendMessage).toHaveBeenCalledWith("session-one", "Beta"));
+    await waitFor(() => expect(option).not.toBeDisabled());
+    expect(screen.queryByText("Beta", { selector: "p" })).toBeNull();
+  });
+
   it("does not cancel the streaming turn when Escape closes a dialog", async () => {
     const { handlers } = await renderSession();
     act(() => { handlers["run.started"]({ turn_id: "attempt-1" }); });
