@@ -437,9 +437,13 @@ class SessionService:
         with self._inflight_lock:
             if session_id in self._inflight:
                 raise SessionBusyError("Stop the active run before deleting its session")
-            # Retry stale index cleanup even if the session directory is gone.
-            self._search_index.remove_session(session_id)
-            deleted = self.store.delete_session(session_id)
+            deleted = self.store.delete_session(
+                session_id,
+                before_destroy=lambda: self._search_index.remove_session(session_id),
+            )
+            if not deleted:
+                # Retry stale index cleanup when the session directory is already gone.
+                self._search_index.remove_session(session_id)
             self._runtimes.discard(session_id)
             self.event_bus.clear(session_id)
             background = self._background_handles.pop(session_id, None)

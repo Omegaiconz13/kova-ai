@@ -6,15 +6,20 @@ import json
 import logging
 import os
 import tempfile
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from src.session.models import Attempt, Message, Session
 from src.session.replay import project_turn
 from src.session.thread import THREAD_FILENAME, ThreadLog, mark_thread_deleted
 
 logger = logging.getLogger(__name__)
+
+
+class SessionDeleteError(RuntimeError):
+    """Raised when an existing session directory cannot be removed."""
 
 
 class SessionStore:
@@ -124,25 +129,57 @@ class SessionStore:
         """
         self._write_json(self._session_file(session.session_id), session.to_dict())
 
-    def delete_session(self, session_id: str) -> bool:
+    def delete_session(
+        self, session_id: str, *, before_destroy: Optional[Callable[[], None]] = None,
+    ) -> bool:
         """Remove a session directory and its data.
 
         Args:
             session_id: Session ID.
+            before_destroy: Callback run after the directory is moved aside and before its
+                files are destroyed. If it raises, the directory is restored.
 
         Returns:
             True if the session directory was removed, otherwise False.
+
+        Raises:
+            SessionDeleteError: If an existing session directory cannot be moved aside.
         """
         session_dir = self._session_dir(session_id)
         if not session_dir.exists():
             return False
         import shutil
 
+        if before_destroy is None:
+            try:
+                shutil.rmtree(session_dir)
+            except OSError as exc:
+                logger.warning("Could not delete session %s: %s", session_id, exc)
+                return False
+            mark_thread_deleted(self.thread_path(session_id))
+            return True
+        trash = self.base_dir / ".trash"
+        staged = trash / f"{session_id}-{os.getpid()}-{uuid.uuid4().hex}"
         try:
-            shutil.rmtree(session_dir)
+            trash.mkdir(exist_ok=True)
+            os.replace(session_dir, staged)
         except OSError as exc:
             logger.warning("Could not delete session %s: %s", session_id, exc)
-            return False
+            raise SessionDeleteError(f"Could not delete session {session_id}") from exc
+        try:
+            before_destroy()
+        except BaseException:
+            try:
+                os.replace(staged, session_dir)
+            except OSError:
+                logger.warning(
+                    "Could not restore session %s after a failed purge", session_id, exc_info=True,
+                )
+            raise
+        try:
+            shutil.rmtree(staged)
+        except OSError as exc:
+            logger.warning("Could not remove staged session directory %s: %s", staged, exc)
         mark_thread_deleted(self.thread_path(session_id))
         return True
 

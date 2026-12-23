@@ -33,6 +33,11 @@ class PendingInputCorruptError(OSError):
     """Raised when a session's pending-input file cannot be decoded."""
 
 
+PENDING_INPUT_CORRUPT_DETAIL = (
+    "Queued messages were damaged and moved aside; retry the request to start a fresh queue."
+)
+
+
 @dataclass(frozen=True)
 class PendingInput:
     """Store a queued input, its request entitlement and the claim sequence used for recovery."""
@@ -316,10 +321,13 @@ class PendingInputQueue:
             text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return []
-        except (OSError, UnicodeDecodeError) as exc:
+        except UnicodeDecodeError as exc:
             self._quarantine(path)
             logger.warning("Could not read pending inputs %s (%s)", path, type(exc).__name__)
             raise PendingInputCorruptError(f"Could not read pending inputs {path}") from exc
+        except OSError as exc:
+            logger.warning("Could not read pending inputs %s (%s)", path, type(exc).__name__)
+            raise
         try:
             record = json.loads(text)
         except json.JSONDecodeError as exc:

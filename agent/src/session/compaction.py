@@ -67,6 +67,7 @@ class ContextCompactor:
         self.context_meter = ContextMeter()
         self.learned_context_window = None
         self.compacted_to_tokens = None
+        self._last_compact_attempt_tokens = None
         self.tool_schema_tokens = 0
         self._session_id = ""
 
@@ -195,9 +196,12 @@ class ContextCompactor:
             self._collapse(messages)
             tokens = self._prompt_tokens(messages)
         # Require regrowth before paying for another summary of a tiny window.
+        baseline = self._last_compact_attempt_tokens
+        if baseline is None:
+            baseline = self.compacted_to_tokens
         regrown = (
-            self.compacted_to_tokens is None
-            or tokens > self.compacted_to_tokens + MIN_CONVERSATION_TOKENS
+            baseline is None
+            or tokens > baseline + MIN_CONVERSATION_TOKENS
         )
         if force or (tokens > budget.compact_at and regrown):
             logger.info(
@@ -207,6 +211,7 @@ class ContextCompactor:
             before = self._prompt_tokens(messages)
             self.auto_compact(messages, run_dir, trace, iteration=current_iter)
             after = self._prompt_tokens(messages)
+            self._last_compact_attempt_tokens = after
             if after < before:
                 self.compacted_to_tokens = after
 

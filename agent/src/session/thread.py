@@ -1,4 +1,12 @@
-"""Append-only, fsynced conversation storage with per-session sequence numbers."""
+"""Fsynced conversation storage with per-session sequence numbers.
+
+Regular thread items are append-only. ``checkpoint`` items are the exception:
+each turn keeps one checkpoint line and repeated streaming flushes rewrite that
+line in place to preserve its sequence number. Readers do not take the writer
+lock, so a full read that overlaps a checkpoint rewrite can skip that single
+transient line; the byte-offset event reader re-synchronises on the next size
+change.
+"""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -145,7 +153,11 @@ class ThreadLog:
     def _replace_checkpoint_locked(
         self, log, state: _PathState, turn_id: str, data: Dict[str, Any]
     ) -> Optional[ThreadItem]:
-        """Replace the turn's latest checkpoint line in place, preserving its sequence."""
+        """Replace the turn's latest checkpoint line in place, preserving its sequence.
+
+    The module docstring notes the reader window: readers are not locked out of
+    this rewrite, so a concurrent read may skip the transient checkpoint line.
+    """
         entry = state.checkpoints.get(turn_id)
         if entry is None:
             entry = self._find_checkpoint(log, turn_id)

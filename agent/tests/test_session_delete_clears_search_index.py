@@ -157,6 +157,32 @@ def test_active_run_cannot_recreate_deleted_content(owned_delete_index):
     assert service.delete_session(doomed.session_id) is True
 
 
+def test_failed_directory_delete_keeps_search_index_and_reports_error(owned_delete_index, monkeypatch):
+    from fastapi.testclient import TestClient
+    import api_server
+    from src.session.store import SessionDeleteError
+
+    service, index, doomed, _ = owned_delete_index
+
+    def fail_replace(source, destination):
+        del source, destination
+        raise OSError("busy")
+
+    monkeypatch.setattr("src.session.store.os.replace", fail_replace)
+    with pytest.raises(SessionDeleteError):
+        service.delete_session(doomed.session_id)
+    assert service.store.get_session(doomed.session_id) is not None
+    assert _index_rows(index, doomed.session_id) == (1, 1)
+    assert _fts_hits(index, DELETED_TERM) == 1
+
+    monkeypatch.setattr(api_server, "_session_service", service)
+    client = TestClient(api_server.app, client=("127.0.0.1", 50000))
+    response = client.delete(f"/sessions/{doomed.session_id}")
+    assert response.status_code == 500
+    assert "not found" not in response.json()["detail"].lower()
+    assert _index_rows(index, doomed.session_id) == (1, 1)
+
+
 def test_http_delete_reports_conflict_for_an_active_run(owned_delete_index, monkeypatch):
     from fastapi.testclient import TestClient
     import api_server

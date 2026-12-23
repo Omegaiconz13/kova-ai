@@ -17,11 +17,19 @@ from src.providers.response import ProviderStreamError
 from src.session.attempts import STOPPED_MARKER, AttemptRunner
 from src.session.checkpoint import ResponseCheckpoint
 from src.session.compaction import ContextCompactor
-from src.session.context_budget import CompactionBudget, parse_context_limit
+from src.session.context_budget import (
+    MIN_CONVERSATION_TOKENS,
+    CompactionBudget,
+    parse_context_limit,
+)
 from src.session.events import EventBus
 from src.session.migration import migrate_session
 from src.session.models import Attempt, AttemptStatus, AuthMethod, Principal, Session, SessionBusyError
-from src.session.pending_inputs import PendingInputCorruptError, PendingInputQueue
+from src.session.pending_inputs import (
+    PENDING_INPUTS_FILENAME,
+    PendingInputCorruptError,
+    PendingInputQueue,
+)
 from src.session.recovery import recover_interrupted_attempts
 from src.session.replay import diagnostic_records
 from src.session.request import SessionRequest
@@ -159,6 +167,33 @@ def test_compacted_to_tokens_only_set_when_compaction_reduces(tmp_path: Path) ->
     assert compactor.compacted_to_tokens is not None
 
 
+# K11-AF4: a summary that does not shrink the prompt must not be retried every iteration.
+def test_compaction_retry_waits_for_regrowth_after_a_noop_summary(tmp_path: Path) -> None:
+    compactor = _compactor()
+    compactor._context_budget = lambda messages: SimpleNamespace(
+        micro_at=10**9, collapse_at=10**9, compact_at=1000, window=10_000, source="test",
+    )
+    tokens = {"value": 5000}
+    compactor._prompt_tokens = lambda messages: tokens["value"]
+    attempts: list[int] = []
+    compactor.auto_compact = lambda *args, **kwargs: attempts.append(tokens["value"])
+    trace = SimpleNamespace(write=lambda *a: None)
+    messages = [{"role": "user", "content": "x"}]
+
+    compactor._compact_to_budget(messages, tmp_path, trace, 1, 1)
+    assert attempts == [5000]
+    assert compactor.compacted_to_tokens is None
+    assert compactor._last_compact_attempt_tokens == 5000
+
+    tokens["value"] = 5000 + MIN_CONVERSATION_TOKENS
+    compactor._compact_to_budget(messages, tmp_path, trace, 1, 2)
+    assert attempts == [5000]
+
+    tokens["value"] = 5000 + MIN_CONVERSATION_TOKENS + 1
+    compactor._compact_to_budget(messages, tmp_path, trace, 1, 3)
+    assert attempts == [5000, 5000 + MIN_CONVERSATION_TOKENS + 1]
+
+
 # K11-M1: an empty summary update must leave the fold marked degraded.
 def test_empty_summary_update_is_marked_degraded(tmp_path: Path, monkeypatch) -> None:
     import src.session.compaction as compaction
@@ -267,20 +302,32 @@ def test_quiet_finish_passes_summary_and_error() -> None:
     assert captured[-1]["error"] == "cancelled by user"
 
 
-# K8-M17: execution metadata must not overwrite the diagnostic record type.
+# K8-M17 / K11-AF6: diagnostic records handle the event shape Recorder writes and
+# keep tool-call rows distinct from the events that annotate them.
 def test_diagnostic_records_keep_tool_call_type(tmp_path: Path) -> None:
     log = ThreadLog(tmp_path / "thread.jsonl")
     log.append("assistant", "t", content="", tool_calls=[{
         "id": "c1", "type": "function", "function": {"name": "lookup", "arguments": "{}"},
     }])
     log.append("event", "t", name="tool_execution",
-               data={"type": "tool_execution", "call_id": "c1", "iter": 2})
+               data={"call_id": "c1", "iter": 2, "tool": "lookup"})
+    log.append("event", "t", name="identity_dependency",
+               data={"iter": 2, "parent_call_id": "c1", "call_id": "c1:identity",
+                     "tool": "search_symbol", "query": "AAPL"})
+    log.append("event", "t", name="note", data={"detail": "kept"})
 
     records = diagnostic_records(log.read())
 
     tool_call = next(record for record in records if record.get("call_id") == "c1")
     assert tool_call["type"] == "tool_call"
     assert tool_call["iter"] == 2
+    dependency = next(
+        record for record in records
+        if record.get("call_id") == "c1:identity" and record["type"] == "tool_call"
+    )
+    assert dependency["args"] == {"query": "AAPL"}
+    assert any(record["type"] == "note" and record["detail"] == "kept" for record in records)
+    assert not any(record["type"] == "tool_execution" for record in records)
 
 
 # K8-M18: recovery indexes a terminal reply that was already committed to the thread.
@@ -329,6 +376,90 @@ def test_corrupt_pending_inputs_are_quarantined_and_refuse_mutation(tmp_path: Pa
     queue.add("s", "new message", queued_during=None, include_shell_tools=False)
     assert [item.content for item in queue.list("s")] == ["new message"]
     assert quarantined.read_text(encoding="utf-8") == "{not json"
+
+
+# K11-AF2: a transient read error must not quarantine a healthy queue.
+def test_pending_input_read_error_does_not_quarantine(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "s.json"
+    queue = PendingInputQueue(lambda session_id: tmp_path / f"{session_id}.json")
+    queue.add("s", "keep me", queued_during=None, include_shell_tools=False)
+    real_read_text = Path.read_text
+
+    def fail_read(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError("transient read error")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_read)
+    with pytest.raises(PermissionError) as excinfo:
+        queue.list("s")
+    assert not isinstance(excinfo.value, PendingInputCorruptError)
+    assert path.exists()
+    assert not (tmp_path / "s.json.corrupt").exists()
+
+    monkeypatch.setattr(Path, "read_text", real_read_text)
+    assert [item.content for item in queue.list("s")] == ["keep me"]
+
+
+# K11-AF1: every route that reads the durable queue maps corrupt content to 409.
+def test_corrupt_pending_queue_routes_return_conflict(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+    import api_server
+
+    service = _service(tmp_path, monkeypatch)
+    monkeypatch.setattr(api_server, "_get_session_service", lambda: service)
+    session = service.create_session(title="corrupt queue")
+    sid = session.session_id
+    queue_path = tmp_path / "sessions" / sid / PENDING_INPUTS_FILENAME
+    client = TestClient(api_server.app, client=("127.0.0.1", 50000))
+    checks = [
+        ("GET", f"/sessions/{sid}/pending-inputs", {}),
+        ("DELETE", f"/sessions/{sid}/pending-inputs/missing12345", {}),
+        ("PUT", f"/sessions/{sid}/project", {"json": {"project_id": None}}),
+        ("POST", f"/sessions/{sid}/compact", {}),
+        ("POST", f"/sessions/{sid}/cancel", {}),
+    ]
+    for method, url, kwargs in checks:
+        queue_path.write_text("{not json", encoding="utf-8")
+        response = client.request(method, url, **kwargs)
+        assert response.status_code == 409, (method, url, response.text)
+        assert "damaged and moved aside" in response.json()["detail"].lower()
+
+    service._inflight.add(sid)
+    try:
+        queue_path.write_text("{not json", encoding="utf-8")
+        response = client.post(f"/sessions/{sid}/messages", json={"content": "hello"})
+        assert response.status_code == 409, response.text
+        assert "damaged and moved aside" in response.json()["detail"].lower()
+    finally:
+        service._inflight.discard(sid)
+    assert not queue_path.exists()
+    assert (tmp_path / "sessions" / sid / f"{PENDING_INPUTS_FILENAME}.corrupt").exists()
+
+
+# K11-AF5: a deleted session must not be resurrected by migration or a full thread read.
+def test_deleted_session_is_not_resurrected_by_migration(tmp_path: Path, monkeypatch) -> None:
+    service = _service(tmp_path, monkeypatch)
+    session = service.create_session(title="gone")
+    sid = session.session_id
+    session_dir = tmp_path / "sessions" / sid
+    assert service.delete_session(sid) is True
+    assert not session_dir.exists()
+
+    assert service.store.thread_log(sid).read() == []
+    assert migrate_session(session_dir, session_id=sid).migrated is False
+    assert not session_dir.exists()
+
+    with pytest.raises(OSError):
+        ThreadLog(session_dir / "thread.jsonl").append("turn_start", "late", prompt="x")
+    assert not session_dir.exists()
+
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    (archive / "messages.jsonl").write_text(
+        json.dumps({"role": "user", "content": "legacy"}) + "\n", encoding="utf-8",
+    )
+    assert migrate_session(archive).migrated is True
 
 
 # K8-L69: a successful retry resets the stream failure streak.

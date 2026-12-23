@@ -8,7 +8,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,7 @@ from src.api.session_http import (
     model_selection_response,
     session_service,
 )
+from src.session.pending_inputs import PENDING_INPUT_CORRUPT_DETAIL, PendingInputCorruptError
 from src.session.thread_display import display_page
 
 
@@ -284,7 +285,11 @@ def register_session_reads(app: FastAPI, host) -> None:
         """List the messages waiting to join a session's conversation, oldest first."""
         host._validate_path_param(session_id, "session_id")
         svc, _ = existing_session(host, session_id)
-        return {"session_id": session_id, "items": svc.list_pending_inputs(session_id)}
+        try:
+            items = svc.list_pending_inputs(session_id)
+        except PendingInputCorruptError as exc:
+            raise HTTPException(status_code=409, detail=PENDING_INPUT_CORRUPT_DETAIL) from exc
+        return {"session_id": session_id, "items": items}
 
     @app.get("/sessions/{session_id}/messages", response_model=List[MessageResponse], dependencies=[Depends(host.require_auth)])
     async def get_messages(session_id: str, limit: int = Query(100, ge=1, le=1000)):

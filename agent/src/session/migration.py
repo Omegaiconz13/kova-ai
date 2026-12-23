@@ -240,10 +240,15 @@ def migrate_session(session_dir: Path, *, session_id: str | None = None) -> Migr
         session_id: Session identifier override, when supplied.
 
     Returns:
-        The migration outcome for that directory.
+        The migration outcome for that directory. A removed session directory is
+        never recreated.
     """
-    with _locked(Path(session_dir)):
-        return _migrate_session(Path(session_dir), session_id=session_id)
+    directory = Path(session_dir)
+    sid = session_id or directory.name
+    if not directory.is_dir():
+        return MigrationResult(sid, False, 0, 0)
+    with _locked(directory):
+        return _migrate_session(directory, session_id=session_id)
 
 
 def _migrate_session(session_dir: Path, *, session_id: str | None = None) -> MigrationResult:
