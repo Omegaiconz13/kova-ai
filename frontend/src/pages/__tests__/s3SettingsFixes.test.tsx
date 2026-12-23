@@ -1,4 +1,5 @@
 import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import {
@@ -19,6 +20,7 @@ import { ChannelSettings } from "@/components/settings/ChannelSettings";
 import { CustomProviderManager } from "@/components/settings/CustomProviderManager";
 import { HistoryStorageSettings } from "@/components/settings/HistoryStorageSettings";
 import { SoftwareUpdateSettings } from "@/components/settings/SoftwareUpdateSettings";
+import { DeskRun } from "@/pages/DeskRun";
 import { Settings } from "@/pages/Settings";
 import { toast } from "sonner";
 
@@ -301,6 +303,46 @@ describe("M85 api path encoding", () => {
     expect(lastUrl()).toBe(`/swarm/runs/${encoded}/cancel`);
     await api.retrySwarmRun(malicious);
     expect(lastUrl()).toBe(`/api/desk/runs/${encoded}/retry`);
+  });
+});
+
+describe("K12-low DeskRun run id encoding", () => {
+  it("passes the raw run id to swarm api helpers so the api layer encodes it once", async () => {
+    const runId = "run id/50%";
+    const encodedId = encodeURIComponent(runId);
+    const getSwarmRun = vi.spyOn(api, "getSwarmRun")
+      .mockResolvedValueOnce({ id: runId, kind: "desk", revision: 1, status: "pending" })
+      .mockResolvedValue({ id: runId, kind: "desk", revision: 1, status: "failed", can_resume: true });
+    const swarmSseUrl = vi.spyOn(api, "swarmSseUrl").mockResolvedValue("/swarm/runs/events");
+    const cancelSwarmRun = vi.spyOn(api, "cancelSwarmRun").mockResolvedValue({ status: "cancelled" });
+    const retrySwarmRun = vi.spyOn(api, "retrySwarmRun").mockResolvedValue({ id: "resumed-run", status: "pending" });
+    class TestStream extends EventTarget {
+      onerror?: () => void;
+      close = vi.fn();
+      constructor(readonly url: string) { super(); }
+    }
+    vi.stubGlobal("EventSource", TestStream);
+
+    render(
+      <MemoryRouter initialEntries={[`/desk/runs/${encodedId}`]}>
+        <Routes><Route path="/desk/runs/:runId" element={<DeskRun />} /></Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(getSwarmRun).toHaveBeenNthCalledWith(1, runId));
+    await waitFor(() => expect(swarmSseUrl).toHaveBeenCalledWith(runId, 0));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+    await waitFor(() => expect(cancelSwarmRun).toHaveBeenCalledWith(runId));
+    await waitFor(() => expect(getSwarmRun).toHaveBeenNthCalledWith(2, runId));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Resume unfinished work" }));
+    await waitFor(() => expect(retrySwarmRun).toHaveBeenCalledWith(runId, true));
+
+    expect(getSwarmRun).not.toHaveBeenCalledWith(encodedId);
+    expect(swarmSseUrl).not.toHaveBeenCalledWith(encodedId, expect.anything());
+    expect(cancelSwarmRun).not.toHaveBeenCalledWith(encodedId);
+    expect(retrySwarmRun).not.toHaveBeenCalledWith(encodedId, expect.anything());
   });
 });
 
@@ -655,6 +697,28 @@ describe("K12-M22 Settings save and load guards", () => {
     expect(api.getLLMSettings).toHaveBeenCalledTimes(1);
     expect(temperature).toHaveValue(0.9);
   });
+
+  it("re-translates a settings load error on a language switch without reloading or dropping edits", async () => {
+    stubSettingsMount(llmSettings());
+    vi.mocked(api.getLLMSettings).mockRejectedValueOnce(new Error("offline"));
+    render(<Settings />);
+
+    expect(await screen.findByText("Failed to load LLM settings: offline")).toBeInTheDocument();
+    expect(api.getLLMSettings).toHaveBeenCalledTimes(1);
+    const apiKeyInput = fieldByLabel("Server API key");
+    fireEvent.change(apiKeyInput, { target: { value: "edited-key" } });
+
+    await act(async () => {
+      await i18n.changeLanguage("de");
+    });
+
+    expect(
+      await screen.findByText("LLM-Einstellungen konnten nicht geladen werden: offline"),
+    ).toBeInTheDocument();
+    expect(api.getLLMSettings).toHaveBeenCalledTimes(1);
+    expect(api.getDataSourceSettings).toHaveBeenCalledTimes(1);
+    expect(fieldByLabel("Server-API-Schlüssel")).toHaveValue("edited-key");
+  });
 });
 
 describe("K12-low empty numeric inputs", () => {
@@ -768,7 +832,7 @@ describe("L71 ChannelConfigPanel draft merge", () => {
     const first = channelsConfig({ dingtalk: dingtalkEntry(), qq: qqEntry() });
     const refreshed = channelsConfig({
       dingtalk: dingtalkEntry({ values: { ...dingtalkEntry().values, client_id: "ding_saved" } }),
-      qq: qqEntry(),
+      qq: qqEntry({ values: { ...qqEntry().values, allow_from: ["qq-refreshed"] } }),
     });
     vi.spyOn(api, "getChannelsConfig")
       .mockResolvedValueOnce(first)
@@ -793,7 +857,9 @@ describe("L71 ChannelConfigPanel draft merge", () => {
 
     await waitFor(() => expect(api.putChannelConfig).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.getChannelsConfig).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("qq-refreshed")).toBeInTheDocument();
     expect(screen.getByDisplayValue("changed-app-id")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("102000001")).not.toBeInTheDocument();
   });
 });
 

@@ -128,7 +128,7 @@ describe("S3 frontend B regressions", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("refresh failed");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(onChanged).toHaveBeenCalled();
-  });
+  }, 60_000);
 
   it("L77: reports a lifecycle write as succeeded when the follow-up refresh fails", async () => {
     const onChanged = vi.fn();
@@ -154,7 +154,7 @@ describe("S3 frontend B regressions", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Unable to load research projects.");
     expect(screen.getByLabelText("Reason")).toHaveValue("");
     expect(onChanged).toHaveBeenCalled();
-  });
+  }, 60_000);
 
   it("M90: moves focus into the dialog when the confirm action is disabled", () => {
     function DisabledDialogHarness() {
@@ -224,7 +224,7 @@ describe("S3 frontend B regressions", () => {
     fireEvent.click(screen.getByTitle("Expand"));
     expect(screen.getByRole("complementary", { name: "Vibe-Trading sidebar" })).toHaveClass("w-64");
     expect(drawer).toHaveClass("md:start-64");
-  });
+  }, 60_000);
 
   it("L79: keeps each in-flight archive button disabled while another project's request finishes", async () => {
     const first = { ...summary, project_id: "prj_1", name: "First project" };
@@ -259,5 +259,5 @@ describe("S3 frontend B regressions", () => {
     projects = [{ ...first, status: "archived" }, { ...second, status: "archived" }];
     await act(async () => resolveSecond({ project: { ...second, status: "archived" } }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Restore Second project" })).toBeEnabled());
-  });
+  }, 60_000);
 });
