@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -14,8 +16,10 @@ from src.run_store.models import (
     SwarmAgentSpec,
     SwarmRun,
     SwarmTask,
+    TaskStatus,
 )
 from src.run_store.store import SwarmStore
+from src.run_store.task_store import TaskStore, resolve_dependencies
 from tests.module_os_helpers import patch_module_os
 
 
@@ -154,3 +158,177 @@ def test_atomic_write_fsyncs_before_replace(tmp_path, monkeypatch):
     assert events.index("fsync") < events.index("replace")
     if os.name != "nt":
         assert events.count("fsync") >= 2
+
+
+# ---------------------------------------------------------------------------
+# M81 / K12-M9 — task store read-modify-write locking
+# ---------------------------------------------------------------------------
+
+
+def test_update_status_serializes_read_modify_write(tmp_path, monkeypatch):
+    store = TaskStore(tmp_path)
+    store.save_task(
+        SwarmTask(id="t1", agent_id="a", prompt_template="p", summary="init")
+    )
+    real_load = store.load_task
+    first_loaded = threading.Event()
+    release_first = threading.Event()
+    calls = 0
+
+    def hooked_load(task_id):
+        nonlocal calls
+        task = real_load(task_id)
+        calls += 1
+        if calls == 1:
+            first_loaded.set()
+            assert release_first.wait(timeout=5)
+        return task
+
+    monkeypatch.setattr(store, "load_task", hooked_load)
+    errors: list[Exception] = []
+
+    def run_update(**kwargs):
+        try:
+            store.update_status("t1", TaskStatus.in_progress, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - captured for the assertion below
+            errors.append(exc)
+
+    first = threading.Thread(target=run_update, kwargs={"summary": "first"})
+    first.start()
+    assert first_loaded.wait(timeout=5)
+    second = threading.Thread(target=run_update, kwargs={"error": "second"})
+    second.start()
+    time.sleep(0.05)
+    release_first.set()
+    first.join(timeout=5)
+    second.join(timeout=5)
+
+    assert not errors, f"update_status raised: {errors!r}"
+    final = store.load_task("t1")
+    assert final.status is TaskStatus.in_progress
+    assert final.summary == "first"
+    assert final.error == "second"
+
+
+def test_resolve_dependencies_serializes_with_task_store(tmp_path, monkeypatch):
+    store = TaskStore(tmp_path)
+    store.save_task(
+        SwarmTask(
+            id="t1", agent_id="a", prompt_template="p", status=TaskStatus.completed
+        )
+    )
+    store.save_task(
+        SwarmTask(
+            id="t2",
+            agent_id="a",
+            prompt_template="p",
+            status=TaskStatus.blocked,
+            blocked_by=["t1"],
+            summary="init",
+        )
+    )
+    real_validate = SwarmTask.model_validate_json
+    paused = False
+    first_read = threading.Event()
+    release_first = threading.Event()
+
+    def hooked_validate(data, *args, **kwargs):
+        nonlocal paused
+        task = real_validate(data, *args, **kwargs)
+        if task.id == "t2" and not paused:
+            paused = True
+            first_read.set()
+            assert release_first.wait(timeout=5)
+        return task
+
+    monkeypatch.setattr(
+        SwarmTask, "model_validate_json", staticmethod(hooked_validate)
+    )
+    errors: list[Exception] = []
+    result: dict[str, list[str]] = {}
+
+    def resolve():
+        try:
+            result["unblocked"] = resolve_dependencies(tmp_path / "tasks", "t1")
+        except Exception as exc:  # noqa: BLE001 - captured for the assertion below
+            errors.append(exc)
+
+    def update():
+        try:
+            store.update_status("t2", TaskStatus.in_progress, summary="worker")
+        except Exception as exc:  # noqa: BLE001 - captured for the assertion below
+            errors.append(exc)
+
+    resolver = threading.Thread(target=resolve)
+    resolver.start()
+    assert first_read.wait(timeout=5)
+    updater = threading.Thread(target=update)
+    updater.start()
+    time.sleep(0.05)
+    release_first.set()
+    resolver.join(timeout=5)
+    updater.join(timeout=5)
+
+    assert not errors, f"task update raised: {errors!r}"
+    final = store.load_task("t2")
+    assert final.status is TaskStatus.in_progress
+    assert final.summary == "worker"
+    assert final.blocked_by == []
+    assert result["unblocked"] == ["t2"]
+
+
+def test_resolve_dependencies_unblocks_and_preserves_fields(tmp_path):
+    store = TaskStore(tmp_path)
+    store.save_task(
+        SwarmTask(
+            id="t1", agent_id="a", prompt_template="p", status=TaskStatus.completed
+        )
+    )
+    store.save_task(
+        SwarmTask(
+            id="t2",
+            agent_id="a",
+            prompt_template="p",
+            status=TaskStatus.blocked,
+            blocked_by=["t1", "t3"],
+            summary="keep",
+        )
+    )
+    store.save_task(
+        SwarmTask(
+            id="t3",
+            agent_id="a",
+            prompt_template="p",
+            status=TaskStatus.blocked,
+            blocked_by=["t1"],
+        )
+    )
+
+    unblocked = resolve_dependencies(tmp_path / "tasks", "t1")
+
+    assert unblocked == ["t3"]
+    t2 = store.load_task("t2")
+    assert t2.blocked_by == ["t3"]
+    assert t2.status is TaskStatus.blocked
+    assert t2.summary == "keep"
+    t3 = store.load_task("t3")
+    assert t3.blocked_by == []
+    assert t3.status is TaskStatus.pending
+
+
+# ---------------------------------------------------------------------------
+# L61 — input_from validator
+# ---------------------------------------------------------------------------
+
+
+def test_input_from_validator_rejects_non_mapping_bindings_with_value_error():
+    with pytest.raises(ValueError):
+        SwarmTask._validate_inputs({"data": 42})
+    with pytest.raises(ValueError):
+        SwarmTask._validate_inputs({"data": None})
+    with pytest.raises(ValueError):
+        SwarmTask._validate_inputs({"data": ["task", "s"]})
+    with pytest.raises(ValueError):
+        SwarmTask._validate_inputs(None)
+    with pytest.raises(ValueError):
+        SwarmTask(id="t", agent_id="a", prompt_template="", input_from={"data": 42})
