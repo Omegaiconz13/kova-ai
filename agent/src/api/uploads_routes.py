@@ -23,6 +23,7 @@ from src.config.paths import get_runtime_root, get_uploads_dir
 UPLOADS_DIR = get_uploads_dir()
 MAX_UPLOAD_SIZE = 50 * 1024 * 1024  # 50 MB
 _UPLOAD_CHUNK_SIZE = 1024 * 1024  # 1 MB
+_UPLOAD_MULTIPART_OVERHEAD = 64 * 1024  # multipart boundaries and part headers
 
 _BLOCKED_UPLOAD_EXT = {
     # binaries / executables we should never accept
@@ -67,7 +68,7 @@ _BLOCKED_UPLOAD_NAMES = {
     "containerfile",
 }
 
-_SHADOW_ID_RE = re.compile(r"^shadow_[0-9a-f]{8}$")
+_SHADOW_ID_RE = re.compile(r"^shadow_[0-9a-f]{8}\Z")
 
 # ---------------------------------------------------------------------------
 # Registration
@@ -113,7 +114,7 @@ def register_uploads_routes(
         import sys as _sys
 
         host = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
-        return host.MAX_UPLOAD_SIZE if host else MAX_UPLOAD_SIZE
+        return getattr(host, "MAX_UPLOAD_SIZE", MAX_UPLOAD_SIZE) if host else MAX_UPLOAD_SIZE
 
     def _host_chunk_size() -> int:
         import sys as _sys
@@ -160,7 +161,9 @@ def register_uploads_routes(
             headers={"Content-Disposition": f'inline; filename="{shadow_id}.{format}"'},
         )
 
-    @app.post("/upload", dependencies=[Depends(require_auth)])
+    max_body_size = _host_max_upload_size() + _UPLOAD_MULTIPART_OVERHEAD
+
+    @app.post("/upload", dependencies=[Depends(require_auth)], max_body_size=max_body_size)
     async def upload_file(file: UploadFile):
         """Upload any document or data file (max 50MB).
 
