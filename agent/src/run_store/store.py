@@ -1098,7 +1098,13 @@ class SwarmStore:
                 if run.kind == "desk":
                     if not (entry / "lead.json").is_file():
                         continue
-                    reconciled = self.recover_desk_run(run.id)
+                    if (entry / _DESK_LEASE).is_file() or (
+                        (entry / "lead-result.json").is_file()
+                        or (entry / "lead-usage.json").is_file()
+                    ):
+                        reconciled = self.recover_desk_run(run.id)
+                    else:
+                        reconciled = self.reconcile_run(run, write=True)
                 else:
                     reconciled = self.reconcile_run(run, write=True)
                 if reconciled is not None and reconciled.status != RunStatus.running:
