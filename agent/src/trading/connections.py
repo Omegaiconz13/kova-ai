@@ -6,11 +6,22 @@ import json
 import os
 import re
 import tempfile
+from contextlib import contextmanager
 from ipaddress import ip_address
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:  # POSIX advisory lock (Linux/macOS).
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
+
+try:  # Windows advisory byte-range lock.
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None  # type: ignore[assignment]
 
 from src.config.paths import get_runtime_root
 from src.trading.credentials import CredentialStore
@@ -93,6 +104,34 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _validate_endpoint(endpoint: object) -> dict[str, Any] | None:
+    """Validate and normalize a socket endpoint setting."""
+    if endpoint is None:
+        return None
+    if not isinstance(endpoint, dict) or set(endpoint) != {"host", "port"}:
+        raise ValueError("endpoint must contain host and port only")
+    host, port = endpoint["host"], endpoint["port"]
+    if (
+        not isinstance(host, str)
+        or not host.strip()
+        or len(host.strip()) > 253
+        or any(character.isspace() or ord(character) < 32 or character in "/\\@?#" for character in host.strip())
+    ):
+        raise ValueError("host must be a hostname or IP address without a scheme or path")
+    host = host.strip()
+    try:
+        ip_address(host)
+    except ValueError:
+        if not all(
+            re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+            for label in host.removesuffix(".").split(".")
+        ):
+            raise ValueError("host must be a hostname or IP address without a scheme or path")
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("port must be an integer from 1 to 65535")
+    return {"host": host, "port": port}
+
+
 def _credential_reference(profile_id: str, connection_id: str) -> str:
     """Return the credential locator implied by a profile's transport.
 
@@ -168,6 +207,26 @@ class ConnectionStore:
         self.path = path or (get_runtime_root() / CONFIG_FILENAME)
         self.credentials = credential_store or CredentialStore()
 
+    @contextmanager
+    def _lock(self) -> Iterator[None]:
+        """Serialize registry read-modify-write across threads and processes."""
+        lock_path = self.path.with_name(f".{self.path.name}.lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with lock_path.open("a+b") as handle:
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            elif msvcrt is not None:  # pragma: no cover - Windows
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                elif msvcrt is not None:  # pragma: no cover - Windows
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
     def list(self) -> list[TradingConnection]:
         """Read every stored connection.
 
@@ -185,10 +244,12 @@ class ConnectionStore:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise ValueError(f"invalid local connection registry: {exc}") from exc
-        rows = payload.get("connections", []) if isinstance(payload, dict) else []
+        if not isinstance(payload, dict):
+            raise ValueError("invalid local connection registry: root must be an object")
+        rows = payload.get("connections", [])
         if not isinstance(rows, list):
             raise ValueError("invalid local connection registry: connections must be a list")
-        return [self._parse(row) for row in rows]
+        return [self._parse(row, allow_missing_profile=True) for row in rows]
 
     def get(self, connection_id: str) -> TradingConnection:
         """Look up one stored connection by id.
@@ -222,6 +283,10 @@ class ConnectionStore:
             ValueError: If the connection fails validation, for example an
                 invalid id, an ineligible profile, or an unusable label.
         """
+        with self._lock():
+            return self._save_locked(connection)
+
+    def _save_locked(self, connection: TradingConnection) -> TradingConnection:
         validated = self._parse(connection.to_dict())
         rows = [row for row in self.list() if row.id != validated.id]
         rows.append(validated)
@@ -244,17 +309,18 @@ class ConnectionStore:
                 validation.
         """
         normalized_id = str(connection_id or "").strip().lower()
-        if any(row.id == normalized_id for row in self.list()):
-            raise ValueError(f"local connection already exists: {normalized_id}")
-        return self.save(
-            TradingConnection(
-                id=normalized_id,
-                profile_id=profile_id,
-                label=label,
-                credential_ref=_credential_reference(profile_id, normalized_id),
-                created_at=_now(),
+        with self._lock():
+            if any(row.id == normalized_id for row in self.list()):
+                raise ValueError(f"local connection already exists: {normalized_id}")
+            return self._save_locked(
+                TradingConnection(
+                    id=normalized_id,
+                    profile_id=profile_id,
+                    label=label,
+                    credential_ref=_credential_reference(profile_id, normalized_id),
+                    created_at=_now(),
+                )
             )
-        )
 
     def ensure(self, connection_id: str, profile_id: str, label: str) -> TradingConnection:
         """Return an existing connection, creating it when absent.
@@ -296,8 +362,9 @@ class ConnectionStore:
             ValueError: If the connection is unknown, its profile takes no
                 account, or the reference fails validation.
         """
-        connection = self.get(connection_id)
-        return self.save(replace(connection, account_ref=validate_account_ref(account_ref)))
+        with self._lock():
+            connection = self.get(connection_id)
+            return self._save_locked(replace(connection, account_ref=validate_account_ref(account_ref)))
 
     def delete(self, connection_id: str) -> None:
         """Delete a connection and any secrets stored for it.
@@ -308,25 +375,35 @@ class ConnectionStore:
         Raises:
             ValueError: If no stored connection has that id.
         """
-        connection = self.get(connection_id)
-        fields = credential_fields(connection.profile_id)
-        self.credentials.delete(connection.id, fields)
-        self._write([row for row in self.list() if row.id != connection.id])
+        with self._lock():
+            connection = self.get(connection_id)
+            try:
+                fields = credential_fields(connection.profile_id)
+            except ValueError:
+                fields = ()
+            if fields:
+                self.credentials.delete(connection.id, fields)
+            self._write([row for row in self.list() if row.id != connection.id])
 
     def public_list(self) -> list[dict[str, Any]]:
         """Return UI-facing rows for every stored connection.
 
         Returns:
-            One mapping per connection, enriched with its profile metadata and
-            a per-field boolean credential status. Secret values are never
-            included.
+            One mapping per connection whose profile is still installed,
+            enriched with its profile metadata and a per-field boolean
+            credential status. Secret values are never included. Rows whose
+            profile is missing remain visible to :meth:`list` and removable
+            with :meth:`delete`.
 
         Raises:
             ValueError: If the registry holds a row that fails validation.
         """
         result = []
         for connection in self.list():
-            profile = profile_by_id(connection.profile_id)
+            try:
+                profile = profile_by_id(connection.profile_id)
+            except ValueError:
+                continue
             fields = credential_fields(profile.id)
             required_fields = tuple(
                 str(field["name"]) for field in credential_field_catalog(profile.id) if field.get("required", True)
@@ -353,11 +430,14 @@ class ConnectionStore:
         return result
 
     @staticmethod
-    def _parse(raw: object) -> TradingConnection:
+    def _parse(raw: object, *, allow_missing_profile: bool = False) -> TradingConnection:
         """Validate one registry row.
 
         Args:
             raw: Decoded registry row.
+            allow_missing_profile: When True, a row whose profile is no longer
+                installed is returned with its stored metadata instead of
+                raising, so a removed local plugin cannot poison the registry.
 
         Returns:
             The validated connection.
@@ -373,7 +453,12 @@ class ConnectionStore:
         if not _ID_RE.fullmatch(connection_id):
             raise ValueError(f"invalid local connection id: {connection_id or '?'}")
         profile_id = str(raw.get("profile_id") or "").strip().lower()
-        profile = profile_by_id(profile_id)
+        try:
+            profile = profile_by_id(profile_id)
+        except ValueError:
+            if not allow_missing_profile:
+                raise
+            return ConnectionStore._parse_missing_profile(raw, connection_id, profile_id)
         if not is_readonly_connection_profile(profile):
             raise ValueError(f"connection profile is not eligible for read-only connections: {profile_id}")
         label = str(raw.get("label") or profile.label).strip()
@@ -393,28 +478,7 @@ class ConnectionStore:
         if endpoint is not None:
             if (profile.connector, profile.transport) not in {("ibkr", "local_tws"), ("futu", "broker_sdk")}:
                 raise ValueError("socket endpoint settings are only available for local IBKR and Futu connections")
-            if not isinstance(endpoint, dict) or set(endpoint) != {"host", "port"}:
-                raise ValueError("endpoint must contain host and port only")
-            host, port = endpoint["host"], endpoint["port"]
-            if (
-                not isinstance(host, str)
-                or not host.strip()
-                or len(host.strip()) > 253
-                or any(character.isspace() or ord(character) < 32 or character in "/\\@?#" for character in host.strip())
-            ):
-                raise ValueError("host must be a hostname or IP address without a scheme or path")
-            host = host.strip()
-            try:
-                ip_address(host)
-            except ValueError:
-                if not all(
-                    re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
-                    for label in host.removesuffix(".").split(".")
-                ):
-                    raise ValueError("host must be a hostname or IP address without a scheme or path")
-            if type(port) is not int or not 1 <= port <= 65535:
-                raise ValueError("port must be an integer from 1 to 65535")
-            endpoint = {"host": host, "port": port}
+            endpoint = _validate_endpoint(endpoint)
         return TradingConnection(
             id=connection_id,
             profile_id=profile.id,
@@ -423,6 +487,29 @@ class ConnectionStore:
             created_at=str(raw.get("created_at") or _now()),
             account_ref=account_ref,
             endpoint=endpoint,
+        )
+
+    @staticmethod
+    def _parse_missing_profile(raw: dict, connection_id: str, profile_id: str) -> TradingConnection:
+        """Parse a row whose profile is no longer installed (e.g. removed plugin)."""
+        if not _ID_RE.fullmatch(profile_id):
+            raise ValueError(f"invalid local connection profile id: {profile_id or '?'}")
+        label = str(raw.get("label") or profile_id).strip()
+        if not label or len(label) > 80 or any(ord(character) < 32 for character in label):
+            raise ValueError("connection label must contain 1 to 80 printable characters")
+        credential_ref = str(raw.get("credential_ref") or "").strip()
+        if not credential_ref.startswith(
+            ("keyring://", "oauth-cache://", "local-session://", "connector-config://")
+        ):
+            raise ValueError("connection credential_ref has an unknown scheme")
+        return TradingConnection(
+            id=connection_id,
+            profile_id=profile_id,
+            label=label,
+            credential_ref=credential_ref,
+            created_at=str(raw.get("created_at") or _now()),
+            account_ref=validate_account_ref(raw.get("account_ref")),
+            endpoint=_validate_endpoint(raw.get("endpoint")),
         )
 
     def _write(self, connections: list[TradingConnection]) -> None:

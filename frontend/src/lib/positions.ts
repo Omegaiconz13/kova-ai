@@ -68,7 +68,21 @@ const EQUITY_SUFFIX_MAP: Record<string, AssetClass> = {
   BO: "india_equity",
 };
 
-const CRYPTO_QUOTE_SUFFIXES = new Set(["USDT", "USDC", "USD"]);
+const CRYPTO_QUOTE_SUFFIXES = new Set(["USDT", "USDC", "BUSD", "TUSD", "FDUSD", "BTC", "ETH", "BNB"]);
+const CRYPTO_USD_BASES = new Set([
+  "BTC", "ETH", "BNB", "SOL", "ADA", "XRP", "DOGE", "TRX", "DOT", "MATIC",
+  "AVAX", "LINK", "LTC", "BCH", "ETC", "XLM", "ATOM", "FIL", "APT", "NEAR",
+  "ALGO", "SAND", "MANA", "AXS", "XAUT", "PAXG",
+]);
+
+function isCryptoPair(upper: string, separator: "-" | "/"): boolean {
+  const index = upper.lastIndexOf(separator);
+  if (index < 0) return false;
+  const base = upper.slice(0, index);
+  const quote = upper.slice(index + 1);
+  if (CRYPTO_QUOTE_SUFFIXES.has(quote)) return true;
+  return quote === "USD" && CRYPTO_USD_BASES.has(base);
+}
 
 const FUTURES_EXCHANGE_SUFFIXES = new Set([
   "CFFEX", "SHFE", "DCE", "ZCE", "CZCE", "INE", "GFEX",
@@ -153,12 +167,8 @@ export function classifyAssetClass(symbol: string): AssetClass {
   }
 
   if (upper.endsWith("-PERP")) return "crypto";
-  const hyphen = upper.lastIndexOf("-");
-  if (hyphen >= 0 && CRYPTO_QUOTE_SUFFIXES.has(upper.slice(hyphen + 1))) return "crypto";
-  if (/^(BTC|ETH|BNB|SOL|ADA|DOGE)\/USD$/.test(upper)) return "crypto";
-  if (/^[A-Z]{3}\/[A-Z]{3}$/.test(upper)) return "forex";
-  const slash = upper.lastIndexOf("/");
-  if (slash >= 0 && CRYPTO_QUOTE_SUFFIXES.has(upper.slice(slash + 1))) return "crypto";
+  if (isCryptoPair(upper, "-") || isCryptoPair(upper, "/")) return "crypto";
+  if (/^[A-Z]{3}[-/][A-Z]{3}$/.test(upper)) return "forex";
 
   if (/^[A-Z]{6}$/.test(upper)) return "forex";
   if (/^[A-Z]{1,5}$/.test(upper)) return "us_equity";
@@ -192,7 +202,10 @@ export function aggregateWeights(
   const kept = sorted.slice(0, MAX_GROUPS - 1);
   const rest = sorted.slice(MAX_GROUPS - 1);
   const otherWeight = rest.reduce((acc, item) => acc + item.weight, 0);
-  const merged = [...kept, { group: "other", weight: otherWeight }];
+  const hasOther = kept.some((item) => item.group === "other");
+  const merged = hasOther
+    ? kept.map((item) => item.group === "other" ? { ...item, weight: item.weight + otherWeight } : item)
+    : [...kept, { group: "other", weight: otherWeight }];
   merged.sort((a, b) => b.weight - a.weight);
   return merged;
 }

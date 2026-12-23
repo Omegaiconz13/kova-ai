@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 import uuid
 from typing import Any
 
@@ -15,6 +16,16 @@ from src.trading.connectors.etoro.client import (
     positions_root,
 )
 from src.trading.connectors.etoro.instruments import resolve_instrument_id, _looks_like_ticker
+
+
+_SAFE_PATH_ID_RE = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
+
+
+def _clean_path_id(value: Any) -> str | None:
+    token = str(value or "").strip()
+    if not token or token in (".", "..") or not _SAFE_PATH_ID_RE.fullmatch(token):
+        return None
+    return token
 
 
 def _base(cfg: EtoroConfig) -> dict[str, Any]:
@@ -61,6 +72,32 @@ def place_order(
         # the order rests untriggered while looking accepted.
         return _order_error(cfg, "limit orders require limit_price", symbol=symbol, side=clean_side)
 
+    clean_amount: float | None = None
+    clean_units: float | None = None
+    if has_notional:
+        try:
+            clean_amount = float(notional)
+        except (TypeError, ValueError, OverflowError):
+            return _order_error(cfg, "notional must be a finite positive number", symbol=symbol, side=clean_side)
+        if not math.isfinite(clean_amount) or clean_amount <= 0:
+            return _order_error(cfg, "notional must be a finite positive number", symbol=symbol, side=clean_side)
+    else:
+        try:
+            clean_units = float(quantity)
+        except (TypeError, ValueError, OverflowError):
+            return _order_error(cfg, "quantity must be a finite positive number", symbol=symbol, side=clean_side)
+        if not math.isfinite(clean_units) or clean_units <= 0:
+            return _order_error(cfg, "quantity must be a finite positive number", symbol=symbol, side=clean_side)
+
+    clean_limit: float | None = None
+    if clean_type == "limit":
+        try:
+            clean_limit = float(limit_price)
+        except (TypeError, ValueError, OverflowError):
+            return _order_error(cfg, "limit_price must be a finite positive number", symbol=symbol, side=clean_side)
+        if not math.isfinite(clean_limit) or clean_limit <= 0:
+            return _order_error(cfg, "limit_price must be a finite positive number", symbol=symbol, side=clean_side)
+
     try:
         instrument_ref = _order_instrument_ref(symbol, cfg)
     except EtoroAPIError as exc:
@@ -76,11 +113,11 @@ def place_order(
         "stopLossType": "fixed",
     }
     if has_notional:
-        body["amount"] = float(notional)
+        body["amount"] = clean_amount
     else:
-        body["units"] = float(quantity)
-    if clean_type == "limit" and limit_price is not None:
-        body["TriggerRate"] = float(limit_price)
+        body["units"] = clean_units
+    if clean_limit is not None:
+        body["TriggerRate"] = clean_limit
 
     req_id = (request_id or str(uuid.uuid4())).strip()
     path = f"{execution_root(cfg)}/orders"
@@ -115,9 +152,12 @@ def cancel_order(
     from src.trading.connectors.etoro.client import load_config
 
     cfg = config or load_config()
-    clean_id = str(order_id or "").strip()
-    if not clean_id:
+    raw_id = str(order_id or "").strip()
+    if not raw_id:
         return _order_error(cfg, "order_id is required", symbol=symbol)
+    clean_id = _clean_path_id(raw_id)
+    if clean_id is None:
+        return _order_error(cfg, "order_id must contain only URL-safe characters", symbol=symbol)
 
     req_id = (request_id or str(uuid.uuid4())).strip()
     path = f"{execution_root(cfg)}/orders/{clean_id}"
@@ -147,9 +187,12 @@ def close_position(
     from src.trading.connectors.etoro.client import load_config
 
     cfg = config or load_config()
-    pos_id = str(position_id).strip()
-    if not pos_id:
+    raw_id = str(position_id).strip()
+    if not raw_id:
         return _order_error(cfg, "position_id is required")
+    pos_id = _clean_path_id(raw_id)
+    if pos_id is None:
+        return _order_error(cfg, "position_id must contain only URL-safe characters")
 
     if instrument_id is None:
         return _order_error(
@@ -201,9 +244,12 @@ def cancel_close_order(
     from src.trading.connectors.etoro.client import load_config
 
     cfg = config or load_config()
-    clean_id = str(order_id or "").strip()
-    if not clean_id:
+    raw_id = str(order_id or "").strip()
+    if not raw_id:
         return _order_error(cfg, "order_id is required")
+    clean_id = _clean_path_id(raw_id)
+    if clean_id is None:
+        return _order_error(cfg, "order_id must contain only URL-safe characters")
 
     req_id = (request_id or str(uuid.uuid4())).strip()
     path = f"{execution_v1_root(cfg)}/market-close-orders/{clean_id}"
@@ -229,9 +275,12 @@ def edit_position_stops(
     from src.trading.connectors.etoro.client import load_config
 
     cfg = config or load_config()
-    pos_id = str(position_id).strip()
-    if not pos_id:
+    raw_id = str(position_id).strip()
+    if not raw_id:
         return _order_error(cfg, "position_id is required")
+    pos_id = _clean_path_id(raw_id)
+    if pos_id is None:
+        return _order_error(cfg, "position_id must contain only URL-safe characters")
     if (
         stop_loss is None
         and take_profit is None

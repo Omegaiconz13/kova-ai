@@ -158,6 +158,11 @@ describe("abbreviateNum", () => {
   it("handles negative values", () => {
     expect(abbreviateNum(-2_500_000)).toBe("-2.5M");
   });
+  it("promotes the unit when rounding reaches 1000", () => {
+    expect(abbreviateNum(999_999)).toBe("1.0M");
+    expect(abbreviateNum(999_999_999)).toBe("1.0B");
+    expect(abbreviateNum(-999_999)).toBe("-1.0M");
+  });
 });
 
 describe("DISPLAY_ORDER", () => {

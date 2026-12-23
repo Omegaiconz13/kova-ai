@@ -335,12 +335,11 @@ def test_adapter_ok_envelope_missing_pinned_key_rejected(live_runtime: Path) -> 
     assert report["side_effects_attempted"] is False
 
 
-def test_read_failure_but_flatten_attempted_sets_side_effects_flag(
-    live_runtime: Path,
-) -> None:
-    # The reviewer's sequence: order read fails, position read succeeds, a
-    # close is submitted. side_effects_attempted must be True so the runner
-    # latches — replaying that close after restart would be a duplicate.
+def test_read_failure_aborts_flatten_before_any_close(live_runtime: Path) -> None:
+    # Cancel-before-flatten ordering: when the open-orders read fails we do
+    # not know whether resting orders are still live, so no close may be
+    # submitted (a close could fill against a resting order and re-open
+    # exposure). side_effects_attempted stays False so the runner retries.
     broker = _Broker(open_orders=[], positions=[])
     report = flatten.flatten_and_cancel(
         "robinhood",
@@ -350,6 +349,27 @@ def test_read_failure_but_flatten_attempted_sets_side_effects_flag(
         allow_flatten=True,
     )
     assert {"phase": "read_open_orders", "error": "connection reset while cancelling open orders"} in report["errors"]
+    assert report["flatten_orders_submitted"] == []
+    assert report["side_effects_attempted"] is False
+    assert broker.calls == []
+    assert "open-orders read failed" in (report["flatten_skipped_reason"] or "")
+
+
+def test_flatten_after_successful_open_orders_read_sets_side_effects_flag(
+    live_runtime: Path,
+) -> None:
+    # The latch intent: once the open-orders read succeeds and a close is
+    # submitted, side_effects_attempted must be True so the runner latches —
+    # replaying that close after restart would be a duplicate.
+    broker = _Broker(open_orders=[], positions=[])
+    report = flatten.flatten_and_cancel(
+        "robinhood",
+        broker.submit,
+        lambda: {"status": "ok", "data": {"positions": [{"symbol": "NVDA", "qty": 3}]}},
+        lambda: {"status": "ok", "data": {"orders": []}},
+        allow_flatten=True,
+    )
+    assert report["errors"] == []
     assert [s["symbol"] for s in report["flatten_orders_submitted"]] == ["NVDA"]
     assert report["side_effects_attempted"] is True
 

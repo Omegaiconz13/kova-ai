@@ -39,9 +39,12 @@ export function VolatilitySurfaceDiagnostics({ spot, observations }: {
   const controllerRef = useRef<AbortController | null>(null);
   const inputKey = JSON.stringify([spot, observations, ratePct, dividendPct]);
 
-  useEffect(() => () => {
-    generation.current += 1;
-    controllerRef.current?.abort();
+  useEffect(() => {
+    setSnapshot(null);
+    return () => {
+      generation.current += 1;
+      controllerRef.current?.abort();
+    };
   }, [inputKey]);
 
   // Hide old output during the render that changes an input, before effect cleanup.

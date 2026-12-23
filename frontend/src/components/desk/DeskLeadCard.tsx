@@ -20,7 +20,7 @@ export function DeskLeadCard({ runId, title }: { runId: string; title?: string }
     try { return localStorage.getItem(continuationKey) || runId; } catch { return runId; }
   });
   const [run, setRun] = useState<DeskLeadRun>();
-  const [terminalStatus, setTerminalStatus] = useState<"failed" | "cancelled">();
+  const [terminalStatus, setTerminalStatus] = useState<"complete" | "failed" | "cancelled">();
   const [retrying, setRetrying] = useState(false);
   const [capabilities, setCapabilities] = useState({ resume: true, retry: true });
   const [retryError, setRetryError] = useState<DeskErrorKey>();
@@ -38,8 +38,8 @@ export function DeskLeadCard({ runId, title }: { runId: string; title?: string }
           setRun(next);
           if (next.status !== "pending" && next.status !== "running") return;
         }
-        if (detail.status === "failed" || detail.status === "cancelled") {
-          setTerminalStatus(detail.status);
+        if (detail.status === "completed" || detail.status === "failed" || detail.status === "cancelled") {
+          setTerminalStatus(detail.status === "completed" ? "complete" : detail.status);
           return;
         }
       } catch {

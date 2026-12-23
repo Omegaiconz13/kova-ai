@@ -62,6 +62,8 @@ def scan_today_signals(
         d = datetime.strptime(str(target_date), "%Y-%m-%d").date()
 
     matches: list[dict[str, Any]] = []
+    market_counts: dict[str, int] = {}
+    seen: set[tuple[str, str]] = set()
     for rule in profile.rules:
         market = rule.entry_condition.get("market", "other")
         if market not in SUPPORTED_MARKETS:
@@ -69,10 +71,11 @@ def scan_today_signals(
         basket = _LIQUID_BASKETS.get(market, [])
         lo, hi = rule.holding_days_range
         reason = f"{rule.rule_id} price features matched (hold {lo}-{hi}d)"
-        market_count = 0
         for symbol in basket:
-            if market_count >= max(0, per_market):
+            if market_counts.get(market, 0) >= max(0, per_market):
                 break
+            if (market, symbol) in seen:
+                continue
             frame = _get_price_frame(symbol, market, d, price_frames, fetcher)
             if frame is None or not _entry_condition_matches(frame, rule, d):
                 continue
@@ -82,7 +85,8 @@ def scan_today_signals(
                 "rule_id": rule.rule_id,
                 "reason": reason,
             })
-            market_count += 1
+            seen.add((market, symbol))
+            market_counts[market] = market_counts.get(market, 0) + 1
     return matches
 
 
@@ -147,14 +151,19 @@ def _normalize_bars(frame: pd.DataFrame, target: date) -> pd.DataFrame | None:
 
     bars = frame.copy()
     bars.columns = [str(c).strip().lower() for c in bars.columns]
-    rename_map = {
-        "vol": "volume",
-        "amount": "volume",
-        "trade_date": "date",
-        "datetime": "date",
-        "timestamp": "date",
-    }
-    bars = bars.rename(columns={k: v for k, v in rename_map.items() if k in bars.columns})
+    rename_map: dict[str, str] = {}
+    if "volume" not in bars.columns:
+        if "vol" in bars.columns:
+            rename_map["vol"] = "volume"
+        elif "amount" in bars.columns:
+            rename_map["amount"] = "volume"
+    if "date" not in bars.columns:
+        for source in ("trade_date", "datetime", "timestamp"):
+            if source in bars.columns:
+                rename_map[source] = "date"
+                break
+    if rename_map:
+        bars = bars.rename(columns=rename_map)
     if "close" not in bars.columns:
         return None
 
@@ -213,15 +222,18 @@ def _compute_features(bars: pd.DataFrame, rule: ShadowRule) -> dict[str, float |
 
 
 def _window_from_rule(rule: ShadowRule, default: int) -> int:
-    """Infer a recent-return window from common condition keys."""
+    """Infer a recent-return window from explicit ``_Nd`` or ``window`` keys."""
     for key, value in rule.entry_condition.items():
         key_lower = str(key).lower()
+        parts = key_lower.replace("-", "_").split("_")
+        if key_lower in {"ma_window", "volume_window"}:
+            continue
+        if "window" in parts:
+            return max(1, _int_condition_value(value, default))
         if "return" in key_lower or "momentum" in key_lower:
-            parts = key_lower.replace("-", "_").split("_")
             for part in parts:
                 if part.endswith("d") and part[:-1].isdigit():
                     return max(1, int(part[:-1]))
-            return max(1, _int_condition_value(value, default))
     return default
 
 
@@ -251,7 +263,13 @@ def _compare(value: float | bool, condition: Any) -> bool:
         return value == bool(condition)
 
     if isinstance(condition, dict):
-        lo, hi = _to_float(condition.get("min")), _to_float(condition.get("max"))
+        lo_raw, hi_raw = condition.get("min"), condition.get("max")
+        lo = _to_float(lo_raw) if lo_raw is not None else None
+        hi = _to_float(hi_raw) if hi_raw is not None else None
+        if (lo_raw is not None and lo is None) or (hi_raw is not None and hi is None):
+            return False
+        if lo is None and hi is None:
+            return False
         if lo is not None and value < lo:
             return False
         if hi is not None and value > hi:
@@ -264,10 +282,10 @@ def _compare(value: float | bool, condition: Any) -> bool:
         op, threshold = ">=", _to_float(condition)
 
     if threshold is None:
-        return True
+        return False
     canonical = canonical_comparison(op)
     if canonical is None:
-        return True
+        return False
     if canonical == ">":
         return value > threshold
     if canonical == ">=":

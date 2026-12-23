@@ -2491,6 +2491,8 @@
       "return": "Imbal hasil atas nilai nosional saham"
     },
     "comparison": {
+      "labelRequired": "Nama strategi tidak boleh kosong.",
+      "labelDuplicate": "Nama strategi harus berbeda.",
       "title": "Bandingkan strategi",
       "basis": "Simpan kaki opsi lalu edit untuk membandingkan. Semua memakai harga masuk, posisi saham, jatuh tempo, dan biaya saat ini. Imbal hasil memakai nilai nosional saham saat masuk; opsi saja tidak memiliki penyebut ini.",
       "current": "Strategi saat ini",
@@ -3131,6 +3133,7 @@
       "empty": "Riwayat dimulai setelah refresh lengkap"
     },
     "credentials": {
+      "unknownProfile": "Akses tidak diketahui",
       "title": "Koneksi dan kredensial",
       "readOnlyProfile": "Profil read-only",
       "writableProfile": "Profil dengan akses tulis",
@@ -3168,6 +3171,9 @@
       "removeAccount": "Hapus akun",
       "includeCash": "Sertakan kas akun ini",
       "noAccounts": "Tidak ada akun yang dipilih",
+      "loading": "Memuat pengaturan akun…",
+      "loadError": "Pengaturan akun tidak dapat dimuat.",
+      "retry": "Coba lagi",
       "addTitle": "Tambah koneksi read-only lokal",
       "addHint": "Pilih dari koneksi yang sudah dibuat di komputer ini.",
       "openConnections": "Buka pusat koneksi",

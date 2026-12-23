@@ -33,6 +33,7 @@ export function PaperSnapshot({ onCreated }: { onCreated: (id: string) => void }
     if (busy) return;
     setBusy(true);
     if (!check) clear();
+    else setError("");
     try {
       const state = JSON.parse(snapshot);
       if (check) {
@@ -43,6 +44,7 @@ export function PaperSnapshot({ onCreated }: { onCreated: (id: string) => void }
         if (key !== creation.current.key) creation.current = { key, id: crypto.randomUUID() };
         const account = await paperApi.write({ ...body, request_id: creation.current.id });
         if (account.id) {
+          creation.current = { key: "", id: "" };
           onCreated(account.id);
           setLabel("");
           setSnapshot(empty);

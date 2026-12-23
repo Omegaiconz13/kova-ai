@@ -23,13 +23,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
+import re
 from dataclasses import asdict, dataclass
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Mapping
-from urllib.parse import urlencode
+from urllib.parse import quote as url_quote, urlencode
 
 from src.config.paths import get_runtime_root
 from src.trading import tap_forward
@@ -54,6 +56,10 @@ LIVE_HOST = "https://api.alpaca.markets"
 # ``alpaca`` TAP credential covers it (with ``data.alpaca.markets`` as a second
 # ``allowed_hosts`` entry).
 DATA_HOST = "https://data.alpaca.markets"
+
+#: Safe path-segment tokens for TAP URL construction.
+_SAFE_SYMBOL_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
+_SAFE_ORDER_ID_RE = re.compile(r"^[A-Za-z0-9._~-]{1,64}$")
 
 
 class AlpacaDependencyError(RuntimeError):
@@ -399,8 +405,12 @@ def get_quote(symbol: str, *, config: AlpacaConfig | None = None, **_: Any) -> d
     """Fetch a latest quote snapshot for ``symbol``."""
     cfg = config or load_config()
     clean = symbol.strip().upper()
+    if clean in (".", "..") or not _SAFE_SYMBOL_RE.fullmatch(clean):
+        raise ValueError(f"invalid Alpaca symbol: {symbol!r}")
     if tap_forward.tap_enabled():
-        payload = _read_via_tap(f"{DATA_HOST}/v2/stocks/{clean}/quotes/latest?feed={cfg.feed}")
+        payload = _read_via_tap(
+            f"{DATA_HOST}/v2/stocks/{url_quote(clean, safe='')}/quotes/latest?feed={cfg.feed}"
+        )
         quote: Any = _rename_keys(_obj_get(payload, "quote"), _QUOTE_KEY_ALIASES)
     else:
         client = _data_client(cfg)
@@ -433,9 +443,11 @@ def get_historical_bars(
     """Fetch historical bars for ``symbol`` (``period`` is a canonical token)."""
     cfg = config or load_config()
     clean = symbol.strip().upper()
+    if clean in (".", "..") or not _SAFE_SYMBOL_RE.fullmatch(clean):
+        raise ValueError(f"invalid Alpaca symbol: {symbol!r}")
     if tap_forward.tap_enabled():
         url = (
-            f"{DATA_HOST}/v2/stocks/{clean}/bars"
+            f"{DATA_HOST}/v2/stocks/{url_quote(clean, safe='')}/bars"
             f"?timeframe={_rest_timeframe(period)}&limit={int(limit)}&feed={cfg.feed}"
         )
         payload = _read_via_tap(url)
@@ -527,13 +539,13 @@ def place_order(
     try:
         if has_qty:
             qty_value = float(quantity)  # type: ignore[arg-type]
-            if qty_value <= 0:
+            if not math.isfinite(qty_value) or qty_value <= 0:
                 return {"status": "error", "error": "quantity must be positive"}
         else:
             notional_value = float(notional)  # type: ignore[arg-type]
-            if notional_value <= 0:
+            if not math.isfinite(notional_value) or notional_value <= 0:
                 return {"status": "error", "error": "notional must be positive"}
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return {"status": "error", "error": "quantity/notional must be numeric"}
 
     limit_value: float | None = None
@@ -542,9 +554,9 @@ def place_order(
             return {"status": "error", "error": "limit order requires limit_price"}
         try:
             limit_value = float(limit_price)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return {"status": "error", "error": "limit_price must be numeric"}
-        if limit_value <= 0:
+        if not math.isfinite(limit_value) or limit_value <= 0:
             return {"status": "error", "error": "limit_price must be positive"}
 
     # Credential isolation (opt-in): when TAP is configured, route the order
@@ -735,6 +747,8 @@ def cancel_order(
     clean_id = str(order_id or "").strip()
     if not clean_id:
         return {"status": "error", "error": "order_id is required"}
+    if clean_id in (".", "..") or not _SAFE_ORDER_ID_RE.fullmatch(clean_id):
+        return {"status": "error", "error": "order_id must contain only URL-safe characters"}
 
     clean_symbol = symbol.strip().upper() if isinstance(symbol, str) and symbol.strip() else None
 
@@ -771,7 +785,7 @@ def _cancel_via_tap(cfg: AlpacaConfig, order_id: str, symbol: str | None) -> dic
     server-side; the agent process holds no key. Alpaca returns 204 No Content on
     success. Fails closed on deny/timeout, mirroring :func:`_submit_via_tap`.
     """
-    target = f"{cfg.host}/v2/orders/{order_id}"
+    target = f"{cfg.host}/v2/orders/{url_quote(order_id, safe='')}"
     result = tap_forward.forward(target, "DELETE", None, _tap_cred_headers())
     if not result.get("ok"):
         decision = result.get("decision")

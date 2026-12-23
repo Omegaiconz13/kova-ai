@@ -2485,6 +2485,8 @@
       "return": "주식 명목금액 대비 수익률"
     },
     "comparison": {
+      "labelRequired": "전략 이름은 비워 둘 수 없습니다.",
+      "labelDuplicate": "전략 이름은 중복될 수 없습니다.",
       "title": "전략 비교",
       "basis": "옵션 구성을 저장한 뒤 편집하여 비교합니다. 현재 진입가, 주식 포지션, 만기와 수수료를 공유합니다. 수익률은 진입 주식 명목금액 기준이며 옵션만 있으면 이 분모가 없습니다.",
       "current": "현재 전략",
@@ -3131,6 +3133,7 @@
       "empty": "첫 완전 새로고침 이후부터 기록이 쌓입니다"
     },
     "credentials": {
+      "unknownProfile": "권한 알 수 없음",
       "title": "연결과 자격 증명",
       "readOnlyProfile": "읽기 전용 프로필",
       "writableProfile": "쓰기 가능 프로필",
@@ -3168,6 +3171,9 @@
       "removeAccount": "계좌 제거",
       "includeCash": "이 계좌의 현금 포함",
       "noAccounts": "선택된 계좌가 없습니다",
+      "loading": "계좌 설정을 불러오는 중…",
+      "loadError": "계좌 설정을 불러오지 못했습니다.",
+      "retry": "다시 시도",
       "addTitle": "로컬 읽기 전용 연결 추가",
       "addHint": "이 컴퓨터에 이미 만들어진 연결 중에서 고릅니다.",
       "openConnections": "연결 센터 열기",

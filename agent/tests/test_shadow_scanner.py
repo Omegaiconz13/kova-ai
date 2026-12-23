@@ -97,9 +97,21 @@ def test_scan_today_signals_skips_missing_and_empty_data() -> None:
 
 @pytest.mark.unit
 def test_scan_today_signals_keeps_backwards_compatible_call_signature() -> None:
-    profile = _profile()
+    profile = _profile({"market": "us", "prior_5d_return": (">", 0.05)})
+    frame = _bars(
+        [10, 10.2, 10.4, 10.5, 10.7, 11.4],
+        [100, 100, 100, 100, 100, 180],
+    )
+    frames = {"AAPL.US": frame, "MSFT.US": frame}
 
-    assert scan_today_signals(profile, target_date="2026-04-06", per_market=1) == []
+    matches = scan_today_signals(
+        profile,
+        target_date="2026-04-06",
+        per_market=1,
+        price_frames=frames,
+    )
+
+    assert [match["symbol"] for match in matches] == ["AAPL.US"]
 
 
 @pytest.mark.unit

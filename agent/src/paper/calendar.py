@@ -151,7 +151,7 @@ def execution_time(market: str, submitted_at: datetime, *, strategy: bool = Fals
         return FillTime(following, "open", following.commitment)
     if submitted_at < current.commitment:
         return FillTime(current, "open", current.commitment)
-    return FillTime(current, "close", current.commitment if strategy else submitted_at)
+    return FillTime(current, "close", current.commitment if strategy else current.close_cutoff)
 
 
 def probe_status(market: str, current: Session, probe_days: set[date], as_of: datetime) -> str:

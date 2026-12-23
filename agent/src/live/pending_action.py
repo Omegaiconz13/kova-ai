@@ -285,7 +285,7 @@ def save_pending_action(action: PendingAction) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if path.exists() or path.is_symlink():
         raise PendingActionError("a pending broker action already exists")
-    _write_action(path, action)
+    _write_action(path, action, replace=False)
 
 
 def transition_to_revalidation(
@@ -338,7 +338,7 @@ def _transition(
     return updated
 
 
-def _write_action(path: Path, action: PendingAction) -> None:
+def _write_action(path: Path, action: PendingAction, *, replace: bool = True) -> None:
     payload = json.dumps(
         action.model_dump(mode="json"),
         allow_nan=False,
@@ -352,8 +352,20 @@ def _write_action(path: Path, action: PendingAction) -> None:
             handle.write(payload + "\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        if replace:
+            os.replace(temporary, path)
+        else:
+            os.link(temporary, path)
+            temporary.unlink()
         _fsync_directory(path.parent)
+    except FileExistsError as exc:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        if replace:
+            raise
+        raise PendingActionError("a pending broker action already exists") from exc
     except Exception:
         try:
             temporary.unlink()
