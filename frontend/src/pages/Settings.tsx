@@ -17,10 +17,16 @@ interface LLMFormState {
   provider: string;
   model_name: string;
   base_url: string;
-  temperature: number;
-  timeout_seconds: number;
-  max_retries: number;
+  temperature: number | "";
+  timeout_seconds: number | "";
+  max_retries: number | "";
   reasoning_effort: string;
+}
+
+function numberOrEmpty(value: string): number | "" {
+  if (value === "") return "";
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : "";
 }
 
 const fieldClass =
@@ -64,6 +70,23 @@ export function Settings() {
   const [saving, setSaving] = useState(false);
   const [dataSaving, setDataSaving] = useState(false);
   const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null);
+  const formRef = useRef(form);
+  formRef.current = form;
+
+  const applySettings = (value: LLMSettings) => {
+    const provider = value.providers.find((item) => item.name === value.provider);
+    setSettings(value);
+    setForm(toForm(value));
+    setModelOptions(Array.from(new Set([
+      value.model_name,
+      provider?.default_model ?? "",
+      ...(provider?.model_options ?? []),
+    ].filter(Boolean))));
+    setModelListHint(null);
+    setEffortLevelsByModel(null);
+    setModelLabels({});
+    setDefaultEffortsByModel({});
+  };
 
   useEffect(() => {
     let alive = true;
@@ -76,13 +99,7 @@ export function Settings() {
         if (!alive) return;
 
         if (llmResult.status === "fulfilled") {
-          setSettings(llmResult.value);
-          setForm(toForm(llmResult.value));
-          setModelOptions(Array.from(new Set([
-            llmResult.value.model_name,
-            llmResult.value.providers.find((provider) => provider.name === llmResult.value.provider)?.default_model ?? "",
-            ...(llmResult.value.providers.find((provider) => provider.name === llmResult.value.provider)?.model_options ?? []),
-          ].filter(Boolean))));
+          applySettings(llmResult.value);
         } else {
           const message = llmResult.reason instanceof Error
             ? llmResult.reason.message
@@ -117,7 +134,9 @@ export function Settings() {
     return () => {
       alive = false;
     };
-  }, [t]);
+    // Load once on mount so a language switch does not overwrite unsaved edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const providers = settings?.providers ?? [];
   const selectedProvider = useMemo<LLMProviderOption | undefined>(
@@ -155,16 +174,19 @@ export function Settings() {
     setEffortLevelsByModel(null);
     setModelLabels({});
     setDefaultEffortsByModel({});
+    setModelsLoading(false);
   };
 
   // The provider the form shows now; a model list answering for an earlier one
   // (the CLI can take seconds) must not overwrite the current options.
   const currentProviderRef = useRef(form?.provider);
   currentProviderRef.current = form?.provider;
+  const modelRequestRef = useRef(0);
 
   const refreshModels = async ({ refresh }: { refresh: boolean }) => {
     if (!form || !selectedProvider) return;
     const requestedProvider = form.provider;
+    const requestId = ++modelRequestRef.current;
     setModelsLoading(true);
     setModelListHint(null);
     try {
@@ -174,7 +196,7 @@ export function Settings() {
         api_key: apiKey.trim() || undefined,
         refresh,
       });
-      if (currentProviderRef.current !== requestedProvider) return;
+      if (currentProviderRef.current !== requestedProvider || modelRequestRef.current !== requestId) return;
       setModelOptions(Array.from(new Set([
         form.model_name,
         selectedProvider.default_model,
@@ -195,10 +217,10 @@ export function Settings() {
           : t("settings.modelsLoaded", { count: result.models.length }),
       );
     } catch (error) {
-      if (currentProviderRef.current !== requestedProvider) return;
+      if (currentProviderRef.current !== requestedProvider || modelRequestRef.current !== requestId) return;
       setModelListHint(error instanceof Error ? error.message : t("settings.modelsLoadFailed"));
     } finally {
-      setModelsLoading(false);
+      if (modelRequestRef.current === requestId) setModelsLoading(false);
     }
   };
 
@@ -232,12 +254,16 @@ export function Settings() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!form) return;
+    if (!form || !settings) return;
+    const submittedForm = form;
     setSaving(true);
     try {
       const desktop = window.vibeDesktop;
       const updated = await api.updateLLMSettings({
         ...form,
+        temperature: form.temperature === "" ? settings.temperature : form.temperature,
+        timeout_seconds: form.timeout_seconds === "" ? settings.timeout_seconds : form.timeout_seconds,
+        max_retries: form.max_retries === "" ? settings.max_retries : form.max_retries,
         reasoning_effort: unsupportedEffort ? "" : form.reasoning_effort,
         api_key: isDesktop ? undefined : apiKey.trim() || undefined,
         clear_api_key: isDesktop ? false : clearApiKey,
@@ -249,7 +275,7 @@ export function Settings() {
         );
       }
       setSettings(updated);
-      setForm(toForm(updated));
+      if (formRef.current === submittedForm) setForm(toForm(updated));
       setApiKey("");
       setClearApiKey(false);
       toast.success(t("settings.llmSettingsSaved"));
@@ -386,9 +412,14 @@ export function Settings() {
   const usesManagedAuth = Boolean(
     selectedProvider?.auth_type && selectedProvider.auth_type !== "api_key",
   );
-  const keyStatus = settings.api_key_configured
+  const providerMatchesSaved = form.provider === settings.provider;
+  const keyConfigured = providerMatchesSaved && settings.api_key_configured;
+  const keyRequired = providerMatchesSaved
+    ? settings.api_key_required
+    : Boolean(selectedProvider?.api_key_required);
+  const keyStatus = keyConfigured
     ? t("settings.configured")
-    : settings.api_key_required
+    : keyRequired
       ? t("settings.keepCurrentKey")
       : usesManagedAuth && selectedProvider?.login_command
         ? t("settings.providerUsesManagedAuth", { command: selectedProvider.login_command })
@@ -436,6 +467,7 @@ export function Settings() {
                 value={form.provider}
                 onChange={(event) => onProviderChange(event.target.value)}
                 className={fieldClass}
+                disabled={saving}
               >
                 {providers.map((provider) => (
                   <option key={provider.name} value={provider.name}>{provider.label}</option>
@@ -451,18 +483,20 @@ export function Settings() {
             <label className="grid gap-2">
               <span className={labelClass}>{t("settings.model")}</span>
               <div className="flex flex-wrap gap-2">
-                <ModelPicker
-                  value={form.model_name}
-                  options={modelOptions}
-                  labels={modelLabels}
-                  onChange={(modelName) => setForm({ ...form, model_name: modelName })}
-                  ariaLabel={t("settings.model")}
-                  optionsAriaLabel={t("settings.modelOptions")}
-                />
+                <fieldset disabled={saving} className="contents">
+                  <ModelPicker
+                    value={form.model_name}
+                    options={modelOptions}
+                    labels={modelLabels}
+                    onChange={(modelName) => setForm({ ...form, model_name: modelName })}
+                    ariaLabel={t("settings.model")}
+                    optionsAriaLabel={t("settings.modelOptions")}
+                  />
+                </fieldset>
                 <button
                   type="button"
                   onClick={() => void refreshModels({ refresh: true })}
-                  disabled={modelsLoading}
+                  disabled={modelsLoading || saving}
                   className="inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                   title={t("settings.loadModels")}
                 >
@@ -472,7 +506,8 @@ export function Settings() {
                 <button
                   type="button"
                   onClick={() => applyProviderDefaults()}
-                  className="inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                  disabled={saving}
+                  className="inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                   title={t("settings.useProviderDefaults")}
                 >
                   <RotateCcw className="h-4 w-4" />
@@ -492,7 +527,7 @@ export function Settings() {
                 className={fieldClass}
                 placeholder={selectedProvider?.default_base_url}
                 list={selectedProvider?.base_url_options?.length ? "llm-base-url-options" : undefined}
-                disabled={usesManagedAuth}
+                disabled={usesManagedAuth || saving}
               />
               {selectedProvider?.base_url_options?.length ? (
                 <datalist id="llm-base-url-options">
@@ -518,7 +553,7 @@ export function Settings() {
                   className={`${fieldClass} ps-9`}
                   placeholder={keyStatus}
                   autoComplete="current-password"
-                  disabled={apiKeyDisabled}
+                  disabled={apiKeyDisabled || saving}
                 />
               </div>
               <div className="flex items-start justify-between gap-3">
@@ -533,6 +568,7 @@ export function Settings() {
                         if (event.target.checked) setApiKey("");
                       }}
                       className="h-3.5 w-3.5 accent-primary"
+                      disabled={saving}
                     />
                     {t("settings.clearApiKey")}
                   </label>
@@ -557,8 +593,9 @@ export function Settings() {
                 max={2}
                 step={0.1}
                 value={form.temperature}
-                onChange={(event) => setForm({ ...form, temperature: Number(event.target.value) })}
+                onChange={(event) => setForm({ ...form, temperature: numberOrEmpty(event.target.value) })}
                 className={fieldClass}
+                disabled={saving}
               />
               <span className={hintClass}>{t("settings.temperatureDesc")}</span>
             </label>
@@ -571,8 +608,9 @@ export function Settings() {
                 max={3600}
                 step={1}
                 value={form.timeout_seconds}
-                onChange={(event) => setForm({ ...form, timeout_seconds: Number(event.target.value) })}
+                onChange={(event) => setForm({ ...form, timeout_seconds: numberOrEmpty(event.target.value) })}
                 className={fieldClass}
+                disabled={saving}
               />
             </label>
 
@@ -584,8 +622,9 @@ export function Settings() {
                 max={20}
                 step={1}
                 value={form.max_retries}
-                onChange={(event) => setForm({ ...form, max_retries: Number(event.target.value) })}
+                onChange={(event) => setForm({ ...form, max_retries: numberOrEmpty(event.target.value) })}
                 className={fieldClass}
+                disabled={saving}
               />
             </label>
 
@@ -595,6 +634,7 @@ export function Settings() {
                 value={unsupportedEffort ? "" : form.reasoning_effort}
                 onChange={(event) => setForm({ ...form, reasoning_effort: event.target.value })}
                 className={fieldClass}
+                disabled={saving}
               >
                 <option value="">{t("settings.providerDefault")}</option>
                 {visibleEffortLevels.map((level) => {
@@ -642,7 +682,15 @@ export function Settings() {
       </form>
 
       <CustomProviderManager onActivated={() => {
-        void api.getLLMSettings().then((value) => { setSettings(value); setForm(toForm(value)); });
+        void api.getLLMSettings()
+          .then(applySettings)
+          .catch((error: unknown) => {
+            toast.error(t("settings.loadLlmSettingsFailed", {
+              message: error instanceof Error
+                ? error.message
+                : t("settings.unknownError", { defaultValue: "Unknown error" }),
+            }));
+          });
       }} />
 
       <form onSubmit={submitDataSources} className="rounded-lg border bg-card p-5 shadow-sm">
