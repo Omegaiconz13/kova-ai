@@ -172,12 +172,13 @@ class TestStrategySummary:
             full.has_evidence = False
 class TestCoverageDays:
     def test_two_disjoint_windows_span(self) -> None:
-        # 2018-01-01 .. 2022-12-31 = 1825 days.
+        # 2018-01-01 .. 2018-12-31 = 364 days and 2022-01-01 .. 2022-12-31
+        # = 364 days; the gap between the two windows is not covered.
         assert (
             sd_models.coverage_days_from_ranges(
                 ["2018-01 to 2018-12", "2022-01 to 2022-12"]
             )
-            == 1825
+            == 728
         )
 
     def test_single_year_malformed_entries_and_empty(self) -> None:

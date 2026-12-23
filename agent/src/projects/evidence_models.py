@@ -212,7 +212,7 @@ def _parse_month_first(token: str) -> date | None:
         return None
     year = int(match.group(1))
     month = int(match.group(2))
-    if not 1 <= month <= 12:
+    if year < 1 or not 1 <= month <= 12:
         return None
     return date(year, month, 1)
 
@@ -225,21 +225,21 @@ def _month_last_day_anchor(start_of_month: date) -> date:
 
 
 def coverage_days_from_ranges(date_ranges) -> int:
-    """Span from the earliest range start to the latest range end, in days.
+    """Total covered days across the date ranges, merging overlaps.
 
-    Each entry is parsed as ``"YYYY-MM to YYYY-MM"``; the span runs from the
-    first day of the earliest start month to the last day of the latest end
-    month. Malformed entries contribute nothing. Returns ``0`` when no entry
-    parses cleanly (an honest zero rather than a fabricated span).
+    Each entry is parsed as ``"YYYY-MM to YYYY-MM"`` and covers the first day
+    of the start month through the last day of the end month. Overlapping or
+    adjacent ranges are merged so gaps between disjoint windows are not
+    counted. Malformed entries contribute nothing. Returns ``0`` when no
+    entry parses cleanly (an honest zero rather than a fabricated span).
 
     Args:
         date_ranges: Iterable of ``"YYYY-MM to YYYY-MM"`` strings; non-strings are ignored.
 
     Returns:
-        The covered span in days (never negative), or ``0`` when nothing parses.
+        The covered days (never negative), or ``0`` when nothing parses.
     """
-    min_start: date | None = None
-    max_end: date | None = None
+    intervals: list[tuple[date, date]] = []
 
     for entry in date_ranges:
         if not isinstance(entry, str):
@@ -252,14 +252,24 @@ def coverage_days_from_ranges(date_ranges) -> int:
         if start is None or end_start is None:
             continue
         end = _month_last_day_anchor(end_start)
-        if min_start is None or start < min_start:
-            min_start = start
-        if max_end is None or end > max_end:
-            max_end = end
+        if end < start:
+            continue
+        intervals.append((start, end))
 
-    if min_start is None or max_end is None:
+    if not intervals:
         return 0
-    return max(0, (max_end - min_start).days)
+    intervals.sort()
+    total = 0
+    current_start, current_end = intervals[0]
+    for start, end in intervals[1:]:
+        if start <= current_end + timedelta(days=1):
+            if end > current_end:
+                current_end = end
+        else:
+            total += (current_end - current_start).days
+            current_start, current_end = start, end
+    total += (current_end - current_start).days
+    return max(0, total)
 
 
 def classify_quality(trades_in_regime: int, coverage_days: int) -> str:
@@ -267,7 +277,7 @@ def classify_quality(trades_in_regime: int, coverage_days: int) -> str:
 
     Args:
         trades_in_regime: Closed round trips counted in the regime.
-        coverage_days: Span of the regime's date ranges in days.
+        coverage_days: Covered days across the regime's date ranges.
 
     Returns:
         ``QUALITY_INSUFFICIENT`` below ``MIN_TRADES``, else ``QUALITY_MARGINAL`` below
@@ -490,7 +500,7 @@ def build_warnings(
 
     Args:
         trades_in_regime: Closed round trips counted in the regime.
-        coverage_days: Span of the regime's date ranges in days.
+        coverage_days: Covered days across the regime's date ranges.
         breakeven: Breakeven fee in basis points, or ``None`` when unknown.
         quality: The row's quality label; not read by the current checks.
         cost_sensitive: Whether the row's breakeven is below the cost-sensitivity threshold.
