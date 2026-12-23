@@ -197,7 +197,16 @@ class IterationSteps:
                 if len(view.messages) != size:
                     return Continue.NEXT
         state.consecutive_content_filter_count = 0
-        return Continue.NEXT if response is None else response
+        if response is None:
+            self.pacing.capture_interrupted_response(state)
+            if self.activity.cancel.is_set() or self.goals.stop_reason is not None:
+                return Stop(self.goals.stop_reason or "cancelled")
+            if self.pacing._empty_response(state):
+                return Continue.NEXT
+            state.consecutive_empty_responses = 0
+            self.pacing._release(state)
+            return Stop("empty_response")
+        return response
 
     def _skip_content_filter(self, state: TurnState) -> Continue | Stop:
         """Skip filtered responses and trip the existing circuit breaker."""

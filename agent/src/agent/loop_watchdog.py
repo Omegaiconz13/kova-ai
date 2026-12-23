@@ -8,6 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from src.kernel import events as vocabulary
+from src.product.outcome import (
+    end_record_lock,
+    end_record_written,
+    mark_end_record_written,
+    prepare_end_record,
+)
 
 
 class StallWatchdog:
@@ -22,6 +28,7 @@ class StallWatchdog:
         self.activity = activity
         self.emit = emit
         self.reason: str | None = None
+        prepare_end_record(activity)
 
     def start(self, trace: Any, run_dir: Path, state_store: Any, timeout: float) -> None:
         """Start a daemon watcher when the configured timeout is positive.
@@ -32,6 +39,7 @@ class StallWatchdog:
             state_store: Store used to mark a stalled run as failed.
             timeout: Idle threshold in seconds. Nonpositive values disable the watcher.
         """
+        prepare_end_record(self.activity)
         if timeout <= 0:
             return
         run_done = self.activity.done
@@ -68,19 +76,25 @@ class StallWatchdog:
                 warned = True
                 self.emit(vocabulary.ITEM_DELTA, {"kind": vocabulary.RUN_STALL_WARNING, "idle_s": round(idle, 1), "timeout_s": timeout})
                 continue
-            self.reason = (
+            reason = (
                 "run stalled: no LLM completion or tool result for "
                 + str(int(idle)) + "s (stall watchdog)"
             )
-            self.activity.stall_reason = self.reason
-            try:
-                trace.write({"type": "end", "iter": self.activity.iteration, "status": "failed", "reason": self.reason, "stalled": True})
-            except Exception:
-                pass
-            try:
-                state_store.mark_failure(run_dir, self.reason)
-            except Exception:
-                pass
-            self.emit(vocabulary.ITEM_DELTA, {"kind": vocabulary.RUN_STALLED, "reason": self.reason})
+            with end_record_lock(self.activity):
+                if run_done.is_set() or end_record_written(self.activity):
+                    return
+                self.reason = reason
+                self.activity.stall_reason = reason
+                try:
+                    trace.write({"type": "end", "iter": self.activity.iteration, "status": "failed", "reason": reason, "stalled": True})
+                except Exception:
+                    pass
+                else:
+                    mark_end_record_written(self.activity)
+                try:
+                    state_store.mark_failure(run_dir, reason)
+                except Exception:
+                    pass
+            self.emit(vocabulary.ITEM_DELTA, {"kind": vocabulary.RUN_STALLED, "reason": reason})
             self.activity.cancel.set()
             return
