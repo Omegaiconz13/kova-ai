@@ -39,6 +39,12 @@ it("approves a single receipt and reloads", async () => {
       expect.objectContaining({ method: "POST" }),
     ),
   );
+  await waitFor(() => {
+    const gets = api.mock.calls.filter(([url]) =>
+      String(url).startsWith("/api/inbox?"),
+    );
+    expect(gets.length).toBeGreaterThanOrEqual(2);
+  });
 });
 it("defaults to review and supports external observations", async () => {
   mount();
@@ -105,6 +111,83 @@ it("renders real markdown findings and hides process controls on a managed host"
   expect(screen.queryByRole("button", { name: "Finish and stop" })).toBeNull();
   expect(screen.getByRole("link")).toHaveAttribute("href", "/runs/verified");
 });
+it("defaults the task date range to the local date, not the UTC date", async () => {
+  const originalTz = process.env.TZ;
+  process.env.TZ = "Africa/Kampala";
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-22T21:30:00Z"));
+  try {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /New task/ }));
+    const start = screen.getByLabelText("Start date") as HTMLInputElement;
+    const end = screen.getByLabelText("End date") as HTMLInputElement;
+    expect(end.value).toBe("2026-12-23");
+    expect(end.max).toBe("2026-12-23");
+    expect(start.max).toBe("2026-12-23");
+  } finally {
+    vi.useRealTimers();
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
+  }
+});
+
+it("labels the rule operator separately from the event topic", async () => {
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Event rules/ }));
+  expect(screen.getByLabelText("Event")).toBeInTheDocument();
+  expect(screen.getByLabelText("Operator")).toBeInTheDocument();
+});
+
+it("keeps the current filter after steering an item", async () => {
+  const feed = {
+    worker: true,
+    counts: { active: 1, attention: 0, history: 0 },
+    total: 1,
+    rules: [],
+    items: [
+      {
+        id: "live",
+        kind: "agent",
+        symbol: "AAPL.US",
+        state: "running",
+        tries: 1,
+        updated: 1,
+      },
+    ],
+  };
+  api
+    .mockReset()
+    .mockResolvedValueOnce(feed)
+    .mockResolvedValueOnce(feed)
+    .mockResolvedValueOnce({ id: "live" })
+    .mockResolvedValue(feed);
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /In progress/ }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith("/api/inbox?view=active&offset=0&limit=6"),
+  );
+  fireEvent.click(await screen.findByText("Add instructions"));
+  const input = screen.getByLabelText("Add instructions");
+  fireEvent.change(input, { target: { value: "Check again" } });
+  fireEvent.submit(input.closest("form")!);
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith("/api/inbox/items/live/steer", {
+      method: "POST",
+      body: JSON.stringify({ message: "Check again" }),
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: /In progress/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    ),
+  );
+  expect(screen.getByRole("button", { name: /All/ })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+
 it("shows measured progress, opens variants and submits instructions", async () => {
   api.mockResolvedValueOnce({
     worker: true,

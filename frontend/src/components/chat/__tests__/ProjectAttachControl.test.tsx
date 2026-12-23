@@ -59,6 +59,24 @@ describe("ProjectAttachControl", () => {
     expect(screen.getByText("Pinned")).toBeInTheDocument();
   });
 
+  it("keeps the attached project and reports an error when the read fails", async () => {
+    apiMock.getSessionProject
+      .mockResolvedValueOnce({ project: pinned })
+      .mockRejectedValueOnce(new Error("offline"));
+    const { rerender } = render(
+      <MemoryRouter><ProjectAttachControl sessionId="s1" refreshKey={0} /></MemoryRouter>,
+    );
+    expect(await screen.findByRole("link", { name: "Momentum study" })).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter><ProjectAttachControl sessionId="s1" refreshKey={1} /></MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    expect(screen.getByRole("link", { name: "Momentum study" })).toBeInTheDocument();
+    expect(screen.queryByText("No project")).toBeNull();
+  });
+
   it("asks the user to wait when the session is busy", async () => {
     apiMock.getSessionProject.mockResolvedValue({ project: pinned });
     apiMock.setSessionProject.mockRejectedValue(new ApiError("Cannot change the project while a turn is running", 409));

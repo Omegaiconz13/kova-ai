@@ -23,9 +23,16 @@ export function ProjectAttachControl({ sessionId, refreshKey }: { sessionId: str
     const id = ++request.current;
     Promise.resolve()
       .then(() => api.getSessionProject(sessionId))
-      .then((result) => { if (request.current === id) setAttached(result.project ?? null); })
-      .catch(() => { if (request.current === id) setAttached(null); });
-  }, [sessionId]);
+      .then((result) => {
+        if (request.current === id) {
+          setAttached(result.project ?? null);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (request.current === id) setError(errorText(err, t("projects.attach.error")));
+      });
+  }, [sessionId, t]);
 
   useEffect(() => {
     setError(null);

@@ -7,9 +7,17 @@ const apiMock = vi.hoisted(() => ({
   getRun: vi.fn(),
 }));
 const toastMock = vi.hoisted(() => ({ error: vi.fn() }));
+const chartMock = vi.hoisted(() => ({ setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn() }));
 
 vi.mock("@/lib/api", () => ({ api: apiMock }));
 vi.mock("sonner", () => ({ toast: toastMock }));
+vi.mock("@/lib/echarts", () => ({
+  echarts: {
+    init: () => ({ setOption: chartMock.setOption, dispose: chartMock.dispose, resize: chartMock.resize, group: "" }),
+  },
+  CHART_GROUP: "compare",
+  connectCharts: vi.fn(),
+}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -32,6 +40,9 @@ describe("Compare page", () => {
     apiMock.listRuns.mockReset();
     apiMock.getRun.mockReset();
     toastMock.error.mockReset();
+    chartMock.setOption.mockReset();
+    chartMock.dispose.mockReset();
+    chartMock.resize.mockReset();
     apiMock.listRuns.mockResolvedValue(runs);
   });
 
@@ -132,5 +143,64 @@ describe("Compare page", () => {
     expect(screen.getByText("\u2191")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByText("\u2193")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByRole("table").parentElement).toHaveClass("overflow-x-auto");
+  });
+
+  it("escapes run prompts interpolated into the equity tooltip", async () => {
+    const malicious = "<svg/onload=alert()>";
+    apiMock.listRuns.mockResolvedValue([
+      { run_id: "right", prompt: "Safe", status: "success" },
+      { run_id: "old", prompt: malicious, status: "success" },
+    ]);
+    apiMock.getRun.mockImplementation((runId: string) => Promise.resolve({
+      status: "success",
+      run_id: runId,
+      metrics: { total_return: 0.1 },
+      equity_curve: [{ time: "2026-01-02", equity: 100 }],
+    }));
+
+    render(<Compare />);
+    await waitFor(() => expect(chartMock.setOption).toHaveBeenCalled());
+    const option = chartMock.setOption.mock.calls.at(-1)![0];
+    expect(option.series[0].name).toBe(malicious);
+    const html = option.tooltip.formatter([
+      { axisValue: "2026-01-02", marker: "", seriesName: option.series[0].name, value: 100 },
+    ]);
+    expect(html).toContain("&lt;svg/onload=alert()&gt;");
+    expect(html).not.toContain("<svg");
+  });
+
+  it("shows a retryable error instead of the empty state when the run list fails", async () => {
+    apiMock.listRuns.mockRejectedValueOnce(new Error("list boom")).mockResolvedValueOnce(runs);
+    apiMock.getRun.mockResolvedValue({ status: "success", run_id: "x", metrics: { total_return: 0.1 } });
+
+    render(<Compare />);
+    expect(await screen.findByText("list boom")).toBeInTheDocument();
+    expect(screen.queryByText("Select two runs to compare their metrics.")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const selectors = await screen.findAllByRole("combobox");
+    await waitFor(() => expect(selectors[0]).toHaveValue("old"));
+    expect(screen.queryByText("list boom")).not.toBeInTheDocument();
+  });
+
+  it("shows a retryable error when a selected run fails to load", async () => {
+    apiMock.listRuns.mockResolvedValue(runs);
+    apiMock.getRun.mockImplementation((runId: string) => {
+      if (runId === "old") return Promise.reject(new Error("run boom"));
+      return Promise.resolve({ status: "success", run_id: runId, metrics: { total_return: 0.2 } });
+    });
+
+    render(<Compare />);
+    expect(await screen.findByText(/run boom/)).toBeInTheDocument();
+    expect(screen.queryByText("Select two runs to compare their metrics.")).not.toBeInTheDocument();
+
+    apiMock.getRun.mockImplementation((runId: string) => Promise.resolve({
+      status: "success",
+      run_id: runId,
+      metrics: { total_return: 0.3 },
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("30.00%")).toBeInTheDocument();
+    expect(screen.queryByText(/run boom/)).not.toBeInTheDocument();
   });
 });

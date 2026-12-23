@@ -178,7 +178,7 @@ function EquityChartOverlay({ leftCurve, rightCurve, leftLabel, rightLabel, reba
           for (const p of params) {
             if (p.value == null) continue;
             const value = rebase ? Number(p.value).toFixed(2) : Number(p.value).toLocaleString();
-            html += `<br/>${p.marker} ${p.seriesName}: <b>${value}</b>`;
+            html += `<br/>${p.marker} ${escapeHtml(String(p.seriesName))}: <b>${value}</b>`;
           }
           return html;
         },
@@ -258,23 +258,39 @@ export function Compare() {
   const [leftLoading, setLeftLoading] = useState(false);
   const [rightLoading, setRightLoading] = useState(false);
   const [rebase, setRebase] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [leftError, setLeftError] = useState<string | null>(null);
+  const [rightError, setRightError] = useState<string | null>(null);
+  const [listAttempt, setListAttempt] = useState(0);
+  const [leftAttempt, setLeftAttempt] = useState(0);
+  const [rightAttempt, setRightAttempt] = useState(0);
   const leftRequestGeneration = useRef(0);
   const rightRequestGeneration = useRef(0);
 
   useEffect(() => {
+    let active = true;
+    setListError(null);
     api.listRuns().then((items) => {
-      setRuns(Array.isArray(items) ? items : []);
-      if (items.length >= 2) { setLeftId(items[1].run_id); setRightId(items[0].run_id); }
-      else if (items.length === 1) { setLeftId(items[0].run_id); }
+      if (!active) return;
+      const list = Array.isArray(items) ? items : [];
+      setRuns(list);
+      if (list.length >= 2) { setLeftId(list[1].run_id); setRightId(list[0].run_id); }
+      else if (list.length === 1) { setLeftId(list[0].run_id); }
     }).catch((error) => {
-      toast.error(error instanceof Error ? error.message : i18n.t("compare.loadError"));
+      if (!active) return;
+      const message = error instanceof Error ? error.message : i18n.t("compare.loadError");
+      setRuns([]);
+      setListError(message);
+      toast.error(message);
     });
-  }, []);
+    return () => { active = false; };
+  }, [listAttempt]);
 
   useEffect(() => {
     const generation = ++leftRequestGeneration.current;
     setLeftData(null);
     setLeftCurve([]);
+    setLeftError(null);
 
     if (!leftId) {
       setLeftLoading(false);
@@ -291,7 +307,9 @@ export function Compare() {
       if (leftRequestGeneration.current === generation) {
         setLeftData(null);
         setLeftCurve([]);
-        toast.error(error instanceof Error ? error.message : i18n.t("compare.loadError"));
+        const message = error instanceof Error ? error.message : i18n.t("compare.loadError");
+        setLeftError(message);
+        toast.error(message);
       }
     }).finally(() => {
       if (leftRequestGeneration.current === generation) setLeftLoading(false);
@@ -300,12 +318,13 @@ export function Compare() {
     return () => {
       if (leftRequestGeneration.current === generation) leftRequestGeneration.current += 1;
     };
-  }, [leftId]);
+  }, [leftId, leftAttempt]);
 
   useEffect(() => {
     const generation = ++rightRequestGeneration.current;
     setRightData(null);
     setRightCurve([]);
+    setRightError(null);
 
     if (!rightId) {
       setRightLoading(false);
@@ -322,7 +341,9 @@ export function Compare() {
       if (rightRequestGeneration.current === generation) {
         setRightData(null);
         setRightCurve([]);
-        toast.error(error instanceof Error ? error.message : i18n.t("compare.loadError"));
+        const message = error instanceof Error ? error.message : i18n.t("compare.loadError");
+        setRightError(message);
+        toast.error(message);
       }
     }).finally(() => {
       if (rightRequestGeneration.current === generation) setRightLoading(false);
@@ -331,7 +352,7 @@ export function Compare() {
     return () => {
       if (rightRequestGeneration.current === generation) rightRequestGeneration.current += 1;
     };
-  }, [rightId]);
+  }, [rightId, rightAttempt]);
 
   const leftRun = runs.find((r) => r.run_id === leftId);
   const rightRun = runs.find((r) => r.run_id === rightId);
@@ -370,6 +391,47 @@ export function Compare() {
           </select>
         </div>
       </div>
+
+      {(listError || leftError || rightError) && (
+        <div role="alert" className="space-y-2 rounded-xl border border-danger/30 bg-danger/5 p-4 text-sm text-danger">
+          {listError && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{listError}</span>
+              <button
+                type="button"
+                onClick={() => setListAttempt((n) => n + 1)}
+                className="rounded-md border border-danger/40 px-3 py-1 text-xs font-medium hover:bg-danger/10"
+              >
+                {i18n.t("compare.retry", { defaultValue: "Retry" })}
+              </button>
+            </div>
+          )}
+          {leftError && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{i18n.t("compare.baseline")}: {leftError}</span>
+              <button
+                type="button"
+                onClick={() => setLeftAttempt((n) => n + 1)}
+                className="rounded-md border border-danger/40 px-3 py-1 text-xs font-medium hover:bg-danger/10"
+              >
+                {i18n.t("compare.retry", { defaultValue: "Retry" })}
+              </button>
+            </div>
+          )}
+          {rightError && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{i18n.t("compare.compare")}: {rightError}</span>
+              <button
+                type="button"
+                onClick={() => setRightAttempt((n) => n + 1)}
+                className="rounded-md border border-danger/40 px-3 py-1 text-xs font-medium hover:bg-danger/10"
+              >
+                {i18n.t("compare.retry", { defaultValue: "Retry" })}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Loading state — show skeletons while a selected run's data is in flight */}
       {loading && !hasData && (
@@ -489,7 +551,7 @@ export function Compare() {
         </div>
       )}
 
-      {!hasData && !loading && (
+      {!hasData && !loading && !listError && !leftError && !rightError && (
         <div className="text-center py-16 text-muted-foreground">
           <GitCompare className="h-12 w-12 mx-auto mb-3 opacity-20" />
           <p className="text-sm">{i18n.t("compare.selectTwoRuns")}</p>

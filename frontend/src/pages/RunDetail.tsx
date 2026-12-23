@@ -143,6 +143,7 @@ export function RunDetail() {
   const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
   const [chartCache, setChartCache] = useState<ChartCache>({});
   const [chartLoadingSymbols, setChartLoadingSymbols] = useState<Record<string, boolean>>({});
+  const [chartErrors, setChartErrors] = useState<Record<string, string>>({});
   const [bulkChartLoading, setBulkChartLoading] = useState(false);
   const [bulkChartProgress, setBulkChartProgress] = useState<ChartLoadProgress>({ done: 0, total: 0 });
   const chartCacheRef = useRef<ChartCache>({});
@@ -188,6 +189,7 @@ export function RunDetail() {
     chartCacheRef.current = {};
     setChartCache({});
     setChartLoadingSymbols({});
+    setChartErrors({});
     setBulkChartLoading(false);
     setBulkChartProgress({ done: 0, total: 0 });
 
@@ -257,13 +259,19 @@ export function RunDetail() {
     symbol: string,
     requestedRunId = runId,
     generation = runGenerationRef.current,
-  ) {
-    if (!requestedRunId || !symbol || runGenerationRef.current !== generation) return;
-    if (chartCacheRef.current[symbol]?.price_series?.[symbol]?.length) return;
+  ): Promise<boolean> {
+    if (!requestedRunId || !symbol || runGenerationRef.current !== generation) return false;
+    if (chartCacheRef.current[symbol]?.price_series?.[symbol]?.length) return true;
     setChartLoadingSymbols((prev) => ({ ...prev, [symbol]: true }));
+    setChartErrors((prev) => {
+      if (!(symbol in prev)) return prev;
+      const next = { ...prev };
+      delete next[symbol];
+      return next;
+    });
     try {
       const nextRun = await api.getRun(requestedRunId, { chart_symbol: symbol });
-      if (runGenerationRef.current !== generation) return;
+      if (runGenerationRef.current !== generation) return false;
       const nextCache = cacheFromRun(nextRun, symbol);
       const mergedCache = { ...chartCacheRef.current, ...nextCache };
       chartCacheRef.current = mergedCache;
@@ -274,6 +282,15 @@ export function RunDetail() {
         equity_curve: nextRun.equity_curve?.length ? nextRun.equity_curve : prev.equity_curve,
         trade_log: nextRun.trade_log?.length ? nextRun.trade_log : prev.trade_log,
       } : nextRun);
+      return true;
+    } catch (error) {
+      if (runGenerationRef.current === generation) {
+        const message = error instanceof Error
+          ? error.message
+          : i18n.t("runDetail.chartLoadFailed", { defaultValue: "Failed to load chart data." });
+        setChartErrors((prev) => ({ ...prev, [symbol]: message }));
+      }
+      return false;
     } finally {
       if (runGenerationRef.current === generation) {
         setChartLoadingSymbols((prev) => {
@@ -447,7 +464,7 @@ export function RunDetail() {
       </div>
 
       <div className="flex-1 overflow-auto">
-        <ErrorBoundary>
+        <ErrorBoundary key={tab}>
           {tab === "dashboard" && <div className="p-4"><StrategyResearchDashboard run={run} /></div>}
           {tab === "chart" && (
             <ChartTab
@@ -455,11 +472,13 @@ export function RunDetail() {
               chartPickerSymbol={chartPickerSymbol}
               selectedSymbols={selectedSymbols}
               chartCache={chartCache}
+              chartErrors={chartErrors}
               loadingSymbols={chartLoadingSymbols}
               bulkLoading={bulkChartLoading}
               bulkProgress={bulkChartProgress}
               onPickSymbol={setChartPickerSymbol}
               onAddSymbol={handleAddChartSymbol}
+              onRetrySymbol={handleAddChartSymbol}
               onCurrentOnly={handleCurrentChartOnly}
               onRemoveSymbol={handleRemoveChartSymbol}
               onLoadAll={handleLoadAllChartSymbols}
@@ -644,8 +663,8 @@ function StudioTab({ xray, notes }: { xray?: RiskXRayPayload; notes?: RebalanceN
       {xray && (
         <RunCardPanel title={i18n.t("runDetail.riskXray")} icon={Gauge}>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <RunCardStat label={i18n.t("runDetail.hhi")} value={concentration.hhi !== undefined ? concentration.hhi.toFixed(3) : "-"} />
-            <RunCardStat label={i18n.t("runDetail.effectiveN")} value={concentration.effective_n !== undefined ? concentration.effective_n.toFixed(1) : "-"} />
+            <RunCardStat label={i18n.t("runDetail.hhi")} value={concentration.hhi != null ? concentration.hhi.toFixed(3) : "-"} />
+            <RunCardStat label={i18n.t("runDetail.effectiveN")} value={concentration.effective_n != null ? concentration.effective_n.toFixed(1) : "-"} />
             <RunCardStat label={i18n.t("runDetail.annualizedVol")} value={fmtPct(volatility.annualized_vol)} />
             <RunCardStat label={i18n.t("runDetail.maxDrawdown")} value={fmtPct(drawdown.max_drawdown)} />
           </div>
@@ -681,7 +700,7 @@ function StudioTab({ xray, notes }: { xray?: RiskXRayPayload; notes?: RebalanceN
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <RunCardStat label={i18n.t("runDetail.rebalanceCount")} value={String(summary.target_change_count ?? summary.rebalance_count ?? 0)} />
             <RunCardStat label={i18n.t("runDetail.rebalanceExecuted")} value={String(summary.rebalance_executed_fills ?? "-")} />
-            <RunCardStat label={i18n.t("runDetail.rebalanceRealizedTurnover")} value={fmtPct(summary.rebalance_realized_turnover ?? 0)} />
+            <RunCardStat label={i18n.t("runDetail.rebalanceRealizedTurnover")} value={fmtPct(summary.rebalance_realized_turnover)} />
             <RunCardStat label={i18n.t("runDetail.turnoverMean")} value={fmtPct(summary.turnover_mean)} />
             <RunCardStat label={i18n.t("runDetail.turnoverMax")} value={fmtPct(summary.turnover_max)} />
             <RunCardStat label={i18n.t("runDetail.largestRebalance")} value={summary.largest_rebalance_date ? formatBarTime(summary.largest_rebalance_date, timeMode) : "-"} />
@@ -839,11 +858,13 @@ function ChartTab({
   chartPickerSymbol,
   selectedSymbols,
   chartCache,
+  chartErrors,
   loadingSymbols,
   bulkLoading,
   bulkProgress,
   onPickSymbol,
   onAddSymbol,
+  onRetrySymbol,
   onCurrentOnly,
   onRemoveSymbol,
   onLoadAll,
@@ -853,11 +874,13 @@ function ChartTab({
   chartPickerSymbol: string;
   selectedSymbols: string[];
   chartCache: ChartCache;
+  chartErrors: Record<string, string>;
   loadingSymbols: Record<string, boolean>;
   bulkLoading: boolean;
   bulkProgress: ChartLoadProgress;
   onPickSymbol: (symbol: string) => void;
   onAddSymbol: (symbol: string) => void | Promise<void>;
+  onRetrySymbol: (symbol: string) => void | Promise<void>;
   onCurrentOnly: (symbol: string) => void | Promise<void>;
   onRemoveSymbol: (symbol: string) => void;
   onLoadAll: () => void | Promise<void>;
@@ -955,7 +978,23 @@ function ChartTab({
           )}
         </div>
       )}
-      {entries.length === 0 && (
+      {Object.entries(chartErrors).map(([symbol, message]) => (
+        <div
+          key={symbol}
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/30 bg-danger/5 p-3 text-sm text-danger"
+        >
+          <span>{symbol}: {message}</span>
+          <button
+            type="button"
+            onClick={() => void onRetrySymbol(symbol)}
+            className="rounded-md border border-danger/40 px-3 py-1 text-xs font-medium hover:bg-danger/10"
+          >
+            {i18n.t("runDetail.positions.retry")}
+          </button>
+        </div>
+      ))}
+      {entries.length === 0 && Object.keys(chartErrors).length === 0 && (
         <div className="rounded-xl border border-dashed border-border/60 bg-card p-5 text-center text-sm text-muted-foreground shadow-sm">
           {Object.keys(loadingSymbols).length > 0 ? i18n.t("runDetail.loadingSelectedChart") : i18n.t("runDetail.pickSymbolToLoad")}
         </div>

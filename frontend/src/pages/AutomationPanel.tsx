@@ -88,7 +88,7 @@ export function AutomationPanel({
           notify.current?.();
         latest.current = seq;
       } catch {
-        if (!disposed) setState(undefined);
+        if (!disposed) setError(true);
       } finally {
         if (!disposed) {
           setLoading(false);
@@ -155,10 +155,20 @@ export function AutomationPanel({
     return (
       <p className="text-sm text-muted-foreground">{t("scheduled.loading")}</p>
     );
-  if (!state || (account && !state.tasks.length))
+  if (!state || (account && !state.tasks.length)) {
+    if (error)
+      return (
+        <p
+          role="alert"
+          className="rounded-xl border border-border bg-card p-3 text-sm text-danger"
+        >
+          {t("scheduled.statusFailed")}
+        </p>
+      );
     return (
       <p className="text-sm text-muted-foreground">{t("automation.unknown")}</p>
     );
+  }
   const attention = (item: Task) =>
     Boolean(
       item.enabled &&

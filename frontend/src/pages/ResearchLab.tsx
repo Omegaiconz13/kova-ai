@@ -9,8 +9,40 @@ const field = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
 const percent = (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(2)}%` : "—";
 const number = (value: unknown) => typeof value === "number" ? value.toFixed(3) : "—";
 
+function splitChoices(text: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let inString = false;
+  let escaped = false;
+  let depth = 0;
+  for (const char of text) {
+    if (inString) {
+      current += char;
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      current += char;
+      continue;
+    }
+    if (char === "[" || char === "{") depth += 1;
+    else if ((char === "]" || char === "}") && depth > 0) depth -= 1;
+    if (char === "," && depth === 0) {
+      tokens.push(current);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  tokens.push(current);
+  return tokens;
+}
+
 function choices(text: string, emptyMessage: string): Array<string | number | boolean | null> {
-  return text.split(",").map((item) => {
+  return splitChoices(text).map((item) => {
     const token = item.trim();
     if (!token) throw new Error(emptyMessage);
     try { return JSON.parse(token) as string | number | boolean | null; }
@@ -48,6 +80,7 @@ export function ResearchLab() {
   const [job, setJob] = useState<LabJob | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   const generation = useRef(0);
   const sourceRun = catalog.runs.find((run) => run.id === source);
   const busy = submitting || job?.status === "pending" || job?.status === "running";
@@ -60,16 +93,24 @@ export function ResearchLab() {
       setSource(data.runs.find((run) => run.has_prices)?.id ?? "");
       setCaseId(data.cases[0]?.id ?? "");
       const saved = new URLSearchParams(location.search).get("job");
-      if (saved) api.getResearchLabJob(saved).then((value) => { if (active) restoreJob(value); }).catch((err: Error) => { if (active) setError(err.message); });
+      if (saved) api.getResearchLabJob(saved).then((value) => { if (active) restoreJob(value, data); }).catch((err: Error) => { if (active) setError(err.message); });
     }).catch((err: Error) => { if (active) setError(err.message); });
     return () => { active = false; generation.current += 1; };
   }, []);
 
-  function restoreJob(value: LabJob) {
+  function restoreJob(value: LabJob, catalogData: LabCatalog) {
     setJob(value); setAction(value.action);
     const saved = value.request;
     if (!saved) return;
-    if (typeof saved.run_dir === "string") setSource(saved.run_dir);
+    if (typeof saved.run_dir === "string") {
+      const eligible = catalogData.runs.filter((run) => value.action === "replay" ? run.has_trace : run.has_prices);
+      if (eligible.some((run) => run.id === saved.run_dir)) {
+        setSource(saved.run_dir);
+      } else {
+        setSource("");
+        setRestoreNotice(t("researchLab.sourceRunMissing", { id: saved.run_dir, defaultValue: "Saved run {{id}} is no longer available." }));
+      }
+    }
     if (Array.isArray(saved.case_ids) && typeof saved.case_ids[0] === "string") setCaseId(saved.case_ids[0]);
     if (Array.isArray(saved.alpha_ids)) setAlphaIds(saved.alpha_ids.join(", "));
     for (const [key, setter] of [["train_bars", setTrainBars], ["test_bars", setTestBars], ["holdout_bars", setHoldoutBars], ["max_folds", setFolds]] as const) {
@@ -108,7 +149,7 @@ export function ResearchLab() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const current = ++generation.current;
-    setSubmitting(true); setError(null); setJob(null);
+    setSubmitting(true); setError(null); setRestoreNotice(null); setJob(null);
     try {
       let request: Record<string, unknown>;
       if (action === "cost_sensitivity") {
@@ -167,10 +208,10 @@ export function ResearchLab() {
   return <div className="mx-auto max-w-7xl space-y-6 p-6 lg:p-8">
     <header className="border-b pb-6"><h1 className="flex items-center gap-3 text-2xl font-semibold"><FlaskConical className="h-6 w-6 text-primary" />{t("researchLab.title")}</h1><p className="mt-2 max-w-3xl text-sm text-muted-foreground">{t("researchLab.subtitle")}</p></header>
     <div role="tablist" aria-label={t("researchLab.title")} className="flex flex-wrap gap-2">{(["cost_sensitivity", "walk_forward", "factor_audit", "replay"] as const).map((name) =>
-      <button key={name} role="tab" aria-selected={action === name} disabled={busy} onClick={() => { generation.current += 1; setAction(name); history.replaceState(null, "", location.pathname); if ((name === "replay" && !sourceRun?.has_trace) || (name !== "replay" && !sourceRun?.has_prices)) setSource(catalog.runs.find((run) => name === "replay" ? run.has_trace : run.has_prices)?.id ?? ""); setJob(null); setError(null); }} className={`rounded-full border px-4 py-2 text-sm ${action === name ? "border-primary/40 bg-primary/10 text-primary" : "text-muted-foreground"}`}>{t(`researchLab.${name}`)}</button>)}</div>
+      <button key={name} role="tab" aria-selected={action === name} disabled={busy} onClick={() => { generation.current += 1; setAction(name); history.replaceState(null, "", location.pathname); if ((name === "replay" && !sourceRun?.has_trace) || (name !== "replay" && !sourceRun?.has_prices)) setSource(catalog.runs.find((run) => name === "replay" ? run.has_trace : run.has_prices)?.id ?? ""); setJob(null); setError(null); setRestoreNotice(null); }} className={`rounded-full border px-4 py-2 text-sm ${action === name ? "border-primary/40 bg-primary/10 text-primary" : "text-muted-foreground"}`}>{t(`researchLab.${name}`)}</button>)}</div>
     <form onSubmit={(event) => void submit(event)} className="space-y-4 rounded-xl border bg-card p-5">
       <fieldset disabled={busy} className="space-y-4 disabled:opacity-70">
-        {action !== "factor_audit" && <label className="block text-sm">{t("researchLab.sourceRun")}<select required className={`${field} mt-1`} value={source} onChange={(event) => setSource(event.target.value)}><option value="">{t("researchLab.chooseRun")}</option>{catalog.runs.filter((run) => action === "replay" ? run.has_trace : run.has_prices).map((run) => <option key={run.id} value={run.id}>{run.codes.length ? `${run.codes.join(", ")} · ${run.start_date} – ${run.end_date} · ` : ""}{run.id}</option>)}</select></label>}
+        {action !== "factor_audit" && <label className="block text-sm">{t("researchLab.sourceRun")}<select required className={`${field} mt-1`} value={source} onChange={(event) => { setSource(event.target.value); setRestoreNotice(null); }}><option value="">{t("researchLab.chooseRun")}</option>{catalog.runs.filter((run) => action === "replay" ? run.has_trace : run.has_prices).map((run) => <option key={run.id} value={run.id}>{run.codes.length ? `${run.codes.join(", ")} · ${run.start_date} – ${run.end_date} · ` : ""}{run.id}</option>)}</select></label>}
         {action !== "factor_audit" && catalog.runs.length === 0 && <p className="text-sm text-muted-foreground">{t("researchLab.noRuns")} <Link className="text-primary underline" to="/">{t("layout.agent")}</Link></p>}
         {action === "cost_sensitivity" && <><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm">{t("researchLab.feeLevels")}<input required className={`${field} mt-1`} value={fees} onChange={(event) => setFees(event.target.value)} /></label><label className="text-sm">{t("researchLab.slippageLevels")}<input required className={`${field} mt-1`} value={slippage} onChange={(event) => setSlippage(event.target.value)} /></label></div><p className="text-xs leading-relaxed text-muted-foreground">{t("researchLab.costHint")}</p></>}
         {action === "walk_forward" && <><div className="grid gap-4 sm:grid-cols-4">{([["trainBars", trainBars, setTrainBars, 5], ["testBars", testBars, setTestBars, 2], ["holdoutBars", holdoutBars, setHoldoutBars, 0], ["folds", folds, setFolds, 1]] as const).map(([label, value, setter, min]) => <label key={label} className="text-sm">{t(`researchLab.${label}`)}<input type="number" required min={min} className={`${field} mt-1`} value={value} onChange={(event) => setter(Number(event.target.value))} /></label>)}</div><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm">{t("researchLab.objective")}<select className={`${field} mt-1`} value={objective} onChange={(event) => setObjective(event.target.value)}><option value="sharpe">{t("researchLab.sharpeObjective")}</option><option value="total_return">{t("researchLab.returnObjective")}</option></select></label><label className="text-sm">{t("researchLab.training")}<select className={`${field} mt-1`} value={training} onChange={(event) => setTraining(event.target.value)}><option value="rolling">{t("researchLab.rolling")}</option><option value="expanding">{t("researchLab.expanding")}</option></select></label></div><div className="grid gap-4 sm:grid-cols-2">{Object.entries(params).map(([name, text]) => <label key={name} className="text-sm">{name} · {t("researchLab.parameterChoices")}<input className={`${field} mt-1`} required value={text} onChange={(event) => setParams((current) => ({ ...current, [name]: event.target.value }))} /></label>)}</div><p className="text-xs leading-relaxed text-muted-foreground">{t("researchLab.oosHint")} {Object.keys(params).length === 0 && t("researchLab.noParameters")}</p></>}
@@ -179,7 +220,7 @@ export function ResearchLab() {
         <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground" disabled={busy || (action !== "factor_audit" && !source)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t(busy ? "researchLab.running" : "researchLab.start")}</button>
       </fieldset>
     </form>
-    {(error || job?.error) && <p role="alert" className="rounded-lg border border-destructive/40 p-4 text-sm text-destructive">{error || job?.error}</p>}
+    {(error || job?.error || restoreNotice) && <p role="alert" className="rounded-lg border border-destructive/40 p-4 text-sm text-destructive">{error || job?.error || restoreNotice}</p>}
     {busy && <p role="status" className="text-sm text-muted-foreground">{t("researchLab.running")} {job?.progress && `${job.progress.completed} / ${job.progress.total}`}</p>}
     {job?.result && <section className="space-y-4 rounded-xl border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">{t("researchLab.report")}</h2><div className="flex flex-wrap justify-end gap-2">{job.action === "walk_forward" && <><button type="button" onClick={() => void downloadOosEquity()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Download className="h-4 w-4" /> {t("researchLab.downloadOosCsv")}</button><button type="button" onClick={() => void downloadFoldSummary()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Download className="h-4 w-4" /> {t("researchLab.downloadFoldsCsv")}</button></>}<button type="button" onClick={download} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Download className="h-4 w-4" />{t("researchLab.download")}</button></div></div>{typeof job.request?.run_dir === "string" && <p className="text-xs text-muted-foreground">{t("researchLab.sourceRun")}: {job.request.run_dir}</p>}<LinkedProjects studyId={job.id} /><LabReport result={job.result} /></section>}
   </div>;

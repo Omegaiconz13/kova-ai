@@ -61,6 +61,37 @@ it("keeps historical progress separate from offline execution", async () => {
   expect(screen.getByText("automation.unknown")).toBeVisible();
 });
 
+it("keeps the last good state and shows an alert when a poll fails", async () => {
+  vi.mocked(request).mockReset();
+  respond();
+  render(
+    <MemoryRouter>
+      <AutomationPanel />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("First account")).toBeVisible();
+  vi.mocked(request).mockRejectedValueOnce(new Error("offline"));
+  fireEvent(document, new Event("visibilitychange"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "scheduled.statusFailed",
+  );
+  expect(screen.getByText("First account")).toBeVisible();
+});
+
+it("shows an alert instead of unknown when the first load fails", async () => {
+  vi.mocked(request).mockReset();
+  vi.mocked(request).mockRejectedValueOnce(new Error("offline"));
+  render(
+    <MemoryRouter>
+      <AutomationPanel />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "scheduled.statusFailed",
+  );
+  expect(screen.queryByText("automation.unknown")).toBeNull();
+});
+
 it("keeps thesis review dates visible and excludes AI diagnosis", async () => {
   respond({
     id: "thesis:AAPL",

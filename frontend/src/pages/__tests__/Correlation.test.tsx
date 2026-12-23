@@ -17,6 +17,15 @@ function response(label: string): CorrelationAnalysisResponse {
   return { correlation: { labels: [label], matrix: [[1]] }, regime: null, errors: {},
     coverage: { requested: [label], missing: [], observations: 30, first_date: "2026-01-01", last_date: "2026-02-12", diagnostics: {} } };
 }
+function responseWithRegime(label: string): CorrelationAnalysisResponse {
+  return {
+    ...response(label),
+    regime: {
+      labels: ["risk_on"], dates: ["2026-01-01"], density: [0.5], smoothed: [0.5], fused: [0.5], episodes: [],
+      params: { days: 30, corr_window: 20, edge_threshold: 0.5, smooth_window: 5, enter_threshold: 0.5, exit_threshold: 0.4 },
+    },
+  };
+}
 beforeEach(() => { vi.mocked(shannon.status).mockResolvedValue({configured: false}); clearAnalysisState("correlation"); apiMock.getCorrelationAnalysis.mockReset(); });
 
 it("marks old results and rejects a late response after editing the query", async () => {
@@ -75,4 +84,26 @@ it("hides the diagnosis tab while the capability is unavailable", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Compute" }));
   expect(await screen.findByTestId("correlation-result")).toHaveTextContent("FREE");
   expect(screen.queryByRole("tab", { name: /Shannon/ })).not.toBeInTheDocument();
+});
+
+it("hides the regime timeline when the checkbox is unchecked", async () => {
+  apiMock.getCorrelationAnalysis.mockResolvedValue(responseWithRegime("VALID"));
+  render(<Correlation />);
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Compute" }));
+  expect(await screen.findByText("timeline")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(screen.queryByText("timeline")).not.toBeInTheDocument();
+});
+
+it("labels correlation windows as observation counts", async () => {
+  apiMock.getCorrelationAnalysis.mockResolvedValue(response("OK"));
+  render(<Correlation />);
+  expect(screen.getByRole("button", { name: "90 obs" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "90d" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "60 obs" }));
+  fireEvent.click(screen.getByRole("button", { name: "Compute" }));
+  expect(apiMock.getCorrelationAnalysis).toHaveBeenCalledWith(
+    "000001.SZ,600519.SH,000858.SZ,601318.SH", 60, "pearson", false, expect.any(AbortSignal),
+  );
 });

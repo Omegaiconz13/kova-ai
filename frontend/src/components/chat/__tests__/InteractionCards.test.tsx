@@ -17,6 +17,28 @@ describe("interaction cards", () => {
     fireEvent.click(screen.getByRole("button", { name: "B" }));
     expect(onAnswer).toHaveBeenCalledWith("B");
   });
+  it("answers a question only once and shows the chosen answer", () => {
+    const onAnswer = vi.fn();
+    render(<QuestionCard questionId="q" prompt="Choose" options={["A", "B"]} onAnswer={onAnswer} />);
+    const option = screen.getByRole("button", { name: "B" });
+    fireEvent.click(option);
+    fireEvent.click(option);
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith("B");
+    expect(option).toBeDisabled();
+    expect(screen.getByText("B", { selector: "p" })).toBeTruthy();
+  });
+  it("answers a free-text question only once", () => {
+    const onAnswer = vi.fn();
+    render(<QuestionCard questionId="q" prompt="Choose" options={["A"]} onAnswer={onAnswer} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "custom" } });
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.submit(input.closest("form")!);
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith("custom");
+    expect(input).toBeDisabled();
+  });
   it("renders image artifact references", () => {
     render(<ImageResult images={[{ path: "/tmp/chart.png", alt: "Chart" }]} />);
     expect(screen.getByAltText("Chart")).toBeTruthy();
