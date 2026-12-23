@@ -10,31 +10,14 @@ from src.providers.request_guards import _guard_openai_retry_wait
 from src.providers.stream_guard import StreamInterrupted, supervised_pulls
 
 
-class _FakeSDK:
-    def __init__(self) -> None:
-        self.forwarded: list[dict] = []
-        self.timeouts: list[tuple] = []
+def test_guard_forwards_future_sdk_retry_keywords() -> None:
+    forwarded: list[dict] = []
 
-    def _sleep_for_retry(
-        self, *, retries_taken, max_retries, options, response, observation, reason, **extra,
-    ) -> None:
-        self.forwarded.append({
-            "retries_taken": retries_taken,
-            "max_retries": max_retries,
-            "options": options,
-            "response": response,
-            "observation": observation,
-            "reason": reason,
-            **extra,
-        })
+    class FakeSDK:
+        def _sleep_for_retry(self, **kwargs) -> None:
+            forwarded.append(kwargs)
 
-    def _calculate_retry_timeout(self, remaining_retries, options, response_headers=None) -> float:
-        self.timeouts.append((remaining_retries, options, response_headers))
-        return 0.25
-
-
-def test_guard_forwards_current_and_future_sdk_retry_keywords() -> None:
-    sdk = _FakeSDK()
+    sdk = FakeSDK()
     _guard_openai_retry_wait(sdk)
     options = object()
     response = object()
@@ -45,7 +28,7 @@ def test_guard_forwards_current_and_future_sdk_retry_keywords() -> None:
         observation=observation, reason="timeout", future_option="kept",
     )
 
-    assert sdk.forwarded == [{
+    assert forwarded == [{
         "retries_taken": 1,
         "max_retries": 3,
         "options": options,
@@ -56,39 +39,73 @@ def test_guard_forwards_current_and_future_sdk_retry_keywords() -> None:
     }]
 
 
-def test_guard_interrupts_sdk_backoff_when_supervised_stream_is_cancelled() -> None:
-    sdk = _FakeSDK()
+@pytest.mark.parametrize("signature", ["legacy", "observation"])
+def test_guard_accepts_both_sdk_retry_signatures(signature) -> None:
+    forwarded: list[tuple] = []
+    timeouts: list[tuple] = []
+
+    class FakeSDK:
+        def _calculate_retry_timeout(self, remaining_retries, options, response_headers=None) -> float:
+            timeouts.append((remaining_retries, options, response_headers))
+            return 0.25
+
+    sdk = FakeSDK()
+    if signature == "legacy":
+        def original(*, retries_taken, max_retries, options, response):
+            forwarded.append(("legacy", retries_taken, max_retries, options, response))
+
+        call = dict(
+            retries_taken=1, max_retries=3, options="opts",
+            response=type("Response", (), {"headers": {"h": "v"}})(),
+        )
+    else:
+        def original(*, retries_taken, max_retries, options, headers, observation, reason):
+            forwarded.append(("observation", retries_taken, max_retries, options, headers, observation, reason))
+
+        call = dict(
+            retries_taken=1, max_retries=3, options="opts", headers={"h": "v"},
+            observation="obs", reason="retry",
+        )
+
+    sdk._sleep_for_retry = original
     _guard_openai_retry_wait(sdk)
+
+    sdk._sleep_for_retry(**call)
+    assert forwarded[-1][0] == signature
+
     cancelled = threading.Event()
-    options = object()
-    headers = {"retry-after-ms": "1"}
-    response = type("Response", (), {"headers": headers})()
 
     def stream():
         cancelled.set()
-        sdk._sleep_for_retry(
-            retries_taken=1, max_retries=3, options=options, response=response,
-            observation=object(), reason="status",
-        )
+        sdk._sleep_for_retry(**call)
         yield "late"
 
     with pytest.raises(StreamInterrupted, match="cancelled"):
         list(supervised_pulls(stream(), should_cancel=cancelled.is_set))
 
-    assert sdk.forwarded == []
-    assert sdk.timeouts == [(2, options, headers)]
+    assert len(forwarded) == 1
+    assert timeouts == [(2, "opts", {"h": "v"})]
 
 
 def test_guard_interrupt_handles_a_missing_response() -> None:
-    sdk = _FakeSDK()
+    timeouts: list[tuple] = []
+
+    class FakeSDK:
+        def _sleep_for_retry(self, **kwargs) -> None:
+            raise AssertionError("original sleep must not run while interrupted")
+
+        def _calculate_retry_timeout(self, remaining_retries, options, response_headers=None) -> float:
+            timeouts.append((remaining_retries, options, response_headers))
+            return 0.25
+
+    sdk = FakeSDK()
     _guard_openai_retry_wait(sdk)
     cancelled = threading.Event()
-    options = object()
 
     def stream():
         cancelled.set()
         sdk._sleep_for_retry(
-            retries_taken=0, max_retries=2, options=options, response=None,
+            retries_taken=0, max_retries=2, options="opts", response=None,
             observation=None, reason="timeout",
         )
         yield "late"
@@ -96,5 +113,4 @@ def test_guard_interrupt_handles_a_missing_response() -> None:
     with pytest.raises(StreamInterrupted, match="cancelled"):
         list(supervised_pulls(stream(), should_cancel=cancelled.is_set))
 
-    assert sdk.forwarded == []
-    assert sdk.timeouts == [(2, options, None)]
+    assert timeouts == [(2, "opts", None)]
