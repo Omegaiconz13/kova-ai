@@ -138,6 +138,9 @@ class ActiveMandateState(BaseModel):
     )
     expired: bool
     limits: MandateLimits
+    selected_ordinal: Optional[int] = Field(
+        None, description="1-based ordinal of the committed proposal profile, when recorded"
+    )
 
 
 class RunnerLivenessState(BaseModel):
@@ -534,6 +537,7 @@ def _active_mandate_state(broker: str) -> Optional[ActiveMandateState]:
         expires_at=consent.expires_at,
         expires_in_seconds=expires_in,
         expired=expired,
+        selected_ordinal=mandate.selected_ordinal,
         limits=MandateLimits(
             max_order_notional_usd=caps.max_order_notional_usd,
             max_total_exposure_usd=caps.max_total_exposure_usd,

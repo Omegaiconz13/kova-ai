@@ -129,6 +129,7 @@ function liveStatusWithMandate(overrides: {
   broker?: string;
   expired?: boolean;
   expiresAt?: string;
+  selectedOrdinal?: number;
 } = {}) {
   const broker = overrides.broker ?? "robinhood";
   return {
@@ -144,6 +145,7 @@ function liveStatusWithMandate(overrides: {
           created_at: "2026-12-01T00:00:00Z",
           expires_at: overrides.expiresAt ?? "2999-01-01T00:00:00Z",
           expired: overrides.expired ?? false,
+          ...(overrides.selectedOrdinal !== undefined ? { selected_ordinal: overrides.selectedOrdinal } : {}),
           limits: {
             max_order_notional_usd: 750,
             max_total_exposure_usd: 1000,
@@ -373,6 +375,18 @@ describe("Agent S2 fixes", () => {
     expect(screen.queryByText("tech, ~$5000")).toBeNull();
     expect(screen.queryByRole("button", { name: i18n.t("mandate.commit", { label: "Steady" }) })).toBeNull();
     expect(screen.queryByRole("button", { name: i18n.t("mandate.commit", { label: "Balanced" }) })).toBeNull();
+  });
+
+  it("uses the committed ordinal when two profiles share the same limits", async () => {
+    const twinOne = { ...balancedProfile, ordinal: 1, label: "Twin A", universe: ["AAPL"] };
+    const twinTwo = { ...balancedProfile, ordinal: 2, label: "Twin B", universe: ["MSFT"] };
+    apiMock.getSessionThread.mockResolvedValue(mandateProposalPage([twinOne, twinTwo]));
+    apiMock.getLiveStatus.mockResolvedValue(liveStatusWithMandate({ selectedOrdinal: 2 }));
+
+    await renderSession();
+
+    expect(await screen.findByText(i18n.t("mandate.mandateActive", { id: "#2" }))).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("mandate.mandateActive", { id: "#1" }))).toBeNull();
   });
 
   it("keeps the rebuilt proposal actionable when the matching mandate is expired", async () => {

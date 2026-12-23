@@ -281,10 +281,16 @@ function activeMandateCommit(
     const maxOrder = Number(limits?.max_order_notional_usd);
     const dailyCap = Number(limits?.max_trades_per_day);
     if (!Number.isFinite(maxOrder) || !Number.isFinite(dailyCap)) continue;
-    const profile = proposal.profiles.find((candidate) => (
+    const matchesLimits = (candidate: MandateProposal["profiles"][number]) => (
       Number(candidate.max_order_usd) === maxOrder
       && Number(candidate.daily_trade_cap) === dailyCap
-    ));
+    );
+    const committedOrdinal = Number(mandate.selected_ordinal);
+    const profile = (
+      Number.isInteger(committedOrdinal)
+        ? proposal.profiles.find((candidate) => candidate.ordinal === committedOrdinal && matchesLimits(candidate))
+        : undefined
+    ) ?? proposal.profiles.find(matchesLimits);
     if (!profile) continue;
     return {
       broker: mandate.broker || proposal.account?.broker,

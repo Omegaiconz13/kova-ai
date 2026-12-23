@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -64,6 +65,7 @@ def _write_mandate(broker_path: Path, mandate: Mandate) -> None:
     payload = {
         "schema_version": mandate.schema_version,
         "flatten_on_halt": mandate.flatten_on_halt,
+        "selected_ordinal": mandate.selected_ordinal,
         "hard_caps": {
             "account_funding_usd": caps.account_funding_usd,
             "max_order_notional_usd": caps.max_order_notional_usd,
@@ -106,6 +108,22 @@ def test_load_mandate_round_trip(live_runtime: Path) -> None:
     )
     assert loaded.universe.asset_classes == (AssetClass.US_EQUITY, AssetClass.US_ETF)
     assert loaded.universe.min_avg_daily_volume_usd is None
+
+
+def test_selected_ordinal_round_trips_and_absent_defaults_none(live_runtime: Path) -> None:
+    """The committed profile ordinal survives a round-trip; old files load None."""
+    from src.live.paths import broker_dir
+
+    expires = "2026-06-28T14:00:00Z"
+    original = replace(_sample_mandate(expires), selected_ordinal=2)
+    _write_mandate(broker_dir("robinhood"), original)
+    loaded = load_mandate("robinhood")
+    assert loaded.selected_ordinal == 2
+
+    doc = json.loads((broker_dir("robinhood") / "mandate.json").read_text(encoding="utf-8"))
+    doc.pop("selected_ordinal", None)
+    (broker_dir("robinhood") / "mandate.json").write_text(json.dumps(doc), encoding="utf-8")
+    assert load_mandate("robinhood").selected_ordinal is None
 
 
 def test_flatten_on_halt_round_trips(live_runtime: Path) -> None:

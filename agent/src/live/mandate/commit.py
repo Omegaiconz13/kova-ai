@@ -488,6 +488,7 @@ def commit_mandate(
     mandate_doc = {
         "schema_version": MANDATE_SCHEMA_VERSION,
         "mandate_id": mandate_id,
+        "selected_ordinal": ordinal,
         "hard_caps": _profile_to_hard_caps(resolved),
         "universe": _profile_to_universe(resolved),
         # Top-level halt-behavior policy (not a quantitative ceiling): read by
