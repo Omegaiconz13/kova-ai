@@ -380,7 +380,7 @@ def _discord_message(*, guild=None, author_id="111", channel_id=222, content="hi
         mentions=[],
         raw_mentions=[],
         reference=None,
-        type=discord_mod.discord.MessageType.default,
+        type=0,
         add_reaction=AsyncMock(),
         remove_reaction=AsyncMock(),
     )
@@ -812,7 +812,7 @@ def test_matrix_stream_end_keeps_buffer_until_send_succeeds() -> None:
         calls.append((room_id, content))
         if len(calls) == 1:
             raise RuntimeError("transient")
-        return matrix_mod.RoomSendResponse("$evt")
+        return SimpleNamespace(event_id="$evt")
 
     channel._send_room_content = fake_send
     channel._stop_typing_keepalive = AsyncMock()
@@ -896,7 +896,7 @@ def test_matrix_sas_requires_confirmation_by_default() -> None:
             return None
 
     channel.client = FakeClient()
-    event = matrix_mod.KeyVerificationStart()
+    event = object.__new__(matrix_mod.KeyVerificationStart)
     event.sender = "@alice:example.org"
     event.transaction_id = "tx1"
     event.short_authentication_string = ["emoji"]
@@ -927,12 +927,12 @@ def test_matrix_sas_auto_confirm_is_explicit_opt_in() -> None:
             return None
 
     channel.client = FakeClient()
-    start = matrix_mod.KeyVerificationStart()
+    start = object.__new__(matrix_mod.KeyVerificationStart)
     start.sender = "@alice:example.org"
     start.transaction_id = "tx1"
     start.short_authentication_string = ["emoji"]
     asyncio.run(channel._handle_key_verification_event(start))
-    key = matrix_mod.KeyVerificationKey()
+    key = object.__new__(matrix_mod.KeyVerificationKey)
     key.sender = "@alice:example.org"
     key.transaction_id = "tx1"
     asyncio.run(channel._handle_key_verification_event(key))
@@ -947,7 +947,7 @@ def test_matrix_sas_verification_does_not_trust_unverified_devices() -> None:
     class FakeClient:
         async def room_send(self, **kwargs):
             captured.update(kwargs)
-            return matrix_mod.RoomSendResponse("$evt")
+            return SimpleNamespace(event_id="$evt")
 
     channel.client = FakeClient()
     asyncio.run(
@@ -965,7 +965,7 @@ def test_matrix_default_config_still_sends_to_unverified_devices() -> None:
     class FakeClient:
         async def room_send(self, **kwargs):
             captured.update(kwargs)
-            return matrix_mod.RoomSendResponse("$evt")
+            return SimpleNamespace(event_id="$evt")
 
     channel.client = FakeClient()
     asyncio.run(

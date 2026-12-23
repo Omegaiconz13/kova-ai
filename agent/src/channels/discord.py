@@ -38,6 +38,15 @@ MAX_MESSAGE_LEN = 2000  # Discord message character limit
 TYPING_INTERVAL_S = 8
 
 
+def _build_chunks(content: str, failed_media: list[str], sent_media: bool) -> list[str]:
+    """Build outbound text chunks, including attachment-failure fallback text."""
+    chunks = split_message(content, MAX_MESSAGE_LEN)
+    if chunks or not failed_media or sent_media:
+        return chunks
+    fallback = "\n".join(f"[attachment: {name} - send failed]" for name in failed_media)
+    return split_message(fallback, MAX_MESSAGE_LEN)
+
+
 @dataclass
 class _StreamBuf:
     """Per-chat streaming accumulator for progressive Discord message edits."""
@@ -324,11 +333,7 @@ if DISCORD_AVAILABLE:
         @staticmethod
         def _build_chunks(content: str, failed_media: list[str], sent_media: bool) -> list[str]:
             """Build outbound text chunks, including attachment-failure fallback text."""
-            chunks = split_message(content, MAX_MESSAGE_LEN)
-            if chunks or not failed_media or sent_media:
-                return chunks
-            fallback = "\n".join(f"[attachment: {name} - send failed]" for name in failed_media)
-            return split_message(fallback, MAX_MESSAGE_LEN)
+            return _build_chunks(content, failed_media, sent_media)
 
         def _build_reply_context(
             self,
@@ -562,7 +567,7 @@ class DiscordChannel(BaseChannel):
 
         now = time.monotonic()
         if buf.message is None:
-            chunks = DiscordBotClient._build_chunks(buf.text, [], False)
+            chunks = _build_chunks(buf.text, [], False)
             if not chunks:
                 return
             buf.pending_delta = delta
@@ -585,7 +590,7 @@ class DiscordChannel(BaseChannel):
         buf.pending_delta = delta
         buf.pending_meta = metadata
         try:
-            await buf.message.edit(content=DiscordBotClient._build_chunks(buf.text, [], False)[0])
+            await buf.message.edit(content=_build_chunks(buf.text, [], False)[0])
             buf.last_edit = now
             buf.pending_delta = None
             buf.pending_meta = None
@@ -682,7 +687,7 @@ class DiscordChannel(BaseChannel):
 
     async def _finalize_stream(self, chat_id: str, buf: _StreamBuf) -> None:
         """Commit the final streamed content and flush overflow chunks."""
-        chunks = DiscordBotClient._build_chunks(buf.text, [], False)
+        chunks = _build_chunks(buf.text, [], False)
         if not chunks:
             self._stream_bufs.pop(chat_id, None)
             return
