@@ -59,6 +59,7 @@ import {
   loadQuote,
   placePaperOrder,
   seedQuoteCache,
+  symbolMeta,
 } from "@/lib/velaKovaMarket";
 
 /* Palette: #000000 page · #0B0B0D surfaces · #141418 editor · #232329 borders
@@ -286,7 +287,7 @@ function sameReplayAccount(a: ReplayAccountSnapshot | null, b: ReplayAccountSnap
 }
 
 function replayMarkerKey(snapshot: ReplayAccountSnapshot): string {
-  return `${snapshot.trades.length}:${snapshot.position?.entryTime ?? 0}:${snapshot.position?.side ?? ""}`;
+  return `${snapshot.trades.length}:${snapshot.position?.entryTime ?? 0}:${snapshot.position?.side ?? ""}:${snapshot.position?.entry ?? 0}:${snapshot.position?.qty ?? 0}`;
 }
 
 function ToolButton({
@@ -1081,7 +1082,7 @@ export function MarketsPage() {
   };
 
   const activeBare = bareSymbol(symbol);
-  const isLseSymbol = Boolean(activeBare) && !isCryptoSymbol(activeBare);
+  const isLseSymbol = Boolean(activeBare) && !isCryptoSymbol(activeBare) && symbolMeta(activeBare).group !== "forex";
   const activeKovaStatus =
     kovaStatus && (kovaStatus.symbol === symbol || bareSymbol(kovaStatus.symbol) === activeBare)
       ? kovaStatus
