@@ -3,7 +3,7 @@
 // page stays a thin view and a future Supabase sync only has to replace the
 // storage layer.
 
-import { safeGet, safeSet } from "./storage";
+import { safeGet, safeRemove, safeSet } from "./storage";
 
 export type TradeSide = "LONG" | "SHORT";
 
@@ -105,6 +105,10 @@ export function saveJournalBackup(trades: TradeExecution[]): JournalBackup {
   const backup: JournalBackup = { savedAt: new Date().toISOString(), trades };
   safeSet(JOURNAL_BACKUP_KEY, JSON.stringify(backup));
   return backup;
+}
+
+export function clearJournalBackup(): void {
+  safeRemove(JOURNAL_BACKUP_KEY);
 }
 
 export function loadJournalBackup(): JournalBackup | null {

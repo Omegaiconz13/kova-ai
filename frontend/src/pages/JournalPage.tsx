@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import {
   buildReflectionPrompt,
   buildSampleTrades,
+  clearJournalBackup,
   computeEdgeScore,
   computeMetrics,
   createTradeId,
@@ -145,15 +146,26 @@ export function JournalPage() {
     const sample = buildSampleTrades();
     const replaced = trades.length;
     const replacingSample = isSampleJournal(trades);
+    const existingBackup = backup;
+    const backupIsSample = existingBackup ? isSampleJournal(existingBackup.trades) : false;
+    const willSaveBackup = replaced > 0 && !replacingSample && (!existingBackup || backupIsSample);
     if (replaced > 0) {
-      const message = replacingSample
-        ? backup
-          ? `Reload ${sample.length} sample trades? This replaces the current sample journal. Your saved backup of ${backup.trades.length} journal trade${backup.trades.length === 1 ? "" : "s"} stays untouched.`
-          : `Reload ${sample.length} sample trades? This replaces the current sample journal.`
-        : `Load ${sample.length} sample trades? This replaces your ${replaced} saved journal trade${replaced === 1 ? "" : "s"}. A backup of the current journal is saved first.`;
+      const keptBackup = existingBackup
+        ? `Your existing backup of ${existingBackup.trades.length} journal trade${existingBackup.trades.length === 1 ? "" : "s"} stays untouched.`
+        : "";
+      let message: string;
+      if (replacingSample) {
+        message = existingBackup
+          ? `Reload ${sample.length} sample trades? This replaces the current sample journal. Your saved backup of ${existingBackup.trades.length} journal trade${existingBackup.trades.length === 1 ? "" : "s"} stays untouched.`
+          : `Reload ${sample.length} sample trades? This replaces the current sample journal.`;
+      } else if (willSaveBackup) {
+        message = `Load ${sample.length} sample trades? This replaces your ${replaced} saved journal trade${replaced === 1 ? "" : "s"}. A backup of the current journal is saved first.`;
+      } else {
+        message = `Load ${sample.length} sample trades? This replaces your ${replaced} saved journal trade${replaced === 1 ? "" : "s"}. ${keptBackup}`;
+      }
       const confirmed = window.confirm(message);
       if (!confirmed) return;
-      if (!replacingSample) setBackup(saveJournalBackup(trades));
+      if (willSaveBackup) setBackup(saveJournalBackup(trades));
     }
     setTrades(sample);
     setSelectedDay(null);
@@ -165,11 +177,11 @@ export function JournalPage() {
     toast.success(
       replaced === 0
         ? `Loaded ${sample.length} sample trades.`
-        : replacingSample
-          ? backup
+        : willSaveBackup
+          ? `Loaded ${sample.length} sample trades. Previous journal backed up.`
+          : existingBackup
             ? `Loaded ${sample.length} sample trades. Backup kept.`
-            : `Loaded ${sample.length} sample trades.`
-          : `Loaded ${sample.length} sample trades. Previous journal backed up.`,
+            : `Loaded ${sample.length} sample trades.`,
     );
   }
 
@@ -180,6 +192,8 @@ export function JournalPage() {
     );
     if (!confirmed) return;
     setTrades(backup.trades);
+    setBackup(null);
+    clearJournalBackup();
     setSelectedDay(null);
     toast.success(`Restored ${backup.trades.length} journal trades from backup.`);
   }
