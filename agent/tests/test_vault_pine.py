@@ -406,3 +406,51 @@ if dir > 0
     _, signals = _run(source, frame)
     expected = _reference_supertrend(frame)
     assert signals["TEST"].tolist() == expected
+
+
+def test_runtime_calendar_functions_honor_explicit_time_argument():
+    frame = synthetic_ohlcv(30, seed=5)
+    frame.index = pd.date_range("2024-01-02 10:00", periods=30, freq="B")
+    source = """//@version=5
+strategy("Explicit Time")
+h = hour(timestamp("2024-01-02T03:45:00"))
+m = minute(timestamp("2024-01-02T03:45:00"))
+if h == 3 and m == 45
+    strategy.entry("Long", strategy.long)
+"""
+    _, signals = _run(source, frame)
+    assert signals["TEST"].max() == 1.0
+
+
+def test_runtime_equity_mark_does_not_credit_entry_gap():
+    index = pd.date_range("2024-01-02", periods=3, freq="B")
+    frame = pd.DataFrame(
+        {
+            "open": [100.0, 120.0, 121.0],
+            "high": [101.0, 122.0, 122.0],
+            "low": [99.0, 119.0, 120.0],
+            "close": [100.0, 121.0, 121.0],
+            "volume": [1000.0] * 3,
+        },
+        index=index,
+    )
+    source = """//@version=5
+strategy("Equity Gap")
+if bar_index == 0
+    strategy.entry("Long", strategy.long)
+if bar_index == 1 and strategy.equity > 110000
+    strategy.entry("Bad", strategy.short)
+"""
+    _, signals = _run(source, frame)
+    assert signals["TEST"].iloc[1] == 1.0
+
+
+def test_runtime_close_on_pending_entry_is_ignored():
+    source = """//@version=5
+strategy("Close Pending")
+if bar_index == 0
+    strategy.entry("Long", strategy.long)
+    strategy.close("Long")
+"""
+    _, signals = _run(source)
+    assert signals["TEST"].iloc[1] == 1.0

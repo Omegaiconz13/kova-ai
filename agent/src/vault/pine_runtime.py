@@ -1497,10 +1497,6 @@ class _Interpreter:
             self.strategy.pending_closes.append({"entry_id": entry_id})
             if len(self.strategy.open_entries) <= 1:
                 self.strategy.target = 0.0
-        elif entry_id in self.strategy.pending_entries:
-            self.strategy.pending_closes.append({"entry_id": entry_id})
-            if self.strategy.position == 0.0:
-                self.strategy.target = 0.0
         return NA
 
     def _strategy_close_all(self, kwargs: dict[str, Any], args: list[Any] | None = None) -> Any:
@@ -1816,10 +1812,6 @@ class _Interpreter:
     def _dispatch_time(self, name: str, args: list[Any], kwargs: dict[str, Any]) -> Any:
         if name == "timestamp":
             return self._timestamp(args, kwargs)
-        if name in _CALENDAR_SERIES:
-            return _calendar_at(self.bars, self.bar, name)
-        if name == "tr":
-            return _tr_at(self.bars, self.bar)
         if name == "time":
             return self.bars["time"][self.bar]
         value = args[0] if args and not is_na(args[0]) else self.bars["time"][self.bar]
@@ -1909,7 +1901,6 @@ class _Interpreter:
                 strategy.pending_entries.pop(entry_id, None)
                 strategy.open_position(entry_id, direction, fill_price, entry_order.get("qty"), self.bar, bar_time)
         # Pending market closes fill at the next bar open.
-        remaining_closes: list[dict[str, Any]] = []
         for close_order in list(strategy.pending_closes):
             entry_id = close_order.get("entry_id")
             if entry_id is None:
@@ -1922,9 +1913,7 @@ class _Interpreter:
                 strategy.open_entries.pop(entry_id, None)
                 if not strategy.open_entries:
                     strategy.close_position(bar_open, self.bar, bar_time)
-            elif entry_id in strategy.pending_entries:
-                remaining_closes.append(close_order)
-        strategy.pending_closes = remaining_closes
+        strategy.pending_closes.clear()
         # Pending exits.
         for exit_id in list(strategy.pending_exits):
             exit_order = strategy.pending_exits.get(exit_id)
@@ -2014,13 +2003,21 @@ class _Interpreter:
                 "qty": abs(strategy.position),
                 "price": strategy.entry_price if math.isfinite(strategy.entry_price) else self.bars["open"][self.bar],
             }
-        self._process_pending()
-        # Mark-to-market equity for the bar.
-        close = self.bars["close"][self.bar]
-        if strategy.prev_close is not None and strategy.prev_close > 0 and strategy.position != 0.0:
-            ret = close / strategy.prev_close - 1.0
-            strategy.equity *= 1.0 + strategy.position * ret
+        prev_position = strategy.position
+        prev_close = strategy.prev_close
+        bar_open = self.bars["open"][self.bar]
+        if prev_close is not None and prev_close > 0 and prev_position != 0.0:
+            strategy.equity *= 1.0 + prev_position * (bar_open / prev_close - 1.0)
             strategy.peak_equity = max(strategy.peak_equity, strategy.equity)
+        self._process_pending()
+        # Mark the position held after this bar's fills from its effective start price.
+        close = self.bars["close"][self.bar]
+        if strategy.position != 0.0:
+            opened_this_bar = prev_position == 0.0 or (prev_position > 0) != (strategy.position > 0)
+            start_price = strategy.entry_price if opened_this_bar and math.isfinite(strategy.entry_price) and strategy.entry_price > 0 else bar_open
+            if start_price > 0:
+                strategy.equity *= 1.0 + strategy.position * (close / start_price - 1.0)
+                strategy.peak_equity = max(strategy.peak_equity, strategy.equity)
         strategy.prev_close = close
 
     def _end_bar(self) -> None:
