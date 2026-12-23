@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -347,11 +348,13 @@ def test_flatten_accepts_alias_fields(
 
 
 # ---------------------------------------------------------------------------
-# Finding 9: safe orphan deltas are audited by the runner
+# Finding 9: safe orphan deltas are audited by the runner as non-breaches
 # ---------------------------------------------------------------------------
 
 
-def test_runner_audits_safe_orphan_delta(live_root: Path) -> None:
+def test_runner_audits_safe_orphan_delta(
+    live_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     audits: list[Any] = []
     report = SimpleNamespace(
         safe_to_trade=True,
@@ -369,15 +372,89 @@ def test_runner_audits_safe_orphan_delta(live_root: Path) -> None:
         halt_flag_fn=lambda b: False,
         reconcile_fn=lambda *a, **k: report,
     )
-    result = asyncio.run(runner.run_once())
+    with caplog.at_level(logging.WARNING):
+        result = asyncio.run(runner.run_once())
 
     assert result["outcome"] == TICK_INVOKED
-    assert any(
-        event.kind == "breach"
-        and "orphan_order" in (event.intent_normalized or "")
-        and "o9" in (event.intent_normalized or "")
+    orphan_audits = [
+        event
         for event in audits
+        if "orphan_order" in (event.intent_normalized or "")
+        and "o9" in (event.intent_normalized or "")
+    ]
+    assert len(orphan_audits) == 1
+    orphan = orphan_audits[0]
+    # The tick proceeds after surfacing an orphan delta, so it must not look
+    # like an enforcement breach (kind="breach", outcome="blocked").
+    assert orphan.kind == "tick_completed"
+    assert orphan.outcome == "accepted"
+    assert orphan.kind != "breach"
+    assert orphan.outcome != "blocked"
+    assert any(
+        record.levelno == logging.WARNING
+        and "orphan_order" in record.getMessage()
+        and "o9" in record.getMessage()
+        for record in caplog.records
     )
+
+
+# ---------------------------------------------------------------------------
+# Expiry sweep latch with an empty halt snapshot (trip_halt failed)
+# ---------------------------------------------------------------------------
+
+
+def test_expiry_sweep_latch_persists_when_trip_halt_fails(live_root: Path) -> None:
+    fired: list[str] = []
+    audits: list[Any] = []
+    reconcile_calls: list[str] = []
+    trip_attempts: list[str] = []
+
+    def failing_trip_halt(by: str, reason: str, broker: str | None = None):
+        trip_attempts.append(broker or "")
+        raise OSError("halt sentinel write failed")
+
+    def reconcile(*args, **kwargs):
+        reconcile_calls.append("reconcile")
+        return _SafeReport()
+
+    def run_expired_tick() -> dict[str, Any]:
+        runner = _build_runner(
+            fired=fired,
+            audits=audits,
+            halt_flag_fn=lambda b: False,
+            load_mandate_fn=lambda b: _make_mandate(expires_at=_past_expiry()),
+            reconcile_fn=reconcile,
+            trip_halt_fn=failing_trip_halt,
+        )
+        return asyncio.run(runner.run_once())
+
+    first = run_expired_tick()
+    assert first["outcome"] == TICK_EXPIRED
+    assert fired == [BROKER]
+    latch_dir = sweep_latch.latch_path(BROKER).parent
+    assert list(latch_dir.glob("FLATTEN_FIRED-*")), (
+        "an empty halt snapshot must still persist a sweep latch"
+    )
+
+    # Restart: a fresh runner has no in-memory latch and still sees no HALT
+    # sentinel (trip_halt keeps failing), but the persisted latch must suppress
+    # the replay rather than close positions a second time.
+    second = run_expired_tick()
+    assert second["outcome"] == TICK_EXPIRED
+    assert trip_attempts == [BROKER, BROKER]
+    assert fired == [BROKER]
+    assert reconcile_calls == []
+
+    # Per-episode re-arm is preserved: a real HALT sentinel carries its own
+    # identity, distinct from the empty-snapshot fallback, and still sweeps.
+    _trip_with_timestamp(BROKER, "2026-08-27T10:00:00+00:00")
+    runner = _build_runner(
+        fired=fired,
+        audits=audits,
+        halt_flag_fn=lambda b: True,
+    )
+    asyncio.run(runner.run_once())
+    assert fired == [BROKER, BROKER]
 
 
 # ---------------------------------------------------------------------------

@@ -534,7 +534,10 @@ class LiveRunner:
         confirmed order the broker no longer shows). Reconciliation persists
         broker truth over the durable baseline, erasing that record, so the
         delta must be surfaced here or it is lost. The tick still proceeds —
-        orphan orders are not resent (no-retry, SPEC §8.5).
+        orphan orders are not resent (no-retry, SPEC §8.5) — so the audit
+        record uses the non-breach ``tick_completed`` / ``accepted`` pair
+        rather than ``breach`` / ``blocked``, which is reserved for enforcement
+        stops and reconcile aborts.
         """
         deltas = getattr(report, "deltas", None) or ()
         for delta in deltas:
@@ -553,8 +556,8 @@ class LiveRunner:
                 detail,
             )
             self._audit(
-                kind="breach",
-                outcome="blocked",
+                kind="tick_completed",
+                outcome="accepted",
                 intent=(
                     f"reconcile {kind} surfaced for {subject} {identity} — "
                     "not auto-corrected"
@@ -708,16 +711,27 @@ class LiveRunner:
         latches: those are the non-idempotent cases SPEC §8.5 protects. A
         sweep that raises outright latches too (side effects may have begun).
 
+        When no HALT sentinel is present (for example the expiry path's
+        ``trip_halt`` failed before writing one), the sweep falls back to the
+        ``unknown`` episode identity already used for its claim and in-process
+        latch, and persists that identity too so a restart cannot replay the
+        sweep. Real sentinels carry their own identities, so a later real halt
+        episode still re-arms the sweep.
+
         Inter-process safety: the whole check -> sweep -> durable-record
-        window runs under an exclusive disk claim (``FLATTEN_CLAIM``,
-        :func:`sweep_latch.claim_sweep`). A second runner process for the
-        same broker cannot sweep concurrently — both would see
-        ``sweep_already_fired_for`` false (check-then-act) and duplicate closes.
-        When a claim is already held (another runner active, or a prior
-        process crashed mid-sweep), the episode is treated as *unknowable*:
-        never re-sweep, audit for operator resolution, and leave the HALT
-        tripped. The claim is released in ``finally`` on every path. A failed
-        durable latch write (fs error after side effects) is audited
+        window runs under an exclusive, episode-keyed disk claim
+        (``FLATTEN_CLAIM``, :func:`sweep_latch.claim_sweep`), where the
+        episode is the newest tripped sentinel captured at snapshot time.
+        Two processes resolving the same episode cannot both sweep. This is
+        not a broker-wide lock: the claim is keyed to the newest episode, so
+        a claim held for an older episode while a newer one trips — or two
+        processes resolving different active episodes — can still sweep
+        concurrently (duplicate closes possible, never a missed flatten).
+        When this episode's claim is already held (another runner active, or a
+        prior process crashed mid-sweep), the episode is treated as
+        *unknowable*: never re-sweep, audit for operator resolution, and leave
+        the HALT tripped. The claim is released in ``finally`` on every path.
+        A failed durable latch write (fs error after side effects) is audited
         explicitly — the in-process flag still protects this process, but the
         operator is told a restart may replay.
         """
@@ -730,20 +744,21 @@ class LiveRunner:
         # never ran (next runner would skip it — positions stay open).
         active_episodes, episode = halt_snapshot(self.broker)
         episode = episode or "unknown"
+        sweep_episodes = active_episodes or [episode]
         covered = episode in self._swept_episodes or any(
-            active in self._swept_episodes for active in active_episodes
+            active in self._swept_episodes for active in sweep_episodes
         )
-        if covered or sweep_already_fired_for(self.broker, active_episodes):
+        if covered or sweep_already_fired_for(self.broker, sweep_episodes):
             # The halt state was already swept under an active episode (e.g. a
             # global HALT added while a latched per-broker HALT is still
             # tripped). Extend the latch to every active episode so clearing
             # the older sentinel cannot re-arm a duplicate sweep.
             newly_covered = [
                 active
-                for active in active_episodes
+                for active in sweep_episodes
                 if active not in self._swept_episodes
             ]
-            self._swept_episodes.update(active_episodes or [episode])
+            self._swept_episodes.update(sweep_episodes)
             if newly_covered:
                 try:
                     mark_sweep_fired(self.broker, newly_covered)
@@ -783,7 +798,7 @@ class LiveRunner:
             # behind): the outcome is unknowable — re-sweeping could duplicate
             # a close. Claims are episode-keyed, so this never blocks a future
             # trip of the same broker.
-            self._swept_episodes.update(active_episodes or [episode])
+            self._swept_episodes.update(sweep_episodes)
             logger.warning(
                 "preemptive sweep already claimed for %s — skipping (another "
                 "runner active, or a crash left FLATTEN_CLAIM behind); operator "
@@ -808,9 +823,9 @@ class LiveRunner:
             except Exception as exc:  # noqa: BLE001 — surfaced via audit, never retried
                 # Unknown failure: cancel/flatten side effects may have begun
                 # and are not retryable — latch so a restart does not replay.
-                self._swept_episodes.update(active_episodes or [episode])
+                self._swept_episodes.update(sweep_episodes)
                 try:
-                    mark_sweep_fired(self.broker, active_episodes)
+                    mark_sweep_fired(self.broker, sweep_episodes)
                 except Exception as persist_exc:  # noqa: BLE001 — double failure
                     # Both the sweep AND the durable latch write failed: the
                     # in-memory flag still shields this process, and the
@@ -877,9 +892,9 @@ class LiveRunner:
                         error=detail,
                     )
                 return
-            self._swept_episodes.update(active_episodes or [episode])
+            self._swept_episodes.update(sweep_episodes)
             try:
-                mark_sweep_fired(self.broker, active_episodes)
+                mark_sweep_fired(self.broker, sweep_episodes)
             except Exception as exc:  # noqa: BLE001 — persistence must not be silent
                 # Durability failure AFTER a broker write: the in-memory flag
                 # protects this process, but a restart sees no latch and could
