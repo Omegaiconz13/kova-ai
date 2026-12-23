@@ -34,6 +34,7 @@ from pydantic import BaseModel
 from src.channels.utils import email_tls_context, safe_filename, send_imap_id
 
 logger = logging.getLogger(__name__)
+_IMAP_TIMEOUT_SECONDS = 30
 
 
 class EmailConfig(BaseModel):
@@ -211,11 +212,13 @@ class EmailChannel(BaseChannel):
                     sender = item["sender"]
                     subject = item.get("subject", "")
                     message_id = item.get("message_id", "")
+                    sender_key = sender.casefold()
 
-                    if subject:
-                        self._last_subject_by_chat[sender] = subject
-                    if message_id:
-                        self._last_message_id_by_chat[sender] = message_id
+                    if self.is_allowed(sender):
+                        if subject:
+                            self._last_subject_by_chat[sender_key] = subject
+                        if message_id:
+                            self._last_message_id_by_chat[sender_key] = message_id
 
                     try:
                         await self._handle_message(
@@ -224,6 +227,7 @@ class EmailChannel(BaseChannel):
                             content=item["content"],
                             media=item.get("media") or None,
                             metadata=item.get("metadata", {}),
+                            is_dm=True,
                         )
                     except Exception:
                         self.logger.exception("Error delivering email from %s", sender)
@@ -263,19 +267,13 @@ class EmailChannel(BaseChannel):
         return await email_probe.test_connection(self.config)
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send email via SMTP; explicit scheduled sends fail visibly if disabled."""
+        """Send email via SMTP; raise when disabled or not configured."""
         force_send = bool((msg.metadata or {}).get("force_send"))
         if not self.config.consent_granted:
-            if force_send:
-                raise RuntimeError("Email delivery requires consent_granted")
-            self.logger.warning("Skip email send: consent_granted is false")
-            return
+            raise RuntimeError("Email delivery requires consent_granted")
 
         if not self.config.smtp_host:
-            if force_send:
-                raise RuntimeError("Email delivery requires smtp_host")
-            self.logger.warning("SMTP host not configured")
-            return
+            raise RuntimeError("Email delivery requires smtp_host")
 
         # Skip progress messages to prevent sending an empty email after each tool call
         if (msg.metadata or {}).get("_progress"):
@@ -284,18 +282,18 @@ class EmailChannel(BaseChannel):
 
         to_addr = msg.chat_id.strip()
         if not to_addr:
-            self.logger.warning("Missing recipient address")
-            return
+            raise ValueError("Missing recipient address")
+        to_key = to_addr.casefold()
 
         # Determine if this is a reply (recipient has sent us an email before)
-        is_reply = to_addr in self._last_subject_by_chat
+        is_reply = to_key in self._last_subject_by_chat
 
         # autoReplyEnabled only controls automatic replies, not proactive sends
         if is_reply and not self.config.auto_reply_enabled and not force_send:
             self.logger.info("Skip automatic reply to %s: auto_reply_enabled is false", to_addr)
             return
 
-        base_subject = self._last_subject_by_chat.get(to_addr, "vibe-trading reply")
+        base_subject = self._last_subject_by_chat.get(to_key, "vibe-trading reply")
         subject = self._reply_subject(base_subject)
         if msg.metadata and isinstance(msg.metadata.get("subject"), str):
             override = msg.metadata["subject"].strip()
@@ -395,7 +393,7 @@ class EmailChannel(BaseChannel):
                 filename="vibe-trading-report.pdf",
             )
 
-        in_reply_to = self._last_message_id_by_chat.get(to_addr)
+        in_reply_to = self._last_message_id_by_chat.get(to_key)
         if in_reply_to:
             email_msg["In-Reply-To"] = in_reply_to
             email_msg["References"] = in_reply_to
@@ -475,6 +473,7 @@ class EmailChannel(BaseChannel):
             mark_seen=self.config.mark_seen,
             dedupe=True,
             limit=0,
+            include_unauthorized=True,
         )
 
     def fetch_messages_between_dates(
@@ -510,6 +509,7 @@ class EmailChannel(BaseChannel):
         mark_seen: bool,
         dedupe: bool,
         limit: int,
+        include_unauthorized: bool = False,
     ) -> tuple[list[dict[str, Any]], set[str]]:
         messages: list[dict[str, Any]] = []
         skipped_uids: set[str] = set()
@@ -525,6 +525,7 @@ class EmailChannel(BaseChannel):
                     messages,
                     skipped_uids,
                     cycle_uids,
+                    include_unauthorized=include_unauthorized,
                 )
                 return messages, skipped_uids
             except Exception as exc:
@@ -543,6 +544,8 @@ class EmailChannel(BaseChannel):
         messages: list[dict[str, Any]],
         skipped_uids: set[str],
         cycle_uids: set[str],
+        *,
+        include_unauthorized: bool = False,
     ) -> None:
         """Fetch messages by arbitrary IMAP search criteria."""
         mailbox = self.config.imap_mailbox or "INBOX"
@@ -575,7 +578,7 @@ class EmailChannel(BaseChannel):
                     continue
 
                 parsed = BytesParser(policy=policy.default).parsebytes(raw_bytes)
-                sender = parseaddr(parsed.get("From", ""))[1].strip().lower()
+                sender = parseaddr(parsed.get("From", ""))[1].strip().casefold()
                 if not sender:
                     continue
                 if self._is_self_address(sender):
@@ -598,6 +601,8 @@ class EmailChannel(BaseChannel):
                         sender,
                     )
                     self._remember_processed_uid(uid, dedupe, cycle_uids)
+                    if mark_seen:
+                        client.store(imap_id, "+FLAGS", "\\Seen")
                     if uid:
                         skipped_uids.add(uid)
                     continue
@@ -608,11 +613,32 @@ class EmailChannel(BaseChannel):
                         sender,
                     )
                     self._remember_processed_uid(uid, dedupe, cycle_uids)
+                    if mark_seen:
+                        client.store(imap_id, "+FLAGS", "\\Seen")
                     if uid:
                         skipped_uids.add(uid)
                     continue
 
                 if not self.is_allowed(sender):
+                    if include_unauthorized:
+                        subject = self._decode_header_value(parsed.get("Subject", ""))
+                        message_id = parsed.get("Message-ID", "").strip()
+                        messages.append(
+                            {
+                                "sender": sender,
+                                "subject": subject,
+                                "message_id": message_id,
+                                "content": "",
+                                "metadata": {
+                                    "message_id": message_id,
+                                    "subject": subject,
+                                    "sender_email": sender,
+                                    "uid": uid,
+                                    "unauthorized": True,
+                                },
+                                "media": [],
+                            }
+                        )
                     self._remember_processed_uid(uid, dedupe, cycle_uids)
                     if mark_seen:
                         client.store(imap_id, "+FLAGS", "\\Seen")
@@ -676,15 +702,26 @@ class EmailChannel(BaseChannel):
         finally:
             self._close_imap_client(client)
 
+    @staticmethod
+    def _quote_mailbox(mailbox: str) -> str:
+        """Quote an IMAP mailbox name for SELECT/COPY/MOVE."""
+        escaped = mailbox.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+
     def _open_imap_client(self, mailbox: str, *, missing_mailbox_ok: bool = False) -> Any | None:
         if self.config.imap_use_ssl:
             client: Any = imaplib.IMAP4_SSL(
                 self.config.imap_host,
                 self.config.imap_port,
                 ssl_context=email_tls_context(self.config.verify_tls),
+                timeout=_IMAP_TIMEOUT_SECONDS,
             )
         else:
-            client = imaplib.IMAP4(self.config.imap_host, self.config.imap_port)
+            client = imaplib.IMAP4(
+                self.config.imap_host,
+                self.config.imap_port,
+                timeout=_IMAP_TIMEOUT_SECONDS,
+            )
 
         try:
             if not self.config.imap_use_ssl and self.config.imap_use_tls:
@@ -694,7 +731,7 @@ class EmailChannel(BaseChannel):
             # unless the client sent an IMAP ID first; harmless elsewhere.
             send_imap_id(client)
             try:
-                status, _ = client.select(mailbox)
+                status, _ = client.select(self._quote_mailbox(mailbox))
             except Exception as exc:
                 if missing_mailbox_ok and self._is_missing_mailbox_error(exc):
                     self.logger.warning("Mailbox unavailable, skipping poll for %s: %s", mailbox, exc)
@@ -801,12 +838,12 @@ class EmailChannel(BaseChannel):
         if action == "move":
             target = (self.config.post_action_move_mailbox or "").strip()
             if features.move:
-                status, _ = client.uid("MOVE", uid, target)
+                status, _ = client.uid("MOVE", uid, self._quote_mailbox(target))
                 if status != "OK":
                     self.logger.warning("Post-action move failed (UID MOVE) for UID %s to mailbox %s", uid, target)
                 return
 
-            status, _ = client.uid("COPY", uid, target)
+            status, _ = client.uid("COPY", uid, self._quote_mailbox(target))
             if status != "OK":
                 self.logger.warning("Post-action move failed (UID COPY) for UID %s to mailbox %s", uid, target)
                 return
@@ -1209,10 +1246,11 @@ class EmailChannel(BaseChannel):
 
     @staticmethod
     def _html_to_text(raw_html: str) -> str:
-        text = re.sub(r"<\s*br\s*/?>", "\n", raw_html, flags=re.IGNORECASE)
+        text = html.unescape(raw_html)
+        text = re.sub(r"<\s*br\s*/?>", "\n", text, flags=re.IGNORECASE)
         text = re.sub(r"<\s*/\s*p\s*>", "\n", text, flags=re.IGNORECASE)
         text = re.sub(r"<[^>]+>", "", text)
-        return html.unescape(text)
+        return text
 
     def _reply_subject(self, base_subject: str) -> str:
         subject = (base_subject or "").strip() or "vibe-trading reply"

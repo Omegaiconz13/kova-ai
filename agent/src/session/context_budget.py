@@ -34,9 +34,15 @@ MIN_CONVERSATION_TOKENS = 8_000
 _LIMIT_RE = re.compile(
     r"(?:maximum context length|context length|context window|token limit|maximum of"
     r"|maximum number of tokens allowed)"
-    r"\D{0,40}?(\d[\d,]{3,})",
+    r"\D{0,24}?(\d[\d,]{3,})",
     re.IGNORECASE,
 )
+_TOKEN_CONTEXT_RE = re.compile(r"\btokens?\b", re.IGNORECASE)
+_UNRELATED_ID_RE = re.compile(
+    r"\b(?:request|req|id|trace|session|user|correlation)\b", re.IGNORECASE
+)
+_MIN_CONTEXT_LIMIT = 1_000
+_MAX_CONTEXT_LIMIT = 10_000_000
 _warned_token_threshold = False
 
 
@@ -151,13 +157,22 @@ def parse_context_limit(error_text: str) -> Optional[int]:
         error_text: Provider error text that may report a context limit.
 
     Returns:
-        The parsed limit in tokens if it is at least 1,000, or None.
+        The parsed limit in tokens when the error states a plausible token window, or None.
     """
-    match = _LIMIT_RE.search(error_text or "")
-    if not match:
-        return None
-    value = int(match.group(1).replace(",", ""))
-    return value if value >= 1_000 else None
+    text = error_text or ""
+    for match in _LIMIT_RE.finditer(text):
+        value = int(match.group(1).replace(",", ""))
+        if not (_MIN_CONTEXT_LIMIT <= value <= _MAX_CONTEXT_LIMIT):
+            continue
+        start, end = match.span()
+        context = text[max(0, start - 40):min(len(text), end + 20)]
+        if not _TOKEN_CONTEXT_RE.search(context):
+            continue
+        gap = text[start:match.start(1)]
+        if _UNRELATED_ID_RE.search(gap):
+            continue
+        return value
+    return None
 
 
 @dataclass(frozen=True)

@@ -289,7 +289,15 @@ def get_historical_bars(
     """Fetch recent OHLCV bars from the terminal's local history."""
     cfg = config or _client.load_config()
     clean = str(symbol or "").strip().upper()
-    timeframe_name = _TIMEFRAME_MAP.get(period.strip(), "TIMEFRAME_D1")
+    timeframe_name = _TIMEFRAME_MAP.get(period.strip())
+    if timeframe_name is None:
+        return _error(
+            cfg,
+            f"unsupported period: {period!r}; supported: {sorted(_TIMEFRAME_MAP)}",
+            symbol=clean,
+            period=period,
+            bars=[],
+        )
     try:
         with _client._session(cfg) as mt5:
             name = _resolve_symbol(mt5, cfg, symbol)

@@ -236,11 +236,15 @@ class SwarmTask(BaseModel):
             ValueError: If a binding names no task, has an unknown key or kind, selects nothing,
                 or names a file outside the workspace or a copy over runtime state.
         """
+        if not isinstance(inputs, dict):
+            raise ValueError("input_from must be a mapping of alias to task id or selection")
         for binding in inputs.values():
             if isinstance(binding, str):
                 if not binding:
                     raise ValueError("input_from task must not be empty")
                 continue
+            if not isinstance(binding, dict):
+                raise ValueError("input_from selection must be a task id or an object")
             if set(binding) - {"task", "kinds", "files"}:
                 raise ValueError("input_from selections support task, kinds and files only")
             if not isinstance(binding.get("task"), str) or not binding["task"]:

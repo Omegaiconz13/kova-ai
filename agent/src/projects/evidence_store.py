@@ -374,7 +374,8 @@ class EvidenceStore:
     def _row_from_record(record: sqlite3.Row) -> EvidenceRow | None:
         """Convert a database record back into an ``EvidenceRow``.
 
-        Returns ``None`` for records whose regime is outside ``REGIMES``.
+        Returns ``None`` for records whose regime is outside ``REGIMES`` or
+        whose stored fields cannot be decoded into a valid ``EvidenceRow``.
         Such rows can only reach the store through external tampering (the
         write path validates regimes via ``EvidenceRow``); the honest
         behaviour for a never-invent store is to drop them from reads rather
@@ -399,26 +400,41 @@ class EvidenceStore:
                 stage,
             )
             return None
-        return EvidenceRow(
-            strategy_id=record["strategy_id"],
-            regime=regime,
-            trades_in_regime=int(record["trades_in_regime"]),
-            position_size=record["position_size"],
-            return_in_regime=record["return_in_regime"],
-            benchmark_in_regime=record["benchmark_in_regime"],
-            excess_in_regime=record["excess_in_regime"],
-            sharpe_in_regime=record["sharpe_in_regime"],
-            max_drawdown_in_regime=record["max_drawdown_in_regime"],
-            date_ranges=tuple(json.loads(record["date_ranges"] or "[]")),
-            breakeven_fee_bps=record["breakeven_fee_bps"],
-            cost_sensitive=bool(record["cost_sensitive"]),
-            evidence_quality=record["evidence_quality"] or QUALITY_INSUFFICIENT,
-            warnings=tuple(json.loads(record["warnings"] or "[]")),
-            last_verified=record["last_verified"] or "",
-            evidence_stage=stage,
-            provenance=(record["provenance"] if "provenance" in keys else "") or "",
-            regime_definition=(
-                record["regime_definition"] if "regime_definition" in keys else ""
+        try:
+            date_ranges = json.loads(record["date_ranges"] or "[]")
+            warnings = json.loads(record["warnings"] or "[]")
+            if not isinstance(date_ranges, list) or not isinstance(warnings, list):
+                raise ValueError("date_ranges and warnings must be JSON lists")
+            return EvidenceRow(
+                strategy_id=record["strategy_id"],
+                regime=regime,
+                trades_in_regime=int(record["trades_in_regime"]),
+                position_size=record["position_size"],
+                return_in_regime=record["return_in_regime"],
+                benchmark_in_regime=record["benchmark_in_regime"],
+                excess_in_regime=record["excess_in_regime"],
+                sharpe_in_regime=record["sharpe_in_regime"],
+                max_drawdown_in_regime=record["max_drawdown_in_regime"],
+                date_ranges=tuple(date_ranges),
+                breakeven_fee_bps=record["breakeven_fee_bps"],
+                cost_sensitive=bool(record["cost_sensitive"]),
+                evidence_quality=record["evidence_quality"] or QUALITY_INSUFFICIENT,
+                warnings=tuple(warnings),
+                last_verified=record["last_verified"] or "",
+                evidence_stage=stage,
+                provenance=(record["provenance"] if "provenance" in keys else "") or "",
+                regime_definition=(
+                    record["regime_definition"] if "regime_definition" in keys else ""
+                )
+                or "",
             )
-            or "",
-        )
+        except (ValueError, TypeError, IndexError, OverflowError) as exc:
+            logger.warning(
+                "evidence row %s/%s could not be decoded (%s: %s); skipping it "
+                "(possible externally tampered evidence database)",
+                record["strategy_id"],
+                regime,
+                type(exc).__name__,
+                exc,
+            )
+            return None

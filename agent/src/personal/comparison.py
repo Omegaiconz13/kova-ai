@@ -84,6 +84,9 @@ def _inventory(model, history, marks, actions=None):
                 high /= float(terms["ratio"])
             line = entry["positions"][symbol]
             high = max(high, line["value"] / line["qty"])
+            move = (entry.get("transfers") or {}).get(symbol)
+            if move:
+                high = max(high, float(move["mark"]))
         if not high or age < 0:
             raise ValueError("missing_inherited_position_history")
         inherited[symbol] = {"age": age, "high": high}
@@ -256,6 +259,9 @@ def compare(ledger, aid, *, sources=None, marks=None):
         if link["ended"] and day > link["ended"]:
             break
         point = paper.get(day)
+        if not point or point["provisional"] or point["hindsight"]:
+            reason = "waiting_for_common_marks"
+            break
         flow = real["flow"]
         if (
             cutoff
@@ -265,9 +271,6 @@ def compare(ledger, aid, *, sources=None, marks=None):
             and day not in flows
         ):
             reason = "cashflow_break"
-            break
-        if not point or point["provisional"] or point["hindsight"]:
-            reason = "waiting_for_common_marks"
             break
         if min(before_real, before_paper) + flow <= 0:
             reason = "nonpositive_base"

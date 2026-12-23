@@ -679,7 +679,7 @@ def _reject_forbidden_pathlib_write(node: ast.Call) -> None:
     func = node.func
     if not isinstance(func, ast.Attribute):
         return
-    if func.attr in {"write_text", "write_bytes"}:
+    if func.attr in {"write_text", "write_bytes", "symlink_to", "hardlink_to"}:
         raise ValueError(f"Writing files via .{func.attr}() {_SCRUB_MSG}")
     if func.attr != "open":
         return

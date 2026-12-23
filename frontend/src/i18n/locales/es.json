@@ -877,6 +877,7 @@
     "findings": "Ver resultados",
     "source": "Fuente",
     "interval": "Espera (s)",
+    "operator": "Operador",
     "localHint": "local solo evalúa tareas completadas. Usa otra fuente para eventos de la API.",
     "value": "Umbral",
     "title": "Bandeja de tareas",
@@ -2091,6 +2092,7 @@
     "loadingCharts": "Cargando datos del gráfico",
     "loadingSelectedChart": "Cargando gráfico seleccionado...",
     "pickSymbolToLoad": "Elige un símbolo para cargar los datos del gráfico.",
+    "chartLoadFailed": "No se pudieron cargar los datos del gráfico.",
     "equityDrawdown": "Valor de cuenta y drawdown",
     "noTrades": "No hay operaciones registradas.",
     "time": "Hora",
@@ -2280,6 +2282,7 @@
     "delta": "Diferencia",
     "selectTwoRuns": "Selecciona dos ejecuciones para comparar sus métricas.",
     "loadError": "Error al cargar los datos de la ejecución. Intenta de nuevo.",
+    "retry": "Reintentar",
     "totalReturn": "Retorno total",
     "annualizedReturn": "Retorno anualizado",
     "sharpeRatio": "Ratio de Sharpe",
@@ -2491,6 +2494,8 @@
       "return": "Rentabilidad sobre el nominal de acciones"
     },
     "comparison": {
+      "labelRequired": "Los nombres de estrategia no pueden estar vacíos.",
+      "labelDuplicate": "Los nombres de estrategia deben ser distintos.",
       "title": "Comparar estrategias",
       "basis": "Guarda las patas y edita la estrategia para comparar. Comparten precio de entrada, posición en acciones, vencimiento y comisiones actuales. La rentabilidad usa el nominal inicial de las acciones; las opciones solas no tienen ese denominador.",
       "current": "Estrategia actual",
@@ -3131,6 +3136,7 @@
       "empty": "El histórico empieza tras la primera actualización completa"
     },
     "credentials": {
+      "unknownProfile": "Acceso desconocido",
       "title": "Conexiones y credenciales",
       "readOnlyProfile": "Perfil de solo lectura",
       "writableProfile": "Perfil con permisos de escritura",
@@ -3168,6 +3174,9 @@
       "removeAccount": "Quitar cuenta",
       "includeCash": "Incluir el efectivo de esta cuenta",
       "noAccounts": "No hay ninguna cuenta seleccionada",
+      "loading": "Cargando la configuración de la cuenta…",
+      "loadError": "No se pudo cargar la configuración de la cuenta.",
+      "retry": "Reintentar",
       "addTitle": "Añadir una conexión local de solo lectura",
       "addHint": "Elige entre las conexiones ya creadas en este ordenador.",
       "openConnections": "Abrir el centro de conexiones",
@@ -3542,6 +3551,7 @@
     "factor_audit": "Contratos de factores",
     "replay": "Revisión de tareas",
     "sourceRun": "Ejecución guardada",
+    "sourceRunMissing": "La ejecución guardada {{id}} ya no está disponible.",
     "chooseRun": "Elegir una ejecución",
     "noRuns": "Complete un backtest para reutilizar sus datos guardados.",
     "feeLevels": "Multiplicadores de gastos de negociación",

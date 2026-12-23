@@ -10,10 +10,54 @@
 // Fences begin on their own line; inline code uses matching backtick runs.
 const CODE_START = /^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)(?:\n|$)|`+/gm;
 
+function findClosingDelimiter(segment: string, from: number, close: string): number {
+  for (let i = from; i < segment.length; i += 1) {
+    if (segment[i] !== "\\") continue;
+    if (segment[i + 1] === "\\") {
+      i += 1;
+      continue;
+    }
+    if (segment.startsWith(close, i)) return i;
+  }
+  return -1;
+}
+
 function normalizeSegment(segment: string): string {
-  return segment
-    .replace(/\\\[([\s\S]+?)\\\]/g, (_match, expr: string) => `\n\n$$\n${expr.trim()}\n$$\n\n`)
-    .replace(/\\\(([\s\S]+?)\\\)/g, (_match, expr: string) => `$$${expr.trim()}$$`);
+  let out = "";
+  let i = 0;
+  while (i < segment.length) {
+    if (segment.startsWith("$$", i)) {
+      const end = segment.indexOf("$$", i + 2);
+      if (end === -1) {
+        out += segment.slice(i);
+        break;
+      }
+      out += segment.slice(i, end + 2);
+      i = end + 2;
+      continue;
+    }
+    if (segment[i] === "\\") {
+      const next = segment[i + 1];
+      if (next === "\\") {
+        out += "\\\\";
+        i += 2;
+        continue;
+      }
+      if (next === "[" || next === "(") {
+        const close = next === "[" ? "\\]" : "\\)";
+        const end = findClosingDelimiter(segment, i + 2, close);
+        if (end !== -1) {
+          const expr = segment.slice(i + 2, end).trim();
+          out += next === "[" ? `\n\n$$\n${expr}\n$$\n\n` : `$$${expr}$$`;
+          i = end + 2;
+          continue;
+        }
+      }
+    }
+    out += segment[i];
+    i += 1;
+  }
+  return out;
 }
 
 export function normalizeMathDelimiters(content: string): string {

@@ -396,3 +396,57 @@ def test_research_goal_skill_is_bundled() -> None:
     assert "add_goal_evidence" in content
     assert "exact `tool_call_id`" in content
     assert "`ev_...::field`" in content
+
+
+def test_goal_tools_ignore_model_supplied_session_when_host_bound(tmp_path: Path) -> None:
+    store = GoalStore(tmp_path / "goals.db")
+    roots = FileRoots.from_config(get_env_config().api)
+    start = StartResearchGoalTool(roots=roots, default_session_id="session-1", store=store)
+    other = StartResearchGoalTool(roots=roots, default_session_id="session-2", store=store)
+    get = GetResearchGoalTool(roots=roots, default_session_id="session-1", store=store)
+    add = AddGoalEvidenceTool(roots=roots, default_session_id="session-1", store=store)
+
+    created = json.loads(start.execute(objective="Evaluate NVDA momentum.", criteria=["Define thesis"]))
+    other_created = json.loads(other.execute(objective="Other session goal.", criteria=["Define thesis"]))
+    assert created["status"] == "ok" and other_created["status"] == "ok"
+
+    fetched = json.loads(get.execute(session_id="session-1"))
+    assert fetched["status"] == "ok"
+    assert fetched["snapshot"]["goal"]["session_id"] == "session-1"
+    assert fetched["snapshot"]["goal"]["goal_id"] == created["snapshot"]["goal"]["goal_id"]
+
+    rejected = json.loads(get.execute(session_id="session-2"))
+    assert rejected["status"] == "error"
+    assert rejected["error_type"] == "validation"
+    assert "host-bound" in rejected["error"]
+
+    evidence = json.loads(add.execute(session_id="session-1", text="NVDA rose.", criterion_index=1))
+    assert evidence["status"] == "ok"
+    assert evidence["evidence"]["session_id"] == "session-1"
+    assert evidence["evidence"]["goal_id"] == created["snapshot"]["goal"]["goal_id"]
+
+
+def test_goal_tools_reject_differing_session_and_hide_bound_schema(tmp_path: Path) -> None:
+    tool_classes = (
+        StartResearchGoalTool,
+        UpdateResearchGoalStatusTool,
+        UpdateResearchGoalTool,
+        GetResearchGoalTool,
+        AddGoalEvidenceTool,
+    )
+    store = GoalStore(tmp_path / "goals.db")
+    roots = FileRoots.from_config(get_env_config().api)
+
+    bound = [cls(roots=roots, default_session_id="session-1", store=store) for cls in tool_classes]
+    for cls, tool in zip(tool_classes, bound):
+        assert "session_id" in cls.parameters["properties"]
+        assert "session_id" not in tool.parameters["properties"]
+        assert "session_id" not in tool.to_openai_schema()["function"]["parameters"]["properties"]
+        result = json.loads(tool.execute(session_id="session-2"))
+        assert result["status"] == "error"
+        assert result["error_type"] == "validation"
+        assert "host-bound" in result["error"]
+
+    unbound = GetResearchGoalTool(roots=roots, store=store)
+    assert "session_id" in unbound.parameters["properties"]
+    assert "session_id" in unbound.to_openai_schema()["function"]["parameters"]["properties"]

@@ -124,6 +124,7 @@ class TestMatrixVoiceNote:
 
         path = "/tmp/matrix_voice.ogg"
         channel = MatrixChannel({}, bus=None)
+        channel.is_allowed = lambda sender_id: True
         channel._is_pre_startup_event = lambda event: False
         channel._should_process_message = lambda room, event: True
         channel._is_direct_room = lambda room: True

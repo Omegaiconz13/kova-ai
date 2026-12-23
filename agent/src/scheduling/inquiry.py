@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from uuid import uuid4
@@ -189,7 +190,11 @@ class _ResearchTools(ToolRegistry):
         config = json.loads((self.folder / "config.json").read_text())
         config["start_date"] = str(self.request.start - timedelta(days=max(150, slow * 2)))
         (path / "config.json").write_text(json.dumps(config))
-        code = _STRATEGY.replace("rolling(20)", f"rolling({fast})").replace("rolling(60)", f"rolling({slow})")
+        code = re.sub(
+            r"rolling\((20|60)\)",
+            lambda match: f"rolling({fast if match.group(1) == '20' else slow})",
+            _STRATEGY,
+        )
         (path / "code/signal_engine.py").write_text(code)
         return path
 

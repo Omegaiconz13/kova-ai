@@ -4,8 +4,94 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Iterator
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX platforms
+    msvcrt = None  # type: ignore[assignment]
+
+_DOTENV_WRITE_LOCK = threading.Lock()
+
+
+def _lock_fd(fd: int) -> bool:
+    """Acquire an exclusive advisory lock on *fd*; False if unavailable."""
+    if fcntl is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            return True
+        except OSError:
+            return False
+    if msvcrt is not None:
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            return True
+        except OSError:
+            return False
+    return False
+
+
+def _unlock_fd(fd: int) -> None:
+    """Release the advisory lock acquired by :func:`_lock_fd`."""
+    if fcntl is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        return
+    if msvcrt is not None:
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+
+
+@contextmanager
+def _file_lock(path: Path) -> Iterator[None]:
+    """Serialize a read-modify-write across processes via a ``.lock`` sidecar."""
+    if fcntl is None and msvcrt is None:
+        yield
+        return
+    lock_path = path.with_name(f"{path.name}.lock")
+    try:
+        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError:
+        yield
+        return
+    locked = False
+    try:
+        locked = _lock_fd(fd)
+        yield
+    finally:
+        try:
+            if locked:
+                _unlock_fd(fd)
+        finally:
+            os.close(fd)
+
+
+def _fsync_directory(path: Path) -> None:
+    """Best-effort fsync of a directory after an atomic replace."""
+    try:
+        dir_fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dir_fd)
+    except OSError:
+        pass
+    finally:
+        os.close(dir_fd)
 
 
 def _atomic_write_secret(path: Path, content: str, *, allow_in_place: bool = True) -> None:
@@ -31,6 +117,7 @@ def _atomic_write_secret(path: Path, content: str, *, allow_in_place: bool = Tru
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
             os.write(fd, data)
+            os.fsync(fd)
         finally:
             os.close(fd)
         try:
@@ -46,13 +133,16 @@ def _atomic_write_secret(path: Path, content: str, *, allow_in_place: bool = Tru
             raise
         with handle:
             handle.write(data)
+            handle.flush()
             if hasattr(os, "fchmod"):
                 os.fchmod(handle.fileno(), 0o600)
+            os.fsync(handle.fileno())
         try:
             os.chmod(tmp, 0o600)
         except OSError:
             pass
         os.replace(tmp, path)
+        _fsync_directory(path.parent)
     finally:
         # Remove any uncommitted secret, including failed writes.
         try:
@@ -70,6 +160,26 @@ def _ensure_agent_env_file(path: Path | None = None) -> Path:
     return env_path
 
 
+def _unescape_double_quoted(value: str) -> str:
+    """Decode the backslash escapes emitted by ``_format_env_value``."""
+    result: list[str] = []
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if ch == "\\" and i + 1 < len(value):
+            nxt = value[i + 1]
+            if nxt in {'\\', '"'}:
+                result.append(nxt)
+            else:
+                result.append(ch)
+                result.append(nxt)
+            i += 2
+            continue
+        result.append(ch)
+        i += 1
+    return "".join(result)
+
+
 def _strip_env_value(value: str) -> str:
     """Remove basic dotenv quotes and inline comments."""
     value = value.strip()
@@ -81,7 +191,10 @@ def _strip_env_value(value: str) -> str:
                 i += 2
                 continue
             if value[i] == q:
-                return value[1:i].strip()
+                inner = value[1:i]
+                if q == '"':
+                    return _unescape_double_quoted(inner).strip()
+                return inner.strip()
             i += 1
         return value
     if " #" in value:
@@ -124,38 +237,41 @@ def _format_env_value(value: str) -> str:
     value = value.strip()
     if not value:
         return ""
-    if any(ch.isspace() for ch in value) or "#" in value:
+    if any(ch.isspace() for ch in value) or "#" in value or value[0] in {"'", '"'}:
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return value
 
 
 def _write_env_values(path: Path, updates: Dict[str, str]) -> None:
     """Upsert active dotenv values while preserving comments and ordering."""
-    _ensure_agent_env_file(path)
-    lines = path.read_text(encoding="utf-8").splitlines()
-    # Last active KEY= wins on read; update that line so upserts stick.
-    last_active: Dict[str, int] = {}
-    for index, raw in enumerate(lines):
-        stripped = raw.lstrip()
-        if stripped.startswith("#") or "=" not in stripped:
-            continue
-        key = _dotenv_key(stripped.split("=", 1)[0])
-        if key in updates:
-            last_active[key] = index
-    seen: set[str] = set()
-    for key, index in last_active.items():
-        stripped = lines[index].lstrip()
-        prefix = "export " if stripped.lower().startswith("export ") else ""
-        lines[index] = f"{prefix}{key}={_format_env_value(updates[key])}"
-        seen.add(key)
-    missing = [key for key in updates if key not in seen]
-    if missing:
-        if lines and lines[-1].strip():
-            lines.append("")
-        lines.append("# Updated from Web UI")
-        for key in missing:
-            lines.append(f"{key}={_format_env_value(updates[key])}")
-    _atomic_write_secret(path, "\n".join(lines) + "\n")
+    with _DOTENV_WRITE_LOCK:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with _file_lock(path):
+            _ensure_agent_env_file(path)
+            lines = path.read_text(encoding="utf-8").splitlines()
+            # Last active KEY= wins on read; update that line so upserts stick.
+            last_active: Dict[str, int] = {}
+            for index, raw in enumerate(lines):
+                stripped = raw.lstrip()
+                if stripped.startswith("#") or "=" not in stripped:
+                    continue
+                key = _dotenv_key(stripped.split("=", 1)[0])
+                if key in updates:
+                    last_active[key] = index
+            seen: set[str] = set()
+            for key, index in last_active.items():
+                stripped = lines[index].lstrip()
+                prefix = "export " if stripped.lower().startswith("export ") else ""
+                lines[index] = f"{prefix}{key}={_format_env_value(updates[key])}"
+                seen.add(key)
+            missing = [key for key in updates if key not in seen]
+            if missing:
+                if lines and lines[-1].strip():
+                    lines.append("")
+                lines.append("# Updated from Web UI")
+                for key in missing:
+                    lines.append(f"{key}={_format_env_value(updates[key])}")
+            _atomic_write_secret(path, "\n".join(lines) + "\n")
 
 
 def render_env(values: dict[str, str]) -> str:

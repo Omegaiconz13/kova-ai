@@ -191,6 +191,26 @@ it("drops a card on the canvas, rejects a self-cycle immediately, and deletes th
   expect(screen.getByRole("heading", { name: "Workflow canvas" })).toHaveFocus();
 });
 
+it("rejects a self-loop data binding on the same step", () => {
+  renderEditor({
+    ...definition,
+    nodes: [...definition.nodes, {
+      node_id: "review", kind: "role", role_ref: { role_id: "custom/review", revision: 1 },
+      inputs: [{ name: "finding", schema: "finding/v1" }], outputs: [{ name: "finding", schema: "finding/v1" }],
+    }],
+    edges: [{ source: "collect", target: "review" }, { source: "review", target: "report" }],
+  });
+  fireEvent.click(screen.getByText("Connections", { selector: "summary" }));
+  fireEvent.change(screen.getByLabelText("From step"), { target: { value: "review" } });
+  fireEvent.change(screen.getByLabelText("To step"), { target: { value: "review" } });
+  fireEvent.click(screen.getByText("Data bindings"));
+  fireEvent.change(screen.getByLabelText("Output"), { target: { value: "finding" } });
+  fireEvent.change(screen.getByLabelText("Input"), { target: { value: "finding" } });
+  fireEvent.click(screen.getByRole("button", { name: "Bind ports" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Connect the source to the target before binding their ports.");
+  expect(screen.queryByRole("button", { name: /Remove review \/ finding/ })).toBeNull();
+});
+
 it.each(["ar", "fa"])("mirrors the canvas and control direction in %s", async (language) => {
   await i18n.changeLanguage(language);
   const { container } = renderEditor();
@@ -654,16 +674,31 @@ it("keeps incomplete handoff paths and invalid execution limits from being saved
     renderEditor({ ...definition,
       nodes: [...definition.nodes,
         { node_id: "macro", kind: "role", role_ref: { role_id: "builtin/macro_analysis", revision: 1 }, execution: { max_iterations: 0 } },
+        { node_id: "review", kind: "role", role_ref: { role_id: "builtin/macro_analysis", revision: 1 } },
       ],
-      edges: [{ source: "collect", target: "macro" }, { source: "macro", target: "report" }],
+      edges: [{ source: "collect", target: "macro" }, { source: "macro", target: "review" }, { source: "review", target: "report" }],
     });
-    fireEvent.click(screen.getByRole("button", { name: "Macro Analyst" }));
+    fireEvent.click(screen.getByRole("button", { name: "Macro Analyst (macro)" }));
     fireEvent.click(screen.getByText("Execution settings"));
     fireEvent.change(screen.getByLabelText("Maximum iterations"), { target: { value: "-2" } });
     await act(async () => vi.advanceTimersByTimeAsync(250));
     expect(screen.getByRole("button", { name: "Save workflow" })).toBeDisabled();
     expect(screen.getByText(/Check execution settings and file paths/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Add file" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Maximum iterations"), { target: { value: "2" } });
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(screen.getByRole("button", { name: "Save workflow" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Macro Analyst (review)" }));
+    const properties = within(screen.getByRole("region", { name: "Step properties" }));
+    fireEvent.click(properties.getByText("Files from earlier steps"));
+    fireEvent.click(properties.getByRole("button", { name: "Add file" }));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(screen.getByRole("button", { name: "Save workflow" })).toBeDisabled();
+    expect(screen.getByText(/Check execution settings and file paths/)).toBeVisible();
+    fireEvent.change(properties.getByLabelText("Source path"), { target: { value: "metrics.json" } });
+    fireEvent.change(properties.getByLabelText("Destination path"), { target: { value: "inputs/metrics.json" } });
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(screen.getByRole("button", { name: "Save workflow" })).toBeEnabled();
   } finally { vi.useRealTimers(); }
 });
 

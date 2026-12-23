@@ -60,9 +60,10 @@ def test_subscribe_does_not_double_deliver_an_event_published_during_replay() ->
     """
 
     class SlowEventBus(EventBus):
-        def replay(self, *args, **kwargs):
+        def attach(self, session_id):
+            queue, buffer = super().attach(session_id)
             time.sleep(0.15)
-            return super().replay(*args, **kwargs)
+            return queue, buffer
 
     async def run() -> list:
         bus = SlowEventBus()

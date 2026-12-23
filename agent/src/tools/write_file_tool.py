@@ -6,7 +6,13 @@ import json
 from typing import Any
 
 from src.agent.tools import BaseTool, FileBoundTool
-from src.tools.path_utils import FileRoots, allowed_write_roots, resolve_safe_path
+from src.tools.path_utils import (
+    FileRoots,
+    allowed_write_roots,
+    atomic_write_text,
+    resolve_safe_path,
+    runtime_write_rejection,
+)
 from src.tools.redaction import redact_internal_paths
 
 
@@ -106,6 +112,16 @@ class WriteFileTool(FileBoundTool, BaseTool):
                 ensure_ascii=False,
             )
 
+        rejection = runtime_write_rejection(resolved, run_dir, roots=self.roots)
+        if rejection is not None:
+            return json.dumps(
+                {
+                    "status": "error",
+                    "error": rejection,
+                },
+                ensure_ascii=False,
+            )
+
         try:
             resolved.parent.mkdir(parents=True, exist_ok=True)
             artifact = {}
@@ -121,7 +137,7 @@ class WriteFileTool(FileBoundTool, BaseTool):
                         # The requested file exists even if staging fails.
                         artifact["download_error"] = redact_internal_paths(str(exc))
             else:
-                resolved.write_text(content, encoding="utf-8")
+                atomic_write_text(resolved, content)
             return json.dumps(
                 {
                     "status": "ok",

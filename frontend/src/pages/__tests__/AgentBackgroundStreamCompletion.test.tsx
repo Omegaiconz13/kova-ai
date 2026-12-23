@@ -16,6 +16,7 @@ const apiMock = vi.hoisted(() => ({
   getGoal: vi.fn(),
   getLLMSettings: vi.fn(),
   getRunPreview: vi.fn(),
+  getSessionProject: vi.fn(),
   getSessionThread: vi.fn(),
   sseUrl: vi.fn((sid: string) => `/sessions/${sid}/events`),
 }));
@@ -69,6 +70,7 @@ describe("Agent background stream completion reconciliation", () => {
   beforeEach(() => {
     useAgentStore.getState().reset();
     apiMock.getGoal.mockResolvedValue(null);
+    apiMock.getSessionProject.mockResolvedValue({ project: null });
     apiMock.getLLMSettings.mockResolvedValue({
       provider: "deepseek",
       model_name: "deepseek-v4-pro",

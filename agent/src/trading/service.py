@@ -304,7 +304,12 @@ def get_open_orders(
                 include_executions=include_executions,
             ),
         )
-    return _call_remote(profile, "orders", _account_arg(overrides))
+    return _call_remote(
+        profile,
+        "orders",
+        _account_arg(overrides),
+        interactive_oauth=bool(overrides.get("interactive_oauth", True)),
+    )
 
 
 @managed_reader
@@ -543,6 +548,7 @@ def get_capital_distribution(symbol: str, profile_id: str | None = None, **overr
     )
 
 
+@managed_reader
 def get_history_deals(
     start: str,
     end: str,
@@ -570,6 +576,7 @@ def get_history_deals(
     )
 
 
+@managed_reader
 def get_acc_cash_flow(
     clearing_date: str,
     profile_id: str | None = None,

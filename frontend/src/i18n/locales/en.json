@@ -877,6 +877,7 @@
     "findings": "View findings",
     "source": "Source",
     "interval": "Cooldown (s)",
+    "operator": "Operator",
     "localHint": "Local rules check completed tasks only. Use a different source name for API events.",
     "value": "Threshold",
     "title": "Task inbox",
@@ -2091,6 +2092,7 @@
     "loadingCharts": "Loading chart data",
     "loadingSelectedChart": "Loading selected chart...",
     "pickSymbolToLoad": "Pick a symbol to load chart data.",
+    "chartLoadFailed": "Failed to load chart data.",
     "equityDrawdown": "Equity & Drawdown",
     "noTrades": "No trades recorded.",
     "time": "Time",
@@ -2280,6 +2282,7 @@
     "delta": "Delta",
     "selectTwoRuns": "Select two runs to compare their metrics.",
     "loadError": "Failed to load run data. Please try again.",
+    "retry": "Retry",
     "totalReturn": "Total Return",
     "annualizedReturn": "Annualized Return",
     "sharpeRatio": "Sharpe Ratio",
@@ -2491,6 +2494,8 @@
       "return": "Return on stock notional"
     },
     "comparison": {
+      "labelRequired": "Strategy names must be non-empty.",
+      "labelDuplicate": "Strategy names must be distinct.",
       "title": "Compare strategies",
       "basis": "Save a leg set, then edit the builder to compare. All sets use the current entry price, stock position, expiry and fees. Returns use entry stock notional; pure options have no stock-return denominator.",
       "current": "Current strategy",
@@ -3131,6 +3136,7 @@
       "empty": "History begins after a complete refresh"
     },
     "credentials": {
+      "unknownProfile": "Access unknown",
       "title": "Connections and credentials",
       "readOnlyProfile": "Read-only profile",
       "writableProfile": "Write-capable profile",
@@ -3168,6 +3174,9 @@
       "removeAccount": "Remove account",
       "includeCash": "Include this account's cash",
       "noAccounts": "No accounts selected",
+      "loading": "Loading account settings…",
+      "loadError": "Account settings could not be loaded.",
+      "retry": "Retry",
       "addTitle": "Add a local read-only connection",
       "addHint": "Choose from connections already created on this computer.",
       "openConnections": "Open connection center",
@@ -3542,6 +3551,7 @@
     "factor_audit": "Factor contracts",
     "replay": "Task replay",
     "sourceRun": "Saved run",
+    "sourceRunMissing": "Saved run {{id}} is no longer available.",
     "chooseRun": "Choose a run",
     "noRuns": "Complete a backtest to reuse its saved inputs.",
     "feeLevels": "Trading fee multipliers",

@@ -349,3 +349,68 @@ def test_run_pattern_trend_slope_halt_gaps_emits_strict_json(allow_runs: Path) -
     out = json.loads(raw, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
     assert out["status"] == "ok"
     assert out["results"]["HALT"]["trend_slope"]["mean_slope"] == 0.0
+
+
+def test_run_pattern_malformed_ohlcv_missing_columns_returns_error(allow_runs: Path) -> None:
+    run_dir = allow_runs / "run_bad_cols"
+    arts = run_dir / "artifacts"
+    arts.mkdir(parents=True)
+    pd.DataFrame({"foo": [1, 2, 3]}).to_csv(arts / "ohlcv_BAD.csv")
+
+    out = json.loads(run_pattern(str(run_dir), patterns="peaks_valleys", roots=FileRoots.from_config(get_env_config().api)))
+
+    assert out["status"] == "error"
+    assert "close" in out["error"]
+
+
+def test_run_pattern_candlestick_requires_ohlc_columns(allow_runs: Path) -> None:
+    run_dir = allow_runs / "run_candle_cols"
+    arts = run_dir / "artifacts"
+    arts.mkdir(parents=True)
+    pd.DataFrame({"close": [1, 2, 3]}).to_csv(arts / "ohlcv_C.csv")
+
+    out = json.loads(run_pattern(str(run_dir), patterns="candlestick", roots=FileRoots.from_config(get_env_config().api)))
+
+    assert out["status"] == "error"
+    assert "open" in out["error"]
+
+
+def test_run_pattern_rejects_unknown_name_in_mixed_list(allow_runs: Path) -> None:
+    run_dir = allow_runs / "run_mixed"
+    arts = run_dir / "artifacts"
+    arts.mkdir(parents=True)
+    _write_ohlcv(arts / "ohlcv_OK.csv")
+
+    out = json.loads(run_pattern(str(run_dir), patterns="peaks_valleys,bogus", roots=FileRoots.from_config(get_env_config().api)))
+
+    assert out["status"] == "error"
+    assert "bogus" in out["error"]
+
+
+def test_run_pattern_ignores_ohlcv_symlink_outside_run_dir(allow_runs: Path, tmp_path_factory) -> None:
+    outside = tmp_path_factory.mktemp("outside")
+    _write_ohlcv(outside / "ohlcv_EVIL.csv")
+    run_dir = allow_runs / "run_link"
+    arts = run_dir / "artifacts"
+    arts.mkdir(parents=True)
+    (arts / "ohlcv_EVIL.csv").symlink_to(outside / "ohlcv_EVIL.csv")
+
+    out = json.loads(run_pattern(str(run_dir), patterns="peaks_valleys", roots=FileRoots.from_config(get_env_config().api)))
+
+    assert out["status"] == "error"
+    assert "No OHLCV" in out["error"]
+
+
+def test_run_pattern_trend_slope_with_exact_window_length(allow_runs: Path) -> None:
+    run_dir = allow_runs / "run_exact"
+    arts = run_dir / "artifacts"
+    arts.mkdir(parents=True)
+    pd.DataFrame(
+        {"close": [1.0, 2.0, 3.0]},
+        index=pd.date_range("2026-01-01", periods=3),
+    ).to_csv(arts / "ohlcv_EXACT.csv")
+
+    out = json.loads(run_pattern(str(run_dir), patterns="trend_slope", window=3, roots=FileRoots.from_config(get_env_config().api)))
+
+    assert out["status"] == "ok"
+    assert out["results"]["EXACT"]["trend_slope"]["mean_slope"] == pytest.approx(1.0)

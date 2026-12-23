@@ -12,6 +12,7 @@ vi.mock("@/lib/api", async () => {
       ...actual.api,
       getLiveAccounts: vi.fn(),
       commitMandate: vi.fn(),
+      getLiveStatus: vi.fn(),
     },
   };
 });
@@ -19,6 +20,7 @@ vi.mock("@/lib/api", async () => {
 const mocked = api as unknown as {
   getLiveAccounts: ReturnType<typeof vi.fn>;
   commitMandate: ReturnType<typeof vi.fn>;
+  getLiveStatus: ReturnType<typeof vi.fn>;
 };
 
 function proposal(broker: string): MandateProposal {
@@ -44,6 +46,7 @@ describe("MandateProposalCard account binding", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocked.commitMandate.mockResolvedValue({ mandate_id: "m1", consent_record_id: "cr1" });
+    mocked.getLiveStatus.mockResolvedValue({ brokers: [], global_halted: false });
   });
 
   it("requires the user to pick the account and commits it", async () => {
@@ -93,6 +96,66 @@ describe("MandateProposalCard account binding", () => {
 
     await waitFor(() => expect(mocked.commitMandate).toHaveBeenCalled());
     expect(mocked.commitMandate.mock.calls[0][0]).not.toHaveProperty("account_ref");
+  });
+
+  it("clears the committing state and collapses from live status when no SSE frame arrives", async () => {
+    mocked.getLiveAccounts.mockResolvedValue({
+      status: "ok",
+      broker: "ibkr",
+      account_selection_required: false,
+      accounts: [],
+    });
+    mocked.getLiveStatus.mockResolvedValue({
+      global_halted: false,
+      brokers: [
+        {
+          auth: { broker: "ibkr", oauth_token_present: true, is_live_broker: true },
+          runner: { broker: "ibkr", alive: false },
+          halted: false,
+          mandate: {
+            broker: "ibkr",
+            account_ref: "acct-1",
+            expires_at: "2999-01-01T00:00:00Z",
+            expired: false,
+            limits: { max_order_notional_usd: 250, max_trades_per_day: 2 },
+          },
+        },
+      ],
+    });
+    render(<MandateProposalCard proposal={proposal("ibkr")} onAdjust={() => undefined} />);
+
+    const dialog = openConfirm();
+    const confirm = within(dialog).getByRole("button", { name: i18n.t("mandate.confirmButton") });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+
+    expect(
+      await screen.findByText(i18n.t("mandate.mandateActive", { id: "#1" })),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("mandate.committing"))).toBeNull();
+  });
+
+  it("leaves the tiles usable after a successful commit when live status cannot be read", async () => {
+    mocked.getLiveAccounts.mockResolvedValue({
+      status: "ok",
+      broker: "ibkr",
+      account_selection_required: false,
+      accounts: [],
+    });
+    mocked.getLiveStatus.mockRejectedValue(new Error("offline"));
+    render(<MandateProposalCard proposal={proposal("ibkr")} onAdjust={() => undefined} />);
+
+    const dialog = openConfirm();
+    const confirm = within(dialog).getByRole("button", { name: i18n.t("mandate.confirmButton") });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(mocked.commitMandate).toHaveBeenCalled());
+    const tile = await screen.findByRole("button", {
+      name: i18n.t("mandate.commit", { label: "Steady" }),
+    });
+    expect(tile).toBeEnabled();
+    expect(screen.queryByText(i18n.t("mandate.committing"))).toBeNull();
   });
 
   it("keeps commit disabled when the account list cannot be read", async () => {

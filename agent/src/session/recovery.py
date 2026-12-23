@@ -52,7 +52,7 @@ def recover_interrupted_attempts(
                 session_id=attempt.session_id, role="assistant", content=summary,
                 linked_attempt_id=attempt.attempt_id,
             )
-            search_index.index_message(reply.session_id, reply.role, reply.content)
+        search_index.index_message(reply.session_id, reply.role, reply.content)
         if status == AttemptStatus.COMPLETED.value:
             attempt.mark_completed(summary=reply.content)
         elif status == AttemptStatus.CANCELLED.value:

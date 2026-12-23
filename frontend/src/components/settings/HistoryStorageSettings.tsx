@@ -1,10 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type HistoryJob, type HistoryPlan, type HistorySpec, type HistoryStorage, type ScanJob, type GatewayCapabilities } from "@/lib/api";
 
 const field = "rounded-md border bg-background px-3 py-2 text-sm min-w-0";
 const button = "rounded-md border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50";
 const mib = (bytes: number) => (bytes / 1024 ** 2).toFixed(1);
+const numberOrEmpty = (value: string): number | "" => {
+  if (value === "") return "";
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : "";
+};
 
 export function HistoryStorageSettings() {
   const { t } = useTranslation();
@@ -35,15 +40,18 @@ export function HistoryStorageSettings() {
   const [storage, setStorage] = useState<HistoryStorage | null>(null);
   const [scans, setScans] = useState<ScanJob[]>([]);
   const [jobs, setJobs] = useState<HistoryJob[]>([]);
-  const [quota, setQuota] = useState(256);
-  const [days, setDays] = useState(30);
+  const [quota, setQuota] = useState<number | "">(256);
+  const [days, setDays] = useState<number | "">(30);
+  const [loaded, setLoaded] = useState(false);
   const [codes, setCodes] = useState("601398.SH, 600519.SH");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [interval, setIntervalValue] = useState("5m");
   const [plan, setPlan] = useState<{ result: HistoryPlan; spec: HistorySpec } | null>(null);
+  const [pendingJobId, setPendingJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const seededRef = useRef(false);
   const refresh = async () => {
     const [nextStorage, nextJobs, nextScans] = await Promise.all([api.historyStorage(), api.historyJobs(), api.dataScans()]);
     setStorage(nextStorage);
@@ -60,8 +68,13 @@ export function HistoryStorageSettings() {
         if (!alive) return;
         setStorage(nextStorage); setJobs(nextJobs); setScans(nextScans);
         setConnectionError("");
+        if (!seededRef.current) {
+          seededRef.current = true;
+          setQuota(nextStorage.quota_bytes / 1024 ** 2);
+          setDays(nextStorage.retention_days);
+          setLoaded(true);
+        }
         if (!described) { const description = await api.dataCapabilities(); if (alive) { setCapabilities(description); described = true; } }
-        if (initial) { setQuota(nextStorage.quota_bytes / 1024 ** 2); setDays(nextStorage.retention_days); }
       } catch (e) { if (alive) setConnectionError(String(e)); }
       finally { if (alive) timer = setTimeout(() => void poll(), 5000); }
     };
@@ -73,12 +86,32 @@ export function HistoryStorageSettings() {
     try { await operation(); await refresh(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
+  const saveStorage = async () => {
+    if (!storage) return;
+    const quotaBytes = quota === "" ? storage.quota_bytes : quota * 1024 ** 2;
+    const retentionDays = days === "" ? storage.retention_days : days;
+    await api.saveHistoryStorage(quotaBytes, retentionDays);
+  };
+  const downloadPlan = async () => {
+    if (!plan) return;
+    await act(async () => {
+      let jobId = pendingJobId;
+      if (!jobId) {
+        const job = await api.createHistory(plan.spec);
+        jobId = job.id;
+        setPendingJobId(jobId);
+      }
+      await api.historyAction(jobId, "resume");
+      setPendingJobId(null);
+      setPlan(null);
+    });
+  };
   const states: Record<string, string> = {
     paused: t("history.paused"), waiting: t("history.queued"), queued: t("history.queued"), running: t("history.running"),
     complete: t("history.complete"), downloaded: t("history.downloaded"), failed: t("history.failed"),
     partial: t("history.scanPartial"), cancelled: t("history.scanCancelled"),
   };
-  const change = (set: (value: string) => void, value: string) => { set(value); setPlan(null); };
+  const change = (set: (value: string) => void, value: string) => { set(value); setPlan(null); setPendingJobId(null); };
   return <section className="rounded-xl border bg-card p-6 space-y-5" id="history-storage">
     <div><h2 className="text-lg font-medium">{t("history.title")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("history.description")}</p></div>
     {connectionError && <p role="alert" className="text-sm text-destructive">{connectionError}</p>}
@@ -88,15 +121,17 @@ export function HistoryStorageSettings() {
       <progress className="w-full h-2" max={storage.quota_bytes} value={storage.used_bytes + storage.reserved_bytes} aria-label={t("history.title")} />
     </div>}
     <div className="flex flex-wrap items-end gap-3">
-      <label className="grid gap-1 text-sm">{t("history.quota")}<input className={field} type="number" min="4" max="10240" value={quota} onChange={e => setQuota(Number(e.target.value))} /></label>
-      <label className="grid gap-1 text-sm">{t("history.retention")}<input className={field} type="number" min="1" max="365" value={days} onChange={e => setDays(Number(e.target.value))} /></label>
-      <button className={button} disabled={busy} onClick={() => void act(() => api.saveHistoryStorage(quota * 1024 ** 2, days))}>{t("history.save")}</button>
+      <label className="grid gap-1 text-sm">{t("history.quota")}<input className={field} type="number" min="4" max="10240" value={quota} onChange={e => setQuota(numberOrEmpty(e.target.value))} /></label>
+      <label className="grid gap-1 text-sm">{t("history.retention")}<input className={field} type="number" min="1" max="365" value={days} onChange={e => setDays(numberOrEmpty(e.target.value))} /></label>
+      <button className={button} disabled={busy || !loaded} onClick={() => void act(saveStorage)}>{t("history.save")}</button>
       <button className={button} disabled={busy} onClick={() => void act(api.pruneHistory)}>{t("history.clean")}</button>
     </div>
     <p className="text-xs text-muted-foreground">{t("history.cleanup")}</p>
     <form className="border-t pt-5 space-y-3" onSubmit={e => { e.preventDefault(); void act(async () => {
       const spec = { codes: codes.split(/[\s,]+/).filter(Boolean), start_date: start, end_date: end, interval, source };
-      setPlan({ spec, result: await api.planHistory(spec) });
+      const result = await api.planHistory(spec);
+      setPendingJobId(null);
+      setPlan({ spec, result });
     }); }}>
       <p className="text-sm text-muted-foreground">{t("history.support")}</p>
       {capabilities && <details className="text-sm">
@@ -128,7 +163,7 @@ export function HistoryStorageSettings() {
       <p className="text-sm">{t("history.plan", { chunks: plan.result.chunks, rows: plan.result.estimated_max_rows.toLocaleString(), size: mib(plan.result.estimated_uncompressed_bytes) })}</p>
       {Object.entries(plan.result.routes ?? {}).map(([symbol, route]) => <p key={symbol} className="text-xs break-words"><span className="font-mono">{symbol}</span> · {labels[route.market] ?? route.market}: {route.candidates.join(" → ")}</p>)}
       <p className="text-xs text-muted-foreground">{t("history.coverageHint")}</p>
-      <button className={button} disabled={busy} onClick={() => void act(async () => { const job = await api.createHistory(plan.spec); await api.historyAction(job.id, "resume"); setPlan(null); })}>{t("history.download")}</button>
+      <button className={button} disabled={busy} onClick={() => void downloadPlan()}>{t("history.download")}</button>
     </div>}
     <div className="divide-y">{jobs.map(job => <div key={job.id} className="py-3 flex flex-wrap items-center gap-3">
       <div className="min-w-0 flex-1 text-sm"><span className="font-mono">{job.spec?.codes.join(", ") ?? job.id.slice(0, 8)}</span> · {job.retry_at ? t("history.retrying", { seconds: Math.max(0, Math.ceil(job.retry_at - Date.now() / 1000)) }) : (states[job.state] ?? job.state)}{job.pinned ? ` · ${t("history.pinned")}` : ""}

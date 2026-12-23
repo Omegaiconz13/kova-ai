@@ -23,7 +23,8 @@ async function run() {
   try {
     assert.deepEqual(require("../dist/llm_providers.json"), providers);
     const names = [...new Set(providers.flatMap((p) => p.api_key_env ? [p.api_key_env] : [])),
-      "TUSHARE_TOKEN", "GILDATA_TOKEN"].filter((name) => name !== "ANTHROPIC_API_KEY");
+      "TUSHARE_TOKEN", "GILDATA_TOKEN", "ANTHROPIC_AUTH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
+      .filter((name) => name !== "ANTHROPIC_API_KEY");
     const expected = Object.fromEntries(names.map((name) => [name, `desktop-smoke-${name}-secret`]));
     await fs.mkdir(configDirectory, { recursive: true });
     await fs.writeFile(

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -223,10 +224,16 @@ def _parse_date_param(value: Any, default: datetime) -> datetime | None:
         return default
     if not isinstance(value, str):
         return None
+    text = value.strip()
+    if not re.fullmatch(r"\d{8}", text):
+        return None
     try:
-        return datetime.strptime(value.strip(), "%Y%m%d")
+        parsed = datetime.strptime(text, "%Y%m%d")
     except ValueError:
         return None
+    if f"{parsed.year:04d}{parsed.month:02d}{parsed.day:02d}" != text:
+        return None
+    return parsed
 
 
 def _clamp_limit(value: Any) -> int:

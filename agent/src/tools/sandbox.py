@@ -7,6 +7,9 @@ Backends: Seatbelt (``sandbox-exec``) on macOS; on Linux bubblewrap (``bwrap``),
 when bwrap cannot run. A container usually cannot give bwrap its namespaces (Docker's default
 seccomp profile refuses them), while Landlock needs no privilege at all: the command starts
 through ``landlock_exec.py``, which restricts itself and then execs it.
+
+A sandboxed command has no pseudo-terminal: ``/dev/pts`` is neither mounted nor writable, so
+pty allocation (for example ``script``) fails inside the sandbox.
 """
 
 from __future__ import annotations
@@ -36,6 +39,13 @@ _PROBE_TIMEOUT_SECONDS = 10
 #: The shared temporary directory every backend leaves writable (Seatbelt matches it resolved:
 #: /tmp is a symlink to /private/tmp on macOS).
 SHARED_TMP = Path("/tmp")
+
+#: Device files a sandboxed command may write; never the whole /dev tree or a directory.
+#: /dev/ptmx alone does not give a pty: /dev/pts is not writable, so no pty inside the sandbox.
+DEVICE_FILES = (
+    "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom",
+    "/dev/tty", "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/ptmx",
+)
 
 
 class SandboxUnavailableError(RuntimeError):
@@ -234,6 +244,10 @@ def enumerate_protected_runtime_paths(runtime_root: Path) -> tuple[Path, ...]:
         except (OSError, SyntaxError):
             continue
     protected.update(root.glob("*.json"))
+    protected.add(root / ".env")
+    protected.update(root.glob(".env*"))
+    agent_root = Path(__file__).resolve().parents[2]
+    protected.add(agent_root / ".env")
     return tuple(sorted(protected, key=lambda path: str(path)))
 
 
@@ -266,8 +280,9 @@ def build_landlock_spec(*, hidden: set[Path], writable: list[Path], network: boo
     else:
         granted.append(str(tmp))
     granted += [path for path in ("/dev/shm",) if Path(path).is_dir()]
-    return {"read": read, "read_dir": read_dir, "write": list(dict.fromkeys(granted)), "dev": ["/dev"],
-            "net": network, "env": env}
+    devices = [path for path in DEVICE_FILES if Path(path).exists()]
+    return {"read": read, "read_dir": read_dir, "write": list(dict.fromkeys(granted)),
+            "dev": devices, "net": network, "env": env}
 
 
 @dataclass(frozen=True)
@@ -506,8 +521,8 @@ class SandboxSettings:
         """The Landlock ruleset for one command, matching what Seatbelt allows.
 
         Everything is readable except the runtime root's credential paths; the workspace, /tmp
-        and /dev/shm (semaphores) are writable; files under /dev may be written; the network
-        follows ``network``. Landlock can only grant, so when a credential path lies inside /tmp
+        and /dev/shm (semaphores) are writable; the standard device files under /dev may be
+        written; the network follows ``network``. Landlock can only grant, so when a credential path lies inside /tmp
         (a runtime root there), /tmp is not granted and the command's TMPDIR moves into the
         workspace instead.
 

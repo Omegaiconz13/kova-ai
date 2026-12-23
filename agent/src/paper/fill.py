@@ -44,6 +44,8 @@ def size_allowed(instrument: Instrument, side: str, qty: int, held: int,
         minimum = step = hk_lot
     else:
         minimum = step = 1
+    if side == "sell" and qty > held:
+        return False
     if side == "sell" and (qty == held or qty == held % step):
         return True
     return qty >= minimum and qty % step == 0

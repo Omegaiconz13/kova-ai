@@ -37,6 +37,7 @@ class _FakeRunResult:
     stdout: str = ""
     stderr: str = ""
     artifacts: dict[str, Path] = field(default_factory=dict)
+    timed_out: bool = False
 
 
 @pytest.fixture()

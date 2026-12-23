@@ -42,12 +42,16 @@ class DeferredToolRegistry(ToolRegistry):
         self.register(LoadToolsTool(self))
         self.reset_exposure()
 
+    def _allowed(self, name: str) -> bool:
+        """Return whether a registered tool is not denied by the active policy."""
+        return name in self._tools and not self.policy.denies(name)
+
     def reset_exposure(self) -> None:
         """Start a new conversation with only the initial schemas exposed."""
         with self._lock:
             self._loaded = dict.fromkeys([
-                *(name for name in loading_policy()["initial_tools"] if name in self._tools),
-                "load_tools",
+                *(name for name in loading_policy()["initial_tools"] if self._allowed(name)),
+                *(["load_tools"] if self._allowed("load_tools") else []),
             ])
 
     def exposed_names(self) -> list[str]:
@@ -68,8 +72,9 @@ class DeferredToolRegistry(ToolRegistry):
             names: Names returned by exposed_names for the earlier turn.
         """
         with self._lock:
-            restored = dict.fromkeys(name for name in names if name in self._tools)
-            restored.setdefault("load_tools")
+            restored = dict.fromkeys(name for name in names if self._allowed(name))
+            if self._allowed("load_tools"):
+                restored.setdefault("load_tools")
             self._loaded = restored
 
     def request_definitions(self) -> list[dict[str, Any]]:
@@ -79,7 +84,7 @@ class DeferredToolRegistry(ToolRegistry):
             Unmodified tool schemas in exposure order.
         """
         with self._lock:
-            return [self._tools[name].to_openai_schema() for name in self._loaded]
+            return [self._tools[name].to_openai_schema() for name in self._loaded if self._allowed(name)]
 
     def catalog(self, budget_tokens: int | None = None) -> str:
         """List available tools for discovery at the most detail the budget allows.
@@ -166,8 +171,8 @@ class DeferredToolRegistry(ToolRegistry):
         declared = self._skill_tools(str((params or {}).get("name", "")))
         if not declared:
             return result
-        available = [tool for tool in declared if tool in self._tools]
-        unavailable = [tool for tool in declared if tool not in self._tools]
+        available = [tool for tool in declared if self._allowed(tool)]
+        unavailable = [tool for tool in declared if not self._allowed(tool)]
         if available:
             self.expose(available)
             payload["loaded_tools"] = available
@@ -189,7 +194,7 @@ class DeferredToolRegistry(ToolRegistry):
         """Split discoverable tools into built-in and external MCP tools."""
         builtin, external = [], []
         for name, tool in self._tools.items():
-            if name == "load_tools":
+            if name == "load_tools" or not self._allowed(name):
                 continue
             (external if _server_name(tool) else builtin).append(tool)
         return builtin, external
@@ -205,9 +210,10 @@ class DeferredToolRegistry(ToolRegistry):
         """
         if not isinstance(names, list) or not names or any(not isinstance(n, str) for n in names):
             return {"status": "error", "error": "names must be a non-empty list of exact tool names"}
-        unknown = [name for name in names if name not in self._tools]
+        unknown = [name for name in names if not self._allowed(name)]
         if unknown:
-            return {"status": "error", "unknown_tools": unknown, "available_tools": self.tool_names}
+            available = [name for name in self._tools if self._allowed(name)]
+            return {"status": "error", "unknown_tools": unknown, "available_tools": available}
         with self._lock:
             # Append new schemas so previously exposed definitions retain their
             # prefix/order for providers that cache common prompt prefixes.

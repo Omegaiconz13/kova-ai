@@ -12,6 +12,7 @@ from types import ModuleType
 from typing import Any
 from typing import TYPE_CHECKING
 
+from src.channels.utils import parse_bool
 from src.config.schema import ChannelsConfig
 
 if TYPE_CHECKING:
@@ -233,8 +234,8 @@ def _section_enabled(section: Any) -> bool:
     if section is None:
         return False
     if isinstance(section, Mapping):
-        return bool(section.get("enabled", False))
-    return bool(getattr(section, "enabled", False))
+        return parse_bool(section.get("enabled", False))
+    return parse_bool(getattr(section, "enabled", False))
 
 
 def _config_section(config: Any, name: str) -> Any:

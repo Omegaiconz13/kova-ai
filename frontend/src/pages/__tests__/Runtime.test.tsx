@@ -241,6 +241,29 @@ describe("Runtime page", () => {
     expect(await screen.findByText("45s")).toBeInTheDocument();
   });
 
+  it("derives mandate expiry and risk state from the same clock", async () => {
+    const baseStatus = makeStatus();
+    const expiresAt = new Date(Date.now() - 5_000).toISOString();
+    apiMock.getLiveStatus.mockResolvedValue(makeStatus({
+      brokers: [
+        {
+          ...baseStatus.brokers[0],
+          mandate: {
+            ...baseStatus.brokers[0].mandate!,
+            expires_at: expiresAt,
+            expired: false,
+          },
+        },
+      ],
+    }));
+
+    render(<Runtime />);
+
+    expect(await screen.findByText("expired")).toBeInTheDocument();
+    expect(screen.getByText("dormant")).toBeInTheDocument();
+    expect(screen.queryByText("runtime active")).not.toBeInTheDocument();
+  });
+
   it("shows exact missing Longbridge variable names without rendering secret inputs", async () => {
     apiMock.getLiveStatus.mockResolvedValue(makeLongbridgeStatus({
       configured: false,

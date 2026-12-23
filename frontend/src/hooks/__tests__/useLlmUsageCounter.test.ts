@@ -81,6 +81,43 @@ describe("useLlmUsageCounter", () => {
     expect(result.current.calls).toBe(3);
   });
 
+  it("counts two frames from the same iteration with different call_index values", () => {
+    const { result } = renderHook(() => useLlmUsageCounter());
+
+    act(() => result.current.record("A", 1, { ...DELTA_1, call_index: 1, purpose: "compaction" }));
+    act(() => result.current.record("A", 1, { ...DELTA_2, call_index: 2 }));
+
+    expect(result.current.input).toBe(300);
+    expect(result.current.output).toBe(130);
+    expect(result.current.calls).toBe(2);
+  });
+
+  it("counts relayed subagent frames by call_index and dedupes replays", () => {
+    const { result } = renderHook(() => useLlmUsageCounter());
+
+    act(() => result.current.record("A", 1, { ...DELTA_1, call_index: 1 }));
+    act(() => result.current.record("A", 1, { ...DELTA_2, call_index: 2 }));
+    act(() => result.current.record("A", 1, { ...DELTA_1, call_index: 1 }));
+    act(() => result.current.record("A", 1, { ...DELTA_1, call_index: 3, purpose: "subagent" }));
+    act(() => result.current.record("A", 1, { ...DELTA_1, call_index: 4, purpose: "subagent" }));
+
+    expect(result.current.input).toBe(500);
+    expect(result.current.output).toBe(230);
+    expect(result.current.calls).toBe(4);
+  });
+
+  it("falls back to iter when call_index is not a valid count", () => {
+    const { result } = renderHook(() => useLlmUsageCounter());
+
+    act(() => result.current.record("A", 1, { ...DELTA_1, call_index: "1" }));
+    act(() => result.current.record("A", 1, { ...DELTA_2, call_index: "1" }));
+    act(() => result.current.record("A", 2, { ...DELTA_2, call_index: Number.NaN }));
+
+    expect(result.current.input).toBe(300);
+    expect(result.current.output).toBe(130);
+    expect(result.current.calls).toBe(2);
+  });
+
   it("accumulates two records flushed in one batch without re-render", () => {
     const { result } = renderHook(() => useLlmUsageCounter());
 

@@ -48,7 +48,7 @@ class Principal:
     attributable: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
-        if not str(self.subject).strip():
+        if not isinstance(self.subject, str) or not self.subject.strip():
             raise ValueError("a principal must have a non-empty subject")
         object.__setattr__(
             self, "attributable", self.auth_method in ATTRIBUTABLE_AUTH_METHODS

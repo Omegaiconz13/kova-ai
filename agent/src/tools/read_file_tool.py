@@ -257,7 +257,6 @@ class ReadFileTool(FileBoundTool, BaseTool):
                 allowed_roots.append(run_root)
                 workspace = session_workspace_for_run(run_root, roots=self.roots)
                 if workspace is not None:
-                    workspace.mkdir(parents=True, exist_ok=True)
                     allowed_roots.append(workspace)
             except ValueError as exc:
                 return json.dumps(

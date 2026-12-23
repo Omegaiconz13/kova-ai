@@ -877,6 +877,7 @@
     "findings": "Ergebnis ansehen",
     "source": "Quelle",
     "interval": "Wartezeit (s)",
+    "operator": "Operator",
     "localHint": "local prüft nur abgeschlossene Aufgaben. Für API-Ereignisse eine andere Quelle angeben.",
     "value": "Schwelle",
     "title": "Aufgabeneingang",
@@ -2091,6 +2092,7 @@
     "loadingCharts": "Diagrammdaten werden geladen",
     "loadingSelectedChart": "Ausgewähltes Diagramm wird geladen...",
     "pickSymbolToLoad": "Wählen Sie ein Symbol, um Diagrammdaten zu laden.",
+    "chartLoadFailed": "Diagrammdaten konnten nicht geladen werden.",
     "equityDrawdown": "Equity & Drawdown",
     "noTrades": "Keine Trades aufgezeichnet.",
     "time": "Zeit",
@@ -2280,6 +2282,7 @@
     "delta": "Delta",
     "selectTwoRuns": "Wählen Sie zwei Durchläufe zum Vergleich ihrer Metriken.",
     "loadError": "Durchlaufdaten konnten nicht geladen werden. Bitte erneut versuchen.",
+    "retry": "Erneut versuchen",
     "totalReturn": "Gesamtrendite",
     "annualizedReturn": "Annualisierte Rendite",
     "sharpeRatio": "Sharpe Ratio",
@@ -2491,6 +2494,8 @@
       "return": "Rendite auf den Aktiennominalwert"
     },
     "comparison": {
+      "labelRequired": "Strategienamen dürfen nicht leer sein.",
+      "labelDuplicate": "Strategienamen müssen eindeutig sein.",
       "title": "Strategien vergleichen",
       "basis": "Optionspositionen speichern und dann zum Vergleich bearbeiten. Einstiegskurs, Aktienposition, Laufzeit und Gebühren sind gemeinsam. Die Rendite bezieht sich auf den Aktiennominalwert beim Einstieg; bei reinen Optionen fehlt dieser Nenner.",
       "current": "Aktuelle Strategie",
@@ -3131,6 +3136,7 @@
       "empty": "Der Verlauf beginnt nach der ersten vollständigen Aktualisierung"
     },
     "credentials": {
+      "unknownProfile": "Zugriff unbekannt",
       "title": "Verbindungen und Zugangsdaten",
       "readOnlyProfile": "Schreibgeschütztes Profil",
       "writableProfile": "Schreibfähiges Profil",
@@ -3168,6 +3174,9 @@
       "removeAccount": "Konto entfernen",
       "includeCash": "Bargeld dieses Kontos einbeziehen",
       "noAccounts": "Keine Konten ausgewählt",
+      "loading": "Kontoeinstellungen werden geladen…",
+      "loadError": "Kontoeinstellungen konnten nicht geladen werden.",
+      "retry": "Erneut versuchen",
       "addTitle": "Lokale schreibgeschützte Verbindung hinzufügen",
       "addHint": "Wählen Sie aus den bereits auf diesem Computer angelegten Verbindungen.",
       "openConnections": "Verbindungszentrale öffnen",
@@ -3542,6 +3551,7 @@
     "factor_audit": "Faktorverträge",
     "replay": "Aufgabenprüfung",
     "sourceRun": "Gespeicherter Lauf",
+    "sourceRunMissing": "Gespeicherter Lauf {{id}} ist nicht mehr verfügbar.",
     "chooseRun": "Lauf auswählen",
     "noRuns": "Schließen Sie einen Backtest ab, um gespeicherte Eingaben zu nutzen.",
     "feeLevels": "Multiplikatoren der Handelskosten",

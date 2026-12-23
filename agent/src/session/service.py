@@ -304,18 +304,6 @@ class SessionService:
         )
         return fork
 
-    def _maintenance_busy(self, session_id: str) -> bool:
-        """Return whether a turn or queued input makes maintenance unsafe."""
-        with self._inflight_lock:
-            if session_id in self._inflight:
-                return True
-        task = self._active_tasks.get(session_id)
-        return bool(
-            (task is not None and not task.done())
-            or session_id in self._active_loops
-            or self.pending_inputs.waiting(session_id)
-        )
-
     def set_project(self, session_id: str, project_id: Optional[str]) -> Optional[Dict[str, Any]]:
         """Attach a research project to an idle session, or detach it, between turns.
 
@@ -393,20 +381,29 @@ class SessionService:
         session = self.store.get_session(session_id)
         if session is None:
             raise ValueError(f"Session {session_id} not found")
-        if self._maintenance_busy(session_id):
+        try:
+            self._reserve_session(session_id)
+        except SessionBusyError:
             raise SessionBusyError(
                 "Cannot compact while a turn is running or queued input is waiting"
+            ) from None
+        try:
+            if self._maintenance_busy_besides_claim(session_id):
+                raise SessionBusyError(
+                    "Cannot compact while a turn is running or queued input is waiting"
+                )
+            compacted = await compact_history(
+                session, focus, runtime_for=self.runtime, runs_dir=Path(self.runs_dir),
+                compact=partial(compact_recorded_history, policy=self.policy), policy=self.policy,
             )
-        compacted = await compact_history(
-            session, focus, runtime_for=self.runtime, runs_dir=Path(self.runs_dir),
-            compact=partial(compact_recorded_history, policy=self.policy), policy=self.policy,
-        )
-        self.thread_events.sync(session_id)
-        self.event_bus.emit(
-            session_id,
-            "session.compacted",
-            {"summary": compacted.get("summary"), "seq": compacted.seq},
-        )
+            self.thread_events.sync(session_id)
+            self.event_bus.emit(
+                session_id,
+                "session.compacted",
+                {"summary": compacted.get("summary"), "seq": compacted.seq},
+            )
+        finally:
+            self._release_session(session_id)
         return {
             "session_id": session_id,
             "summary": compacted.get("summary") or "",
@@ -432,7 +429,7 @@ class SessionService:
             session_id: Session to delete.
 
         Returns:
-            True if a session directory existed and deletion was attempted, otherwise False.
+            True if the session directory was removed, otherwise False.
 
         Raises:
             SessionBusyError: If the session has an in-flight run.
@@ -440,9 +437,13 @@ class SessionService:
         with self._inflight_lock:
             if session_id in self._inflight:
                 raise SessionBusyError("Stop the active run before deleting its session")
-            # Retry stale index cleanup even if the session directory is gone.
-            self._search_index.remove_session(session_id)
-            deleted = self.store.delete_session(session_id)
+            deleted = self.store.delete_session(
+                session_id,
+                before_destroy=lambda: self._search_index.remove_session(session_id),
+            )
+            if not deleted:
+                # Retry stale index cleanup when the session directory is already gone.
+                self._search_index.remove_session(session_id)
             self._runtimes.discard(session_id)
             self.event_bus.clear(session_id)
             background = self._background_handles.pop(session_id, None)

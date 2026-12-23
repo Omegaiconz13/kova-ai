@@ -1,6 +1,7 @@
 """Read signals for existing legacy profiles."""
 
 import json
+from datetime import datetime
 from typing import Any
 
 from src.agent.tools import BaseTool, FileBoundTool
@@ -74,13 +75,21 @@ class ScanShadowSignalsTool(FileBoundTool, BaseTool):
             per_market = _int_arg(kwargs.get("per_market"), "per_market", 3)
         except ValueError as exc:
             return _err(str(exc))
+        target = kwargs.get("date") or None
+        if target is not None:
+            try:
+                datetime.strptime(str(target), "%Y-%m-%d")
+            except (TypeError, ValueError):
+                return _err("date must be an ISO YYYY-MM-DD string")
         try:
             profile = load_profile(shadow_id)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ValueError) as exc:
             return _err(str(exc))
 
-        target = kwargs.get("date") or None
-        signals = scan_today_signals(profile, target_date=target, per_market=per_market)
+        try:
+            signals = scan_today_signals(profile, target_date=target, per_market=per_market)
+        except ValueError as exc:
+            return _err(str(exc))
         return _ok(
             shadow_id=profile.shadow_id,
             target_date=target or "today",

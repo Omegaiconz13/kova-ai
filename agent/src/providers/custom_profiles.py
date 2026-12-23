@@ -147,10 +147,11 @@ class CustomProviderStore:
         Raises:
             ValueError: If the profile is unknown or its API key is missing.
         """
-        profile = self.get(profile_id)
-        payload = self._read()
-        payload["active_id"] = profile_id.strip().lower()
-        self._write(payload)
+        with STORE_LOCK:
+            profile = self.get(profile_id)
+            payload = self._read()
+            payload["active_id"] = profile_id.strip().lower()
+            self._write(payload)
         return {key: value for key, value in profile.items() if key != "api_key"}
 
     def _read(self) -> dict[str, Any]:
@@ -258,10 +259,13 @@ async def _perform_completion_test(*, base_url: str, model: str, api_key: str) -
         raise ValueError(f"Provider returned HTTP {exc.response.status_code}") from exc
     except httpx.ConnectError as exc:
         raise ValueError(f"Provider test failed: {exc}") from exc
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         raise ValueError("Provider test failed: endpoint did not return valid JSON") from exc
     try:
-        content = payload["choices"][0]["message"].get("content", "")
+        message = payload["choices"][0]["message"]
+        if not isinstance(message, dict):
+            raise TypeError("message must be an object")
+        content = message.get("content", "")
     except (KeyError, IndexError, TypeError) as exc:
         raise ValueError("Provider test failed: response had no chat completion") from exc
     if not isinstance(content, str) or not content.strip():

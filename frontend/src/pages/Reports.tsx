@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import {
@@ -31,25 +31,34 @@ export function Reports() {
   const [endDate, setEndDate] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("created_desc");
   const [error, setError] = useState<string | null>(null);
+  const requestGeneration = useRef(0);
 
   async function loadReports(mode: "initial" | "refresh" = "refresh") {
+    const generation = ++requestGeneration.current;
     if (mode === "initial") setLoading(true);
     else setRefreshing(true);
     setError(null);
     try {
       const list = await api.listRuns(REPORT_SCAN_LIMIT);
+      if (requestGeneration.current !== generation) return;
       setRuns(Array.isArray(list) ? list.filter(isBacktestReportRun) : []);
     } catch (err) {
+      if (requestGeneration.current !== generation) return;
       setRuns([]);
       setError(err instanceof Error ? err.message : t("reports.loadError"));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (requestGeneration.current === generation) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }
 
   useEffect(() => {
     void loadReports("initial");
+    return () => {
+      requestGeneration.current += 1;
+    };
   }, []);
 
   const statusOptions = useMemo(() => {
@@ -59,7 +68,7 @@ export function Reports() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const startMs = startDate ? Date.parse(startDate) : Number.NEGATIVE_INFINITY;
+    const startMs = startDate ? Date.parse(`${startDate}T00:00:00`) : Number.NEGATIVE_INFINITY;
     const endMs = endDate ? Date.parse(`${endDate}T23:59:59`) : Number.POSITIVE_INFINITY;
 
     return [...runs]
@@ -98,7 +107,7 @@ export function Reports() {
           <button
             type="button"
             onClick={() => void loadReports("refresh")}
-            disabled={refreshing}
+            disabled={refreshing || loading}
             className="inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium transition hover:bg-muted disabled:opacity-50"
           >
             {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
@@ -289,9 +298,14 @@ function isBacktestReportRun(run: RunListItem): boolean {
 
 function compareRuns(left: RunListItem, right: RunListItem, mode: SortMode): number {
   if (mode === "created_asc") return dateMs(left.created_at) - dateMs(right.created_at);
-  if (mode === "return_desc") return metric(right.total_return) - metric(left.total_return);
-  if (mode === "sharpe_desc") return metric(right.sharpe) - metric(left.sharpe);
+  if (mode === "return_desc") return compareMetricDesc(left.total_return, right.total_return);
+  if (mode === "sharpe_desc") return compareMetricDesc(left.sharpe, right.sharpe);
   return dateMs(right.created_at) - dateMs(left.created_at);
+}
+
+function compareMetricDesc(left: number | undefined, right: number | undefined): number {
+  const diff = metric(right) - metric(left);
+  return Number.isNaN(diff) ? 0 : diff;
 }
 
 function metric(value: number | undefined): number {

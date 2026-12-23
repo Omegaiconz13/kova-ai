@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
+import sqlite3
 
 import pytest
 from pydantic import ValidationError
@@ -122,7 +123,7 @@ def test_invalid_settings_refused(values):
 def test_corrupt_database_is_not_an_empty_budget(tmp_path):
     budget = _store(tmp_path)
     budget.path.write_bytes(b"not sqlite")
-    with pytest.raises(Exception):
+    with pytest.raises(sqlite3.DatabaseError, match="not a database"):
         budget.begin(DecisionSettings(), NOW)
 
 

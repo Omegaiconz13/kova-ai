@@ -52,6 +52,57 @@ logger = logging.getLogger(__name__)
 _NAME_SEGMENT_RE = re.compile(r"[^a-z0-9]+")
 _SCHEMA_COMPOSITION_KEYS = ("anyOf", "oneOf", "allOf")
 _LOCAL_ONLY_ARGUMENTS = {"run_dir"}
+#: Host environment variables a stdio MCP server may inherit. Everything else
+#: (API keys, broker credentials, tokens) must be set explicitly in the
+#: server's own ``env`` block.
+_STDIO_ENV_ALLOWLIST = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "LC_ALL",
+    "LC_CTYPE", "LC_MESSAGES", "TERM", "TMPDIR", "TEMP", "TMP", "PWD",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS", "NODE_OPTIONS", "NPM_CONFIG_PREFIX",
+    "VIRTUAL_ENV", "CONDA_PREFIX", "PYTHONIOENCODING",
+    "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "WINDIR",
+    "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "COMMONPROGRAMFILES",
+})
+_DROPPED_STDIO_ENV: set[tuple[str, tuple[str, ...]]] = set()
+_DROPPED_STDIO_ENV_LOCK = threading.Lock()
+
+
+def _stdio_env(server_name: str, server_config: MCPServerConfig) -> dict[str, str]:
+    """Build the allowlisted environment for a spawned stdio MCP server.
+
+    Non-allowlisted host variables are dropped, but their names are logged once
+    per server (never their values) so an operator can see why auth-inheriting
+    configs need an explicit ``env`` block.
+    """
+    explicit = dict(server_config.env or {})
+    explicit_names = {name.upper() for name in explicit}
+    env: dict[str, str] = {}
+    dropped: list[str] = []
+    for name, value in os.environ.items():
+        if name.upper() in _STDIO_ENV_ALLOWLIST:
+            env[name] = value
+        elif name.upper() not in explicit_names:
+            dropped.append(name)
+    env.update(explicit)
+    if dropped:
+        key = (server_name, tuple(sorted(dropped)))
+        with _DROPPED_STDIO_ENV_LOCK:
+            first = key not in _DROPPED_STDIO_ENV
+            if first:
+                _DROPPED_STDIO_ENV.add(key)
+        if first:
+            logger.info(
+                "Stdio MCP server %r did not inherit non-allowlisted environment variable(s): %s. "
+                "Set them in the server's env block if required.",
+                server_name, ", ".join(key[1]),
+            )
+    return env
+
+
 _TRANSIENT_ERROR_TOKENS = (
     "broken pipe",
     "connection closed",
@@ -235,8 +286,8 @@ def _make_cache_key(server_name: str, server_config: "MCPServerConfig") -> tuple
         server_name,
         str(server_config.type),
         server_config.command,
-        str(server_config.args or []),
-        str(sorted((server_config.env or {}).items())),
+        _fingerprint(str(list(server_config.args or []))),
+        _fingerprint(str(sorted((server_config.env or {}).items()))),
         str(sorted(server_config.enabled_tools or [])),
         str(sorted(server_config.readonly_tools or [])),
         _fingerprint(server_config.url or ""),
@@ -674,8 +725,7 @@ class MCPServerAdapter:
         transport_type = self.server_config.resolved_transport()
 
         if transport_type == "stdio":
-            env = os.environ.copy()
-            env.update(self.server_config.env)
+            env = _stdio_env(self.server_name, self.server_config)
             transport = StdioTransport(
                 command=self.server_config.command,
                 args=list(self.server_config.args),

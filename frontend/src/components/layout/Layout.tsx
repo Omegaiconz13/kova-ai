@@ -178,9 +178,13 @@ export function Layout() {
             ref={sessionsPanelRef}
             id="sidebar-sessions"
             aria-label={t("layout.sessions")}
-            className={cn("overflow-auto flex flex-col border-border/60", sessionsOpen
-              ? "fixed inset-y-0 start-12 z-40 w-[min(18rem,calc(100vw-3rem))] border-e bg-card shadow-xl"
-              : "flex-1 border-t mt-2 max-md:hidden")}
+            className={cn(
+              "overflow-auto flex flex-col border-border/60",
+              sessionsOpen
+                ? "fixed inset-y-0 start-12 z-40 w-[min(18rem,calc(100vw-3rem))] border-e bg-card shadow-xl"
+                : "flex-1 border-t mt-2 max-md:hidden",
+              sessionsOpen && !collapsed && "md:start-64",
+            )}
           >
             <div className="flex items-center justify-between px-4 py-2">
               <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">

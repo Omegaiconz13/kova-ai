@@ -78,9 +78,16 @@ class RunStateStore:
 
     @staticmethod
     def _write_json(path: Path, data: Any) -> None:
-        # Write + fsync so a crash can't leave a truncated/empty state.json.
+        # Write to a sibling temp file and atomically replace so a crash or
+        # concurrent writer can't leave a truncated/empty state.json.
         payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
-        with open(path, "wb") as f:
-            f.write(payload)
-            f.flush()
-            os.fsync(f.fileno())
+        tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            with open(tmp_path, "wb") as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, path)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise

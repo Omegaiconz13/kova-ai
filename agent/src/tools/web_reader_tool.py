@@ -5,6 +5,8 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import socket
+import threading
 from urllib.parse import urlsplit
 
 import requests
@@ -21,6 +23,112 @@ _JINA_PREFIX = "https://r.jina.ai/"
 _TIMEOUT = 30
 _MAX_LENGTH = 8000
 _CACHED_MARKER = "Warning: This is a cached snapshot"
+_DNS_TIMEOUT_SECONDS = 2.0
+_DNS_MAX_INFLIGHT = 4
+_DNS_INFLIGHT = threading.BoundedSemaphore(_DNS_MAX_INFLIGHT)
+_DNS_MAX_THREADS = 8
+_DNS_LIVE = 0
+_DNS_LIVE_LOCK = threading.Lock()
+_DNS_UNVERIFIED_PREFIX = "could not verify host"
+
+
+_INTERNAL_HOST_SUFFIXES = (
+    ".localhost", ".local", ".internal", ".home.arpa", ".lan",
+    ".intranet", ".corp", ".private", ".localdomain", ".arpa",
+)
+_INTERNAL_HOSTS = frozenset({"localhost", "metadata", "instance-data"})
+
+
+def _is_public_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Return whether an address is globally routable and not multicast."""
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return not (
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+        or address.is_unspecified
+        or not address.is_global
+    )
+
+
+def _resolve_addresses(
+    host: str,
+) -> tuple[list[ipaddress.IPv4Address | ipaddress.IPv6Address] | None, str]:
+    """Resolve ``host`` afresh with a bounded wait and bounded lookup threads.
+
+    Every call resolves the host again so a name that later rebinds to a
+    private address is refused. A timed-out lookup returns its permit so a
+    hanging resolver cannot disable later reads, while the live-thread cap
+    stops abandoned lookups from accumulating without bound.
+
+    Args:
+        host: Normalized hostname to resolve.
+
+    Returns:
+        ``(addresses, "")`` on success, or ``(None, reason)`` when the lookup
+        fails, times out, or returns no addresses.
+    """
+    global _DNS_LIVE
+    if not _DNS_INFLIGHT.acquire(timeout=_DNS_TIMEOUT_SECONDS):
+        return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup timed out"
+    with _DNS_LIVE_LOCK:
+        if _DNS_LIVE >= _DNS_MAX_THREADS:
+            _DNS_INFLIGHT.release()
+            return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup timed out"
+        _DNS_LIVE += 1
+    outcome: dict[str, object] = {}
+    permit_lock = threading.Lock()
+    permit_held = True
+
+    def release_permit() -> None:
+        nonlocal permit_held
+        with permit_lock:
+            if not permit_held:
+                return
+            permit_held = False
+        _DNS_INFLIGHT.release()
+
+    def lookup() -> None:
+        global _DNS_LIVE
+        try:
+            infos = socket.getaddrinfo(host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+        except OSError:
+            outcome["failed"] = True
+            return
+        finally:
+            release_permit()
+            with _DNS_LIVE_LOCK:
+                _DNS_LIVE -= 1
+        resolved: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+        for info in infos:
+            try:
+                resolved.append(ipaddress.ip_address(str(info[4][0]).split("%", 1)[0]))
+            except ValueError:
+                continue
+        outcome["addresses"] = resolved
+
+    thread = threading.Thread(target=lookup, name="read-url-dns", daemon=True)
+    try:
+        thread.start()
+    except RuntimeError:
+        release_permit()
+        with _DNS_LIVE_LOCK:
+            _DNS_LIVE -= 1
+        return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup failed"
+    thread.join(_DNS_TIMEOUT_SECONDS)
+    if thread.is_alive():
+        release_permit()
+        return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup timed out"
+    if outcome.get("failed"):
+        return None, f"{_DNS_UNVERIFIED_PREFIX}: DNS lookup failed"
+    addresses = outcome.get("addresses")
+    if not isinstance(addresses, list) or not addresses:
+        return None, f"{_DNS_UNVERIFIED_PREFIX}: no addresses resolved"
+    return addresses, ""
 
 
 def _url_allowed(url: str) -> tuple[bool, str]:
@@ -38,24 +146,28 @@ def _url_allowed(url: str) -> tuple[bool, str]:
         return False, "target URL is not allowed"
 
     host = parsed.hostname.rstrip(".").lower()
-    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+    if not host or "%" in host:
+        return False, "target URL is not allowed"
+    if host in _INTERNAL_HOSTS or any(host.endswith(suffix) for suffix in _INTERNAL_HOST_SUFFIXES):
         return False, "target URL is not allowed"
 
     ip_host = host.split("%", 1)[0]
     try:
         ip = ipaddress.ip_address(ip_host)
     except ValueError:
+        try:
+            ip = ipaddress.IPv4Address(socket.inet_aton(ip_host))
+        except OSError:
+            ip = None
+    if ip is not None:
+        if not _is_public_address(ip):
+            return False, "target URL is not allowed"
         return True, ""
 
-    if (
-        ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_multicast
-        or ip.is_reserved
-        or ip.is_unspecified
-        or not ip.is_global
-    ):
+    addresses, error = _resolve_addresses(host)
+    if addresses is None:
+        return False, error
+    if any(not _is_public_address(address) for address in addresses):
         return False, "target URL is not allowed"
     return True, ""
 

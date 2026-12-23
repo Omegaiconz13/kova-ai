@@ -104,7 +104,7 @@ export function PersonalStrategy() {
                       " / " +
                       (q.actual ?? 0) +
                       " · p = " +
-                      q.p?.toPrecision(3)}{" "}
+                      (q.p == null ? "—" : q.p.toPrecision(3))}{" "}
                   {q.f1 != null && " · F1 " + pct(q.f1)}
                   {!q.passed && t("paper.insufficient")}
                 </span>

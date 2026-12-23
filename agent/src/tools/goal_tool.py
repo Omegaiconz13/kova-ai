@@ -134,10 +134,33 @@ class _GoalToolBase(FileBoundTool, BaseTool):
         self._default_session_id = default_session_id
         self._store = store or GoalStore()
         self._event_callback = event_callback
+        if str(default_session_id or "").strip():
+            self.parameters = {
+                **self.parameters,
+                "properties": {
+                    key: value
+                    for key, value in (self.parameters.get("properties") or {}).items()
+                    if key != "session_id"
+                },
+            }
 
     def _session_id(self, kwargs: dict[str, Any]) -> str | None:
-        value = str(kwargs.get("session_id") or self._default_session_id or "").strip()
-        return value or None
+        bound = str(self._default_session_id or "").strip()
+        supplied = str(kwargs.get("session_id") or "").strip()
+        if bound:
+            if supplied and supplied != bound:
+                raise ValueError("session_id is host-bound; omit it")
+            return bound
+        return supplied or None
+
+    def _resolve_session(self, kwargs: dict[str, Any]) -> tuple[str | None, str | None]:
+        try:
+            session_id = self._session_id(kwargs)
+        except ValueError as exc:
+            return None, _json_error(str(exc))
+        if not session_id:
+            return None, _json_error("session_id is required")
+        return session_id, None
 
     def _emit(self, event_type: str, data: dict[str, Any]) -> None:
         """Best-effort host event emission for goal mutations."""
@@ -201,9 +224,9 @@ class StartResearchGoalTool(_GoalToolBase):
         Returns:
             JSON envelope with the goal snapshot or an error.
         """
-        session_id = self._session_id(kwargs)
-        if not session_id:
-            return _json_error("session_id is required")
+        session_id, session_error = self._resolve_session(kwargs)
+        if session_error:
+            return session_error
 
         try:
             criteria = _coerce_string_list(kwargs.get("criteria")) or default_goal_criteria()
@@ -294,9 +317,9 @@ class UpdateResearchGoalStatusTool(_GoalToolBase):
         Returns:
             JSON envelope with the updated goal snapshot or an error.
         """
-        session_id = self._session_id(kwargs)
-        if not session_id:
-            return _json_error("session_id is required")
+        session_id, session_error = self._resolve_session(kwargs)
+        if session_error:
+            return session_error
         try:
             snapshot = self._store.get_current_snapshot(session_id)
             goal_id = str(kwargs.get("goal_id") or "").strip()
@@ -362,9 +385,9 @@ class UpdateResearchGoalTool(_GoalToolBase):
         Returns:
             JSON envelope with the updated goal snapshot or an error.
         """
-        session_id = self._session_id(kwargs)
-        if not session_id:
-            return _json_error("session_id is required")
+        session_id, session_error = self._resolve_session(kwargs)
+        if session_error:
+            return session_error
         objective = kwargs.get("objective")
         ui_summary = kwargs.get("ui_summary")
         if objective is None and ui_summary is None:
@@ -420,9 +443,9 @@ class GetResearchGoalTool(_GoalToolBase):
         Returns:
             JSON envelope with the current goal snapshot or a not_found error.
         """
-        session_id = self._session_id(kwargs)
-        if not session_id:
-            return _json_error("session_id is required")
+        session_id, session_error = self._resolve_session(kwargs)
+        if session_error:
+            return session_error
         try:
             snapshot = self._store.get_current_snapshot(session_id)
         except ValueError as exc:
@@ -510,9 +533,9 @@ class AddGoalEvidenceTool(_GoalToolBase):
         Returns:
             JSON envelope with the evidence row and updated snapshot.
         """
-        session_id = self._session_id(kwargs)
-        if not session_id:
-            return _json_error("session_id is required")
+        session_id, session_error = self._resolve_session(kwargs)
+        if session_error:
+            return session_error
         try:
             snapshot = self._store.get_current_snapshot(session_id)
             if snapshot is None:

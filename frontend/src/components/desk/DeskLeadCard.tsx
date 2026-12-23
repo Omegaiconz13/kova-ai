@@ -20,7 +20,7 @@ export function DeskLeadCard({ runId, title }: { runId: string; title?: string }
     try { return localStorage.getItem(continuationKey) || runId; } catch { return runId; }
   });
   const [run, setRun] = useState<DeskLeadRun>();
-  const [terminalStatus, setTerminalStatus] = useState<"failed" | "cancelled">();
+  const [terminalStatus, setTerminalStatus] = useState<"complete" | "failed" | "cancelled">();
   const [retrying, setRetrying] = useState(false);
   const [capabilities, setCapabilities] = useState({ resume: true, retry: true });
   const [retryError, setRetryError] = useState<DeskErrorKey>();
@@ -30,7 +30,7 @@ export function DeskLeadCard({ runId, title }: { runId: string; title?: string }
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const detail = await api.getSwarmRun(encodeURIComponent(activeId));
+        const detail = await api.getSwarmRun(activeId);
         if (!active) return;
         setCapabilities({ resume: detail.can_resume !== false, retry: detail.can_retry !== false });
         const next = detail.lead as DeskLeadRun | undefined;
@@ -38,8 +38,8 @@ export function DeskLeadCard({ runId, title }: { runId: string; title?: string }
           setRun(next);
           if (next.status !== "pending" && next.status !== "running") return;
         }
-        if (detail.status === "failed" || detail.status === "cancelled") {
-          setTerminalStatus(detail.status);
+        if (detail.status === "completed" || detail.status === "failed" || detail.status === "cancelled") {
+          setTerminalStatus(detail.status === "completed" ? "complete" : detail.status);
           return;
         }
       } catch {
@@ -55,7 +55,7 @@ export function DeskLeadCard({ runId, title }: { runId: string; title?: string }
     setRetrying(true);
     setRetryError(undefined);
     try {
-      const next = await api.retrySwarmRun(encodeURIComponent(activeId), resume);
+      const next = await api.retrySwarmRun(activeId, resume);
       try { localStorage.setItem(continuationKey, next.id); } catch { /* Storage may be unavailable. */ }
       setRun(undefined);
       setTerminalStatus(undefined);

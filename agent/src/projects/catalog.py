@@ -485,7 +485,10 @@ class StrategyCatalog:
             return _error(
                 f"unknown regime {regime!r}; valid regimes: {', '.join(REGIMES)}"
             )
-        if min_evidence_quality != "any" and min_evidence_quality not in QUALITY_ORDER:
+        if not isinstance(min_evidence_quality, str) or (
+            min_evidence_quality != "any"
+            and min_evidence_quality not in QUALITY_ORDER
+        ):
             return _error(
                 "min_evidence_quality must be one of "
                 f"{', '.join(sorted(QUALITY_ORDER))} or 'any'"

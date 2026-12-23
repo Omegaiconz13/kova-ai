@@ -18,6 +18,8 @@ bypass).
 
 from __future__ import annotations
 
+import math
+
 from src.live.enforcement import OrderIntent
 from src.live.mandate.model import InstrumentType
 
@@ -108,7 +110,7 @@ def extract_order_intent(remote_name: str, kwargs: dict) -> OrderIntent | None:
     # or the audit records as an infinite notional.
     if _LIMIT_PRICE_KEY in kwargs:
         limit_price = _first_positive_float(kwargs, (_LIMIT_PRICE_KEY,))
-        if limit_price is None or limit_price == float("inf"):
+        if limit_price is None:
             return None
     else:
         limit_price = None
@@ -178,7 +180,7 @@ def _first_positive_float(kwargs: dict, keys: tuple[str, ...]) -> float | None:
                 value = float(kwargs[key])
             except (TypeError, ValueError):
                 return None
-            if value != value or value <= 0:  # NaN or non-positive
+            if not math.isfinite(value) or value <= 0:  # NaN/inf or non-positive
                 return None
             return value
     return None

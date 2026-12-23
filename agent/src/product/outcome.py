@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from src.kernel.contracts import LLMRuntimeSnapshot
+from src.product.tool_results import ARCHIVE_MANIFEST
 from src.providers.response import reported_model_source
+from src.tools.path_utils import is_runtime_path
 from src.providers.content_filter import (
     MAX_CONSECUTIVE_CONTENT_FILTER_SKIPS,
     compute_content_filter_warnings,
@@ -188,6 +191,68 @@ def build_result_dict(
     return result
 
 
+_END_RECORD_LOCK = "_end_record_lock"
+_END_RECORD_WRITTEN = "_end_record_written"
+
+
+def end_record_lock(activity) -> threading.Lock:
+    """Return the lock that serializes terminal end-record writes for an activity."""
+    lock = getattr(activity, _END_RECORD_LOCK, None)
+    if lock is None:
+        lock = threading.Lock()
+        setattr(activity, _END_RECORD_LOCK, lock)
+    return lock
+
+
+def prepare_end_record(activity) -> None:
+    """Reset end-record coordination for a new turn on an activity tracker."""
+    end_record_lock(activity)
+    setattr(activity, _END_RECORD_WRITTEN, False)
+
+
+def end_record_written(activity) -> bool:
+    """Return whether a terminal end record was already written for this turn."""
+    written = getattr(activity, _END_RECORD_WRITTEN, None)
+    if written is None:
+        return activity.stall_reason is not None
+    return bool(written)
+
+
+def mark_end_record_written(activity) -> None:
+    """Record that this caller wrote the turn's terminal end record."""
+    setattr(activity, _END_RECORD_WRITTEN, True)
+
+
+def _fresh_output_written(run_dir: Path, run_started_wall: float) -> bool:
+    """Return whether this turn wrote output evidence into its run directory.
+
+    Archive copies preserve source mtimes, so the fresh manifest written beside
+    them establishes that the archived output belongs to this turn.
+    """
+    artifacts = run_dir / "artifacts"
+
+    def fresh(path: Path) -> bool:
+        try:
+            return path.stat().st_mtime >= run_started_wall
+        except OSError:
+            return False
+
+    if fresh(artifacts / "metrics.csv") or fresh(run_dir / ARCHIVE_MANIFEST):
+        return True
+    try:
+        for path in artifacts.rglob("*"):
+            if is_runtime_path(path.relative_to(run_dir).as_posix()):
+                continue
+            try:
+                if path.is_file() and path.stat().st_mtime >= run_started_wall:
+                    return True
+            except OSError:
+                continue
+    except OSError:
+        return False
+    return False
+
+
 def finish_outcome(state, *, iterations, activity, runtime, max_iterations, budget_reason, waiting_user, pending_write):
     """Commit the terminal status and event before the recorder flushes the turn.
 
@@ -206,39 +271,46 @@ def finish_outcome(state, *, iterations, activity, runtime, max_iterations, budg
     """
     run_dir = state.run_dir
     state_store = state.state_store
-    outcome = resolve_final_status(
-        OutcomeInputs(
-            stall_reason=activity.stall_reason,
-            cancelled=activity.cancel.is_set(),
-            no_progress_reason=state.no_progress_reason,
-            content_filter_circuit_breaker=state.content_filter_circuit_breaker,
-            has_output=(run_dir / "artifacts" / "metrics.csv").exists() or bool(state.final_content),
-            released_fallback=state.released_fallback,
-            released_fallback_reason=state.released_fallback_reason,
-            pending_write_directive=lambda: pending_write(
-                state.user_message, state.run_started_wall
-            ),
-            empty_model_response_iter=state.empty_model_response_iter,
-            empty_response_provider=runtime.provider,
-            empty_response_model=runtime.configured_model or "(unset)",
-            max_iterations=max_iterations,
-            budget_reason=budget_reason,
-            answer_released=bool(state.final_content),
-            truncation_reason=state.truncation_reason,
-            waiting_user=waiting_user,
+    with end_record_lock(activity):
+        has_output = (
+            _fresh_output_written(run_dir, state.run_started_wall)
+            or bool(state.final_content)
         )
-    )
-    final_reason = outcome.reason
-    if outcome.mark == "cancelled":
-        state_store.mark_cancelled(run_dir, final_reason or "cancelled by user")
-    elif outcome.mark == "failure":
-        state_store.mark_failure(run_dir, final_reason or "")
-    elif outcome.mark == "success":
-        state_store.mark_success(run_dir)
-    if outcome.mark == "success" and outcome.degraded and final_reason and not state.released_fallback:
-        state.released_fallback = True
+        outcome = resolve_final_status(
+            OutcomeInputs(
+                stall_reason=activity.stall_reason,
+                cancelled=activity.cancel.is_set(),
+                no_progress_reason=state.no_progress_reason,
+                content_filter_circuit_breaker=state.content_filter_circuit_breaker,
+                has_output=has_output,
+                released_fallback=state.released_fallback,
+                released_fallback_reason=state.released_fallback_reason,
+                pending_write_directive=lambda: pending_write(
+                    state.user_message, state.run_started_wall
+                ),
+                empty_model_response_iter=state.empty_model_response_iter,
+                empty_response_provider=runtime.provider,
+                empty_response_model=runtime.configured_model or "(unset)",
+                max_iterations=max_iterations,
+                budget_reason=budget_reason,
+                answer_released=bool(state.final_content),
+                truncation_reason=state.truncation_reason,
+                waiting_user=waiting_user,
+            )
+        )
+        final_reason = outcome.reason
+        if outcome.mark == "cancelled":
+            state_store.mark_cancelled(run_dir, final_reason or "cancelled by user")
+        elif outcome.mark == "failure":
+            state_store.mark_failure(run_dir, final_reason or "")
+        elif outcome.mark == "success":
+            state_store.mark_success(run_dir)
+        if outcome.mark == "success" and outcome.degraded and final_reason and not state.released_fallback:
+            state.released_fallback = True
 
-    state.trace.write(build_end_event(outcome, activity.iteration, iterations))
+        if not end_record_written(activity):
+            state.trace.write(build_end_event(outcome, activity.iteration, iterations))
+            mark_end_record_written(activity)
     record_turn = getattr(state.context, "record_turn", None)
     if record_turn is not None and getattr(state.trace, "background_wake", False) is not True:
         record_turn(state.user_message, status=outcome.status, session_id=state.session_id,

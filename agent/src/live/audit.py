@@ -127,6 +127,7 @@ LiveActionKind = Literal[
     "breach",
     "halt_tripped",
     "halt_cleared",
+    "tick_completed",
 ]
 
 #: Canonical outcomes (SPEC §5).
@@ -174,7 +175,7 @@ class LiveActionEvent:
     Attributes:
         kind: The live-action kind (``order_placed`` | ``order_rejected`` |
             ``mandate_committed`` | ``breach`` | ``halt_tripped`` |
-            ``halt_cleared``).
+            ``halt_cleared`` | ``tick_completed``).
         session_id: Originating session id.
         outcome: Action outcome (``accepted`` | ``filled`` | ``rejected`` |
             ``error`` | ``blocked``).

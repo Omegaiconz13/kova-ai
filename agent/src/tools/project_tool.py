@@ -448,6 +448,9 @@ class ProjectWriteTool(FileBoundTool, BaseTool):
             "manifest_path": {"type": "string", "description": "Evidence manifest; give this or runs"},
             "evidence_scope": {"type": "string", "enum": ["strategies", "all"],
                                "description": "strategies replaces named rows; all rebuilds"},
+            "allow_empty": {"type": "boolean", "description": (
+                "refresh_evidence: allow an empty rebuild with evidence_scope=all to clear the cache "
+                "(default false keeps rows)")},
             "reason": {"type": "string", "description": "Why an idea is disabled"},
             "dry_run": {"type": "boolean", "description": "Scan without applying"},
         },
@@ -903,6 +906,7 @@ class ProjectWriteTool(FileBoundTool, BaseTool):
             manifest_path=_text(kwargs, "manifest_path"),
             runs=runs,
             scope=kwargs.get("evidence_scope") or ("strategies" if item_id else "all"),
+            allow_empty=_bool(kwargs, "allow_empty", False),
             evidence_store=self._evidence_store(),
         )
         return json.dumps(result, ensure_ascii=False, default=str)
@@ -937,5 +941,5 @@ class ProjectWriteTool(FileBoundTool, BaseTool):
             project_id = project_id or turn.project_id
             self._check_target(project_id)
         result = scan(self.store, universe=_text(kwargs, "universe"), kind=kwargs.get("kind"),
-                      project_id=project_id, dry_run=_bool(kwargs, "dry_run", False))
+                      project_id=project_id, dry_run=_bool(kwargs, "dry_run", False), source=self.source)
         return _ok(**result)

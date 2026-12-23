@@ -839,6 +839,7 @@
     "findings": "Sonuçları gör",
     "source": "Kaynak",
     "interval": "Bekleme (sn)",
+    "operator": "Operatör",
     "localHint": "local yalnızca biten görevleri denetler. API olayları için farklı bir kaynak adı kullanın.",
     "value": "Eşik",
     "title": "Görev kutusu",
@@ -2053,6 +2054,7 @@
     "loadingCharts": "Grafik verileri yükleniyor",
     "loadingSelectedChart": "Seçili grafik yükleniyor…",
     "pickSymbolToLoad": "Grafik verilerini yüklemek için sembol seçin.",
+    "chartLoadFailed": "Grafik verileri yüklenemedi.",
     "equityDrawdown": "Hesap değeri ve zirveden düşüş",
     "noTrades": "Kayıtlı işlem yok.",
     "time": "Zaman",
@@ -2242,6 +2244,7 @@
     "delta": "Delta",
     "selectTwoRuns": "Ölçümleri karşılaştırmak için iki çalışma seçin.",
     "loadError": "Çalışma verileri yüklenemedi. Yeniden deneyin.",
+    "retry": "Tekrar Dene",
     "totalReturn": "Toplam getiri",
     "annualizedReturn": "Yıllıklandırılmış getiri",
     "sharpeRatio": "Sharpe oranı",
@@ -2453,6 +2456,8 @@
       "return": "Hisse nominal tutarı üzerinden getiri"
     },
     "comparison": {
+      "labelRequired": "Strateji adları boş olamaz.",
+      "labelDuplicate": "Strateji adları birbirinden farklı olmalıdır.",
       "title": "Stratejileri karşılaştır",
       "basis": "Bacakları kaydedip karşılaştırmak için düzenleyin. Güncel giriş fiyatı, hisse pozisyonu, vade ve ücretler ortaktır. Getiri girişteki hisse nominal değerine oranlanır; yalnız opsiyonlarda bu payda yoktur.",
       "current": "Mevcut strateji",
@@ -3093,6 +3098,7 @@
       "empty": "Geçmiş, eksiksiz bir yenilemeden sonra başlar"
     },
     "credentials": {
+      "unknownProfile": "Erişim bilinmiyor",
       "title": "Bağlantılar ve kimlik bilgileri",
       "readOnlyProfile": "Salt okunur profil",
       "writableProfile": "Yazma yetkili profil",
@@ -3130,6 +3136,9 @@
       "removeAccount": "Hesabı kaldır",
       "includeCash": "Bu hesabın nakdini dahil et",
       "noAccounts": "Seçili hesap yok",
+      "loading": "Hesap ayarları yükleniyor…",
+      "loadError": "Hesap ayarları yüklenemedi.",
+      "retry": "Yeniden dene",
       "addTitle": "Yerel salt okunur bağlantı ekle",
       "addHint": "Bu bilgisayarda önceden oluşturulmuş bağlantılardan seçin.",
       "openConnections": "Bağlantı merkezini aç",
@@ -3542,6 +3551,7 @@
     "factor_audit": "Faktör sözleşmeleri",
     "replay": "Görev doğrulama",
     "sourceRun": "Kaydedilmiş çalışma",
+    "sourceRunMissing": "Kaydedilmiş çalışma {{id}} artık kullanılamıyor.",
     "chooseRun": "Çalışma seçin",
     "noRuns": "Kaydedilmiş girdileri kullanmak için bir geriye dönük test tamamlayın.",
     "feeLevels": "İşlem gideri çarpanları",

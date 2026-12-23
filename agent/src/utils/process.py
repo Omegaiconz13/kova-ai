@@ -7,10 +7,13 @@ import os
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _ERROR_ACCESS_DENIED = 5
 _STILL_ACTIVE = 259
+_MAX_PID = 2**32 - 1 if os.name == "nt" else 2**31 - 1
 
 
 def pid_is_running(pid: int) -> bool:
     """Return whether a process with this ID is still running.
+
+    Non-positive, non-integer and out-of-range IDs are never live processes.
 
     ``os.kill(pid, 0)`` is only a liveness probe on POSIX. On Windows signal 0
     is ``CTRL_C_EVENT``: for a process that has exited it raises ``OSError``
@@ -18,6 +21,13 @@ def pid_is_running(pid: int) -> bool:
     not a process group in the caller's console, Python 3.11 falls through to
     ``TerminateProcess`` and ends the very process it was meant to check.
     """
+    if (
+        not isinstance(pid, int)
+        or isinstance(pid, bool)
+        or pid <= 0
+        or pid > _MAX_PID
+    ):
+        return False
     if os.name != "nt":
         try:
             os.kill(pid, 0)

@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { OptionLeg, PayoffAlternative, PayoffComparison } from "@/lib/options";
+import { payoffLabelErrors, type OptionLeg, type PayoffAlternative, type PayoffComparison } from "@/lib/options";
 
 /** Keep named leg sets; all calculations and comparisons come from the server. */
 export function PayoffComparisons({ label, alternatives, legs, comparisons, onChange }: {
@@ -20,24 +20,34 @@ export function PayoffComparisons({ label, alternatives, legs, comparisons, onCh
     onChange(label, [...alternatives, { label: name, legs: legs.map((leg) => ({ ...leg })) }]);
   };
   const percent = (value: number | undefined) => value == null ? "—" : `${(value * 100).toFixed(2)}%`;
+  const errors = payoffLabelErrors(label, alternatives);
+  const labelMessage = (error: "empty" | "duplicate") =>
+    t(`options.comparison.${error === "empty" ? "labelRequired" : "labelDuplicate"}`);
+  const labelsValid = errors.current === null && errors.alternatives.every((error) => error === null);
   return (
     <section className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
       <h2 className="text-sm font-semibold">{t("options.comparison.title")}</h2>
       <p className="my-2 text-xs text-muted-foreground">{t("options.comparison.basis")}</p>
-      <label className="flex items-center gap-2 text-sm">
-        {t("options.comparison.current")}
-        <input className="rounded border bg-background px-2 py-1" value={label}
-          onChange={(event) => onChange(event.target.value, alternatives)} />
-      </label>
-      <button className="my-2 rounded border px-3 py-1 text-sm disabled:opacity-50" disabled={alternatives.length >= 5 || !legs.length} onClick={save}>
+      <div className="flex flex-col gap-1">
+        <label className="flex items-center gap-2 text-sm">
+          {t("options.comparison.current")}
+          <input className="rounded border bg-background px-2 py-1" value={label}
+            onChange={(event) => onChange(event.target.value, alternatives)} />
+        </label>
+        {errors.current && <p role="alert" className="text-xs text-danger">{labelMessage(errors.current)}</p>}
+      </div>
+      <button className="my-2 rounded border px-3 py-1 text-sm disabled:opacity-50" disabled={alternatives.length >= 5 || !legs.length || !labelsValid} onClick={save}>
         {t("options.comparison.save")}
       </button>
       <ul className="space-y-1">
-        {alternatives.map((item, index) => <li key={index} className="flex items-center gap-2">
-          <input className="rounded border bg-background px-2 py-1 text-sm"
-            aria-label={t("options.comparison.saved", { index: index + 1 })} value={item.label}
-            onChange={(event) => onChange(label, alternatives.map((entry, i) => i === index ? { ...entry, label: event.target.value } : entry))} />
-          <button className="text-sm text-muted-foreground" onClick={() => onChange(label, alternatives.filter((_, i) => i !== index))}>{t("options.comparison.remove")}</button>
+        {alternatives.map((item, index) => <li key={index} className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <input className="rounded border bg-background px-2 py-1 text-sm"
+              aria-label={t("options.comparison.saved", { index: index + 1 })} value={item.label}
+              onChange={(event) => onChange(label, alternatives.map((entry, i) => i === index ? { ...entry, label: event.target.value } : entry))} />
+            <button className="text-sm text-muted-foreground" onClick={() => onChange(label, alternatives.filter((_, i) => i !== index))}>{t("options.comparison.remove")}</button>
+          </div>
+          {errors.alternatives[index] && <p role="alert" className="text-xs text-danger">{labelMessage(errors.alternatives[index]!)}</p>}
         </li>)}
       </ul>
       {!!comparisons?.length && <div className="mt-3 overflow-x-auto"><table className="w-full text-sm tabular-nums">
@@ -46,9 +56,13 @@ export function PayoffComparisons({ label, alternatives, legs, comparisons, onCh
           ? <tr key={comparison.left_label}><td colSpan={4} className="p-2">{comparison.left_label}: {comparison.reason_code === "no_stock_notional" ? t("options.comparison.noStockNotional") : comparison.reason}</td></tr>
           : Object.entries(comparison.metrics ?? {}).map(([metric, values]) => <tr key={`${comparison.left_label}-${metric}`} className="border-t border-border/40">
             <td className="p-2">{t(`options.comparison.${metric}`, { defaultValue: metric })}</td>
-            <td className="p-2">{comparison.left_label}: {percent(values.left_decimal)}</td>
-            <td className="p-2">{comparison.right_label}: {percent(values.right_decimal)}</td>
-            <td className="p-2">{values.relation ? `${t(`options.comparison.${values.relation}`)} · ${values.difference_percentage_points?.toFixed(2)}` : "—"}</td>
+            {values.status === "unavailable"
+              ? <td colSpan={3} className="p-2">{values.reason ?? "—"}</td>
+              : <>
+                <td className="p-2">{comparison.left_label}: {percent(values.left_decimal)}</td>
+                <td className="p-2">{comparison.right_label}: {percent(values.right_decimal)}</td>
+                <td className="p-2">{values.relation ? `${t(`options.comparison.${values.relation}`)} · ${values.difference_percentage_points?.toFixed(2)}` : "—"}</td>
+              </>}
           </tr>))}</tbody>
       </table></div>}
     </section>

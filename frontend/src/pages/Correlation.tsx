@@ -141,7 +141,7 @@ function CorrelationAnalysis() {
                       : "border-muted-foreground/30 hover:border-primary"
                   }`}
                 >
-                  {w}d
+                  {w} obs
                 </button>
               ))}
             </div>
@@ -214,11 +214,11 @@ function CorrelationAnalysis() {
         {result.coverage.missing.length > 0 && <p className="text-warning">{i18n.t("analysis.missingAssets", { assets: result.coverage.missing.join(", ") })}</p>}
         {result.coverage.missing.map((code) => <p key={code} className="text-xs text-muted-foreground">{code}: {result.coverage.diagnostics[code]?.attempts.map((a) => `${a.source}: ${i18n.t(`analysis.${a.reason}`)}`).join("; ")}</p>)}
         {Object.entries(result.errors).map(([section, message]) => <p role="alert" key={section} className="text-danger">{i18n.t(section === "regime" ? "correlation.regimeTimeline" : "correlation.title")}: {message}</p>)}
-        {regime && <p className="text-xs text-muted-foreground">{i18n.t("analysis.regimeMethod")}</p>}
+        {showRegime && regime && <p className="text-xs text-muted-foreground">{i18n.t("analysis.regimeMethod")}</p>}
       </div>}
 
       {/* Regime timeline (above the matrix when enabled) */}
-      {regime && <RegimeTimeline data={regime} height={260} />}
+      {showRegime && regime && <RegimeTimeline data={regime} height={260} />}
 
       {/* Chart */}
       {labels.length > 0 && <CorrelationMatrix labels={labels} matrix={matrix} height={520} />}

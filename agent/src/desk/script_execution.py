@@ -26,6 +26,19 @@ from src.tools.sandbox import (
 from .handoffs import _bytes, _inside, _relative
 
 
+def _read_output(fd: int, limit: int = 20000) -> str:
+    os.lseek(fd, 0, os.SEEK_SET)
+    chunks = []
+    remaining = limit
+    while remaining:
+        chunk = os.read(fd, remaining)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b''.join(chunks).decode('utf-8', errors='replace')
+
+
 @dataclass(frozen=True)
 class _RoleSandbox(SandboxSettings):
     source_run: Path | None = None
@@ -139,7 +152,7 @@ class LegacyPythonTool(BaseTool):
                     + (f"resource.setrlimit(resource.RLIMIT_AS,({self.memory_limit_mb * 1024**2},)*2)\n"
                        if sys.platform != 'darwin' else '')
                     + "def _guard(event,args):\n"
-                    " if event.startswith('socket.') or event in {'subprocess.Popen','os.system','os.fork','os.exec','os.posix_spawn'}:\n"
+                    " if event.startswith('socket.') or event in {'subprocess.Popen','os.system','os.fork','os.forkpty','os.exec','os.posix_spawn','os.spawn'}:\n"
                     "  raise PermissionError('Desk script cannot open network connections or launch another process')\n"
                     "sys.addaudithook(_guard)\n"
                     "sys.argv=sys.argv[1:]\nsys.path.insert(0,os.getcwd())\nrunpy.run_path(sys.argv[0],run_name='__main__')\n"
@@ -149,20 +162,28 @@ class LegacyPythonTool(BaseTool):
                 env = {'PATH': os.defpath, 'HOME': str(isolated), 'TMPDIR': str(isolated),
                        'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1', 'VECLIB_MAXIMUM_THREADS': '1'}
                 try:
-                    stdout = isolated / '.stdout'
-                    stderr = isolated / '.stderr'
-                    with stdout.open('wb') as out, stderr.open('wb') as err:
-                        process = subprocess.Popen(argv, cwd=isolated, env=env, stdin=subprocess.DEVNULL,
-                                                   stdout=out, stderr=err, start_new_session=True)
+                    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                    out_fd = os.open(isolated / '.stdout', flags, 0o600)
+                    try:
+                        err_fd = os.open(isolated / '.stderr', flags, 0o600)
                         try:
-                            code = process.wait(timeout=timeout)
-                        except subprocess.TimeoutExpired:
+                            process = subprocess.Popen(argv, cwd=isolated, env=env, stdin=subprocess.DEVNULL,
+                                                       stdout=out_fd, stderr=err_fd, start_new_session=True)
                             try:
-                                os.killpg(process.pid, signal.SIGKILL)
-                            except ProcessLookupError:
-                                pass
-                            process.wait()
-                            raise ValueError('Desk Python script reached the role deadline') from None
+                                code = process.wait(timeout=timeout)
+                            except subprocess.TimeoutExpired:
+                                try:
+                                    os.killpg(process.pid, signal.SIGKILL)
+                                except ProcessLookupError:
+                                    pass
+                                process.wait()
+                                raise ValueError('Desk Python script reached the role deadline') from None
+                            stdout_text = _read_output(out_fd)
+                            stderr_text = _read_output(err_fd)
+                        finally:
+                            os.close(err_fd)
+                    finally:
+                        os.close(out_fd)
                     artifacts = []
                     if code == 0:
                         total = 0
@@ -186,8 +207,8 @@ class LegacyPythonTool(BaseTool):
                             target.write_bytes(raw)
                             artifacts.append({'path': name, 'sha256': sha256(raw).hexdigest(), 'size': len(raw)})
                     return json.dumps({'status': 'ok' if code == 0 else 'error', 'exit_code': code,
-                                       'stdout': redact_text(stdout.read_text(errors='replace')[:20000]),
-                                       'stderr': redact_text(stderr.read_text(errors='replace')[:20000]),
+                                       'stdout': redact_text(stdout_text),
+                                       'stderr': redact_text(stderr_text),
                                        'artifacts': artifacts,
                                        'isolation': {'network': False, 'backend': settings.resolved_backend()}},
                                       ensure_ascii=False)

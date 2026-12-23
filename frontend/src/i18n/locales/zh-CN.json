@@ -871,6 +871,7 @@
     "findings": "查看研究结果",
     "source": "来源",
     "interval": "冷却时间（秒）",
+    "operator": "运算符",
     "localHint": "local 仅在任务完成时检查。接收外部 API 事件时请填写其他来源名。",
     "value": "阈值",
     "title": "任务收件箱",
@@ -2085,6 +2086,7 @@
     "loadingCharts": "正在加载图表数据",
     "loadingSelectedChart": "正在加载所选图表...",
     "pickSymbolToLoad": "选择一个标的以加载图表数据。",
+    "chartLoadFailed": "加载图表数据失败。",
     "equityDrawdown": "净值与回撤",
     "noTrades": "暂无交易记录。",
     "time": "时间",
@@ -2274,6 +2276,7 @@
     "delta": "差值",
     "selectTwoRuns": "选择两次运行以对比其指标。",
     "loadError": "加载运行数据失败，请重试。",
+    "retry": "重试",
     "totalReturn": "总收益率",
     "annualizedReturn": "年化收益率",
     "sharpeRatio": "夏普比率",
@@ -2485,6 +2488,8 @@
       "return": "股票名义本金收益率"
     },
     "comparison": {
+      "labelRequired": "策略名称不能为空。",
+      "labelDuplicate": "策略名称不能重复。",
       "title": "方案比较",
       "basis": "保存期权腿后，修改构建器即可比较。各方案共用当前入场价、股票仓位、到期和费用。收益率按初始股票名义本金计算；纯期权没有该分母。",
       "current": "当前方案",
@@ -3131,6 +3136,7 @@
       "empty": "完成首次完整刷新后开始积累"
     },
     "credentials": {
+      "unknownProfile": "权限未知",
       "title": "连接与凭证",
       "readOnlyProfile": "只读连接模板",
       "writableProfile": "可写连接模板",
@@ -3168,6 +3174,9 @@
       "removeAccount": "删除账户",
       "includeCash": "计入该账户现金",
       "noAccounts": "还没有添加账户",
+      "loading": "正在加载账户设置…",
+      "loadError": "无法加载账户设置。",
+      "retry": "重试",
       "addTitle": "添加本地只读连接",
       "addHint": "只能选择已经在这台电脑上创建的连接。",
       "openConnections": "打开连接中心",
@@ -3542,6 +3551,7 @@
     "factor_audit": "因子契约",
     "replay": "任务回放",
     "sourceRun": "已保存的运行",
+    "sourceRunMissing": "已保存的运行 {{id}} 不再可用。",
     "chooseRun": "选择一个运行",
     "noRuns": "先完成一次回测，即可复用它保存的输入。",
     "feeLevels": "交易费用倍数",

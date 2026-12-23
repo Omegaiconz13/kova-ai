@@ -20,6 +20,7 @@ from src.channels.registry import (
     inspect_channels,
     load_channel_class,
 )
+from src.channels.utils import parse_bool
 from src.config.paths import get_workspace_path
 
 logger = logging.getLogger(__name__)
@@ -409,8 +410,8 @@ class ChannelManager:
     def _section_enabled(section: Any) -> bool:
         """Return whether a channel section enables the adapter."""
         if isinstance(section, dict):
-            return bool(section.get("enabled", False))
-        return bool(getattr(section, "enabled", False))
+            return parse_bool(section.get("enabled", False))
+        return parse_bool(getattr(section, "enabled", False))
 
     def _store_channel_section(self, name: str, section: dict | None) -> None:
         """Keep the manager's config snapshot in step with the reloaded section."""
@@ -433,26 +434,44 @@ class ChannelManager:
         normalized = " ".join(content.split())
         return hashlib.sha1(normalized.encode("utf-8")).hexdigest() if normalized else ""
 
-    def _should_suppress_outbound(self, msg: OutboundMessage) -> bool:
+    def _outbound_fingerprint(
+        self, msg: OutboundMessage
+    ) -> tuple[tuple[str, str, str], str] | None:
         metadata = msg.metadata or {}
         if metadata.get("_progress"):
-            return False
+            return None
         fingerprint = self._fingerprint_content(msg.content)
         if not fingerprint:
-            return False
+            return None
 
         # Telegram and NapCat message ids are ints; they dedupe like strings.
         message_id = metadata.get("message_id")
         if message_id is None or message_id == "" or isinstance(message_id, bool):
-            return False
-        key = (msg.channel, msg.chat_id, str(message_id))
-        if self._origin_reply_fingerprints.get(key) == fingerprint:
-            return True
+            return None
+        return (msg.channel, msg.chat_id, str(message_id)), fingerprint
+
+    def _record_outbound_fingerprint(self, msg: OutboundMessage) -> None:
+        entry = self._outbound_fingerprint(msg)
+        if entry is None:
+            return
+        key, fingerprint = entry
         self._origin_reply_fingerprints[key] = fingerprint
         # Oldest first (insertion order): a long-running process keeps only the
         # most recent inbound messages' fingerprints.
         while len(self._origin_reply_fingerprints) > _MAX_REPLY_FINGERPRINTS:
             del self._origin_reply_fingerprints[next(iter(self._origin_reply_fingerprints))]
+
+    def _should_suppress_outbound(
+        self, msg: OutboundMessage, *, record: bool = True
+    ) -> bool:
+        entry = self._outbound_fingerprint(msg)
+        if entry is None:
+            return False
+        key, fingerprint = entry
+        if self._origin_reply_fingerprints.get(key) == fingerprint:
+            return True
+        if record:
+            self._record_outbound_fingerprint(msg)
         return False
 
     async def _dispatch_outbound(self) -> None:
@@ -497,23 +516,24 @@ class ChannelManager:
 
                 channel = self.channels.get(msg.channel)
                 if channel:
-                    if (
+                    dedupe = (
                         not msg.metadata.get("_stream_delta")
                         and not msg.metadata.get("_stream_end")
                         and not msg.metadata.get("_streamed")
-                    ):
-                        if self._should_suppress_outbound(msg):
-                            logger.info(
-                                "Suppressing duplicate outbound message to %s:%s",
-                                msg.channel, msg.chat_id,
-                            )
-                            continue
+                    )
+                    if dedupe and self._should_suppress_outbound(msg, record=False):
+                        logger.info(
+                            "Suppressing duplicate outbound message to %s:%s",
+                            msg.channel, msg.chat_id,
+                        )
+                        continue
                     # Record the chat right before delivery: a chat we just
                     # sent to is a chat a reset notice can reach (#1625). Only
                     # this main path records — the reasoning-routing branch
                     # above carries transient fragments, not conversations.
                     self._last_chat_ids[msg.channel] = msg.chat_id
-                    await self._send_with_retry(channel, msg)
+                    if await self._send_with_retry(channel, msg) and dedupe:
+                        self._record_outbound_fingerprint(msg)
                 else:
                     logger.warning("Unknown channel: %s", msg.channel)
 
@@ -594,7 +614,7 @@ class ChannelManager:
 
     async def _send_with_retry(
         self, channel: BaseChannel, msg: OutboundMessage,
-    ) -> None:
+    ) -> bool:
         """Send a message with retry on failure using exponential backoff."""
         max_attempts = 2  # conservative default
         if isinstance(self.config, dict):
@@ -605,7 +625,7 @@ class ChannelManager:
         for attempt in range(max_attempts):
             try:
                 await self._send_once(channel, msg)
-                return
+                return True
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -615,7 +635,7 @@ class ChannelManager:
                         msg.channel, max_attempts,
                     )
                     self._record_error(msg.channel, "send", e)
-                    return
+                    return False
                 delay = _SEND_RETRY_DELAYS[min(attempt, len(_SEND_RETRY_DELAYS) - 1)]
                 logger.warning(
                     "Send to %s failed (attempt %d/%d): %s, retrying in %ds",
@@ -625,6 +645,7 @@ class ChannelManager:
                     await asyncio.sleep(delay)
                 except asyncio.CancelledError:
                     raise
+        return False
 
     # --- Public API ---
 

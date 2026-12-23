@@ -145,12 +145,15 @@ def validate_financial_facts(document: object) -> dict[str, Any]:
         if status not in STATUSES:
             raise ValueError(f"{prefix}.verification_status is invalid")
         value = fact["value"]
-        if value is not None and (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-        ):
-            raise ValueError(f"{prefix}.value must be finite numeric or null")
+        if value is not None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{prefix}.value must be finite numeric or null")
+            try:
+                finite = math.isfinite(value)
+            except OverflowError:
+                finite = False
+            if not finite:
+                raise ValueError(f"{prefix}.value must be finite numeric or null")
         if status == "unavailable" and value is not None:
             raise ValueError(f"{prefix}: unavailable facts must have null value")
         if status == "verified" and value is None:

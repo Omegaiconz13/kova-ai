@@ -26,7 +26,8 @@ class RunActivity:
         self.last_activity = time()
 
     def start(self) -> None:
-        """Replace the completion event, clear the stall reason, and record activity."""
+        """Replace the completion event, reset iteration, clear the stall reason, and record activity."""
         self.done = Event()
+        self.iteration = 0
         self.stall_reason = None
         self.touch()

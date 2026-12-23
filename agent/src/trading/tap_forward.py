@@ -23,6 +23,7 @@ Stdlib only — no new dependencies.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import time
@@ -130,14 +131,18 @@ def forward(
         return _result(False, error="TAP not configured")
 
     timeout = timeout if timeout is not None else _env_timeout()
-    headers = {
-        "X-TAP-Key": key,
-        "X-TAP-Target": target_url,
-        "X-TAP-Method": method.upper(),
-        "Content-Type": "application/json",
-    }
+    headers = {"Content-Type": "application/json"}
     headers.update(dict(credential_headers or {}))
     headers.update(dict(extra_headers or {}))
+    for reserved in [name for name in headers if name.lower() in {"x-tap-key", "x-tap-target", "x-tap-method"}]:
+        del headers[reserved]
+    headers.update(
+        {
+            "X-TAP-Key": key,
+            "X-TAP-Target": target_url,
+            "X-TAP-Method": method.upper(),
+        }
+    )
 
     data = body.encode("utf-8") if body else None
     code, text = _http("POST", f"{base}/forward", headers, data, _FORWARD_POST_TIMEOUT)
@@ -173,7 +178,9 @@ def forward(
         pr = _json(ptext)
         state = (pr.get("status") if isinstance(pr, dict) else "") or ""
         if state == "forwarded":
-            inner = (pr.get("response") if isinstance(pr, dict) else None) or {}
+            inner = pr.get("response") if isinstance(pr, dict) else None
+            if not isinstance(inner, dict):
+                inner = {}
             up_status = inner.get("status")
             ok = isinstance(up_status, int) and 200 <= up_status < 300
             return _result(ok, decision="forwarded", status=up_status,
@@ -194,14 +201,19 @@ def forward(
 
 
 def _http(method: str, url: str, headers: dict[str, str], data: bytes | None, timeout: float):
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", "replace")
+        try:
+            return exc.code, exc.read().decode("utf-8", "replace")
+        except (OSError, TimeoutError, http.client.HTTPException, ValueError) as read_exc:
+            return exc.code, json.dumps({"error": f"response read failed: {read_exc}"})
     except urllib.error.URLError as exc:
         return 0, json.dumps({"error": f"connection failed: {exc.reason}"})
+    except (OSError, TimeoutError, http.client.HTTPException, ValueError) as exc:
+        return 0, json.dumps({"error": f"request failed: {exc}"})
 
 
 def _json(text: str) -> Any:

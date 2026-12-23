@@ -40,7 +40,7 @@ export function DeskConnections({ definition, cards, label, change }: Props) {
       setError(t("desk.cycle"));
       return;
     }
-    if (binding && !reachable(definition.edges, sourceId).has(targetId)) {
+    if (binding && (sourceId === targetId || !reachable(definition.edges, sourceId).has(targetId))) {
       setError(t("desk.requiresPath"));
       return;
     }

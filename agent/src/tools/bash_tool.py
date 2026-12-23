@@ -31,8 +31,11 @@ def _sandbox_workspace(cwd: Any, sandbox: SandboxSettings) -> Path:
     if not cwd:
         return default
     candidate = Path(str(cwd)).expanduser().resolve()
-    allowed = (root / "workspace", root / "runs")
-    if any(candidate == path or candidate.is_relative_to(path) for path in allowed):
+    workspace_root = root / "workspace"
+    runs_root = root / "runs"
+    if candidate == workspace_root or candidate.is_relative_to(workspace_root):
+        return candidate
+    if candidate != runs_root and candidate.is_relative_to(runs_root):
         return candidate
     return default
 # How long to wait for output to drain after killing a timed-out process

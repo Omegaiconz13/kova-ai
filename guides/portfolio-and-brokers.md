@@ -319,6 +319,11 @@ decision before its tool calls. Existing halt/cancel/flatten behavior applies;
 inspect the broker and usage before resuming. An unfinished decision after a
 crash is blocked for inspection, never silently counted as free.
 
+Mandate expiry takes the same halt path at runner startup or on the next tick:
+the runner trips a per-broker stop and runs the preemptive sweep. Resting orders
+are cancelled; open positions are flattened only when the mandate sets
+`flatten_on_halt` (the default is cancel-only).
+
 ### 🔐 TAP Mode — full credential isolation & human-approved writes
 
 **Opt-in, off by default.** If the `TAP_*` variables below are unset, the

@@ -53,6 +53,15 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _default_quote_symbol(broker: str, symbol: str) -> str:
+    """Return the connector quote symbol for a normalized position symbol."""
+    if broker == "binance":
+        if symbol.endswith("-PERP"):
+            return symbol[:-5]
+        return f"{symbol}/USDT"
+    return symbol
+
+
 def normalize_position(broker: str, row: dict[str, Any]) -> dict[str, Any]:
     """Convert a connector position row to the portfolio wire shape.
 
@@ -126,6 +135,9 @@ def normalize_position(broker: str, row: dict[str, Any]) -> dict[str, Any]:
             ),
         )
     )
+    position_side = str(row.get("position_side") or row.get("side") or "").strip().lower()
+    if broker == "okx" and position_side == "short" and quantity > 0:
+        quantity = -quantity
     cost = _decimal(
         row.get(
             "cost_price",
@@ -153,10 +165,14 @@ def normalize_position(broker: str, row: dict[str, Any]) -> dict[str, Any]:
     market_price = _decimal(
         row.get(
             "market_price",
-            row.get("current_price", row.get("ltp", row.get("price_current"))),
+            row.get(
+                "mark_price",
+                row.get("current_price", row.get("ltp", row.get("price_current"))),
+            ),
         )
     )
     source_market_value = row.get("market_value", row.get("market_val", row.get("value")))
+    source_market_value_usd = row.get("notional_usd")
     if market_price <= 0 and quantity != 0 and _decimal(source_market_value) > 0:
         market_price = abs(_decimal(source_market_value) / quantity)
     sec_type = str(row.get("sec_type") or "").upper()
@@ -171,7 +187,7 @@ def normalize_position(broker: str, row: dict[str, Any]) -> dict[str, Any]:
     return {
         "broker": broker,
         "symbol": symbol,
-        "quote_symbol": str(row.get("quote_symbol") or (f"{symbol}/USDT" if broker == "binance" else symbol)),
+        "quote_symbol": str(row.get("quote_symbol") or _default_quote_symbol(broker, symbol)),
         "name": str(
             row.get("name")
             or row.get("symbol_name")
@@ -185,6 +201,7 @@ def normalize_position(broker: str, row: dict[str, Any]) -> dict[str, Any]:
         "market_price": _number(market_price) if market_price > 0 else None,
         "price_currency": str(row.get("price_currency") or currency).upper(),
         "source_market_value": source_market_value,
+        "source_market_value_usd": source_market_value_usd,
         "source_unrealized_pnl": row.get(
             "unrealized_pnl",
             row.get("unrealized_pl", row.get("pnl", row.get("profit"))),
@@ -213,15 +230,23 @@ def value_position(row: dict[str, Any], *, rates: Rates) -> dict[str, Any]:
     price = _decimal(row.get("market_price"))
     quantity = _decimal(row.get("quantity"))
     currency = str(row.get("price_currency") or row.get("currency") or "USD").upper()
-    priced = price > 0
-    market_usd = to_usd(quantity * price, currency, rates) if priced else Decimal("0")
+    notional_raw = row.get("source_market_value_usd")
+    notional = _decimal(notional_raw, Decimal("NaN")) if notional_raw is not None else Decimal("NaN")
+    has_notional = notional.is_finite()
+    priced = has_notional or price > 0
+    if has_notional:
+        market_usd = notional
+    elif price > 0:
+        market_usd = to_usd(quantity * price, currency, rates)
+    else:
+        market_usd = Decimal("0")
     cost = _decimal(row.get("cost_price"))
     source_pnl = row.get("source_unrealized_pnl")
     pnl_usd = (
         to_usd(_decimal(source_pnl), currency, rates)
         if priced and source_pnl is not None
         else to_usd((price - cost) * quantity, currency, rates)
-        if priced and cost > 0
+        if priced and price > 0 and cost > 0
         else None
     )
     row.update(
@@ -234,6 +259,7 @@ def value_position(row: dict[str, Any], *, rates: Rates) -> dict[str, Any]:
         "quote_symbol",
         "exchange",
         "source_market_value",
+        "source_market_value_usd",
         "source_unrealized_pnl",
         "contract_id",
     ):
@@ -265,19 +291,25 @@ def account_total_usd(
     """
     if broker == "longbridge":
         total = Decimal("0")
+        found = False
         for row in account.get("balances", []):
+            if row.get("net_assets") is None:
+                continue
+            found = True
             total += _to_usd(
                 _decimal(row.get("net_assets")),
                 str(row.get("currency") or "USD").upper(),
                 rates,
             )
-        return total
+        return total if found else fallback
     if broker == "ibkr":
         candidates: dict[str, Decimal] = {}
         for row in account.get("summary", []):
             if str(row.get("tag") or "").lower() == "netliquidation":
                 currency = str(row.get("currency") or "USD").upper()
                 candidates[currency] = max(candidates.get(currency, Decimal("0")), _decimal(row.get("value")))
+        if not candidates:
+            return fallback
         if "USD" in candidates:
             return candidates["USD"]
         return sum(
@@ -286,6 +318,8 @@ def account_total_usd(
         )
     nested = account.get("account") if isinstance(account.get("account"), dict) else {}
     currency = str(nested.get("currency") or "USD").upper()
+    if broker == "binance" and nested.get("margin_balance") is not None:
+        return _to_usd(_decimal(nested.get("margin_balance")), currency, rates)
     for key in ("portfolio_value", "total_equity", "equity"):
         value = _decimal(nested.get(key))
         if value > 0:
@@ -382,6 +416,14 @@ def account_cash_usd(broker: str, account: dict[str, Any], rates: Rates) -> Deci
     nested_cash = _decimal(nested.get("cash"))
     if nested_cash > 0:
         return _to_usd(nested_cash, currency, rates)
+    if broker == "binance":
+        for key in ("wallet_balance", "available_balance"):
+            value = nested.get(key)
+            if value is not None:
+                return max(
+                    Decimal("0"),
+                    _to_usd(_decimal(value), currency, rates),
+                )
     return max(
         Decimal("0"),
         sum(

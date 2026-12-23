@@ -123,6 +123,13 @@ class AnalyzeImageTool(BaseTool):
         if not mime:
             return _error(f"unsupported image type {path.suffix!r}; supported: {sorted(_MIME_BY_EXT)}")
 
+        try:
+            size = path.stat().st_size
+        except OSError as exc:
+            return _error(f"cannot read image metadata: {exc}")
+        if size > _MAX_IMAGE_BYTES:
+            return _error(f"image too large ({size} bytes > {_MAX_IMAGE_BYTES})")
+
         data = path.read_bytes()
         if len(data) > _MAX_IMAGE_BYTES:
             return _error(f"image too large ({len(data)} bytes > {_MAX_IMAGE_BYTES})")

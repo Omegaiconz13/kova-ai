@@ -46,17 +46,43 @@ def test_discovery_reuses_source_declarations_and_refreshes_runtime_paths(tmp_pa
 
     parse = Mock(wraps=sandbox.ast.parse)
     monkeypatch.setattr(sandbox.ast, "parse", parse)
-    assert sandbox.enumerate_protected_runtime_paths(first) == (first / "broker.json",)
+    agent_env = tmp_path / ".env"
+    assert sandbox.enumerate_protected_runtime_paths(first) == (
+        agent_env, first / ".env", first / "broker.json",
+    )
     extra = first / "new-token.json"
     extra.touch()
-    assert sandbox.enumerate_protected_runtime_paths(first) == (first / "broker.json", extra)
-    assert sandbox.enumerate_protected_runtime_paths(second) == (second / "broker.json",)
+    assert sandbox.enumerate_protected_runtime_paths(first) == (
+        agent_env, first / ".env", first / "broker.json", extra,
+    )
+    assert sandbox.enumerate_protected_runtime_paths(second) == (
+        agent_env, second / ".env", second / "broker.json",
+    )
     assert parse.call_count == 1
 
     extra.unlink()
     source.write_text('CONFIG_FILENAME = "updated-broker.json"')
-    assert sandbox.enumerate_protected_runtime_paths(first) == (first / "updated-broker.json",)
+    assert sandbox.enumerate_protected_runtime_paths(first) == (
+        agent_env, first / ".env", first / "updated-broker.json",
+    )
     assert parse.call_count == 2
+
+
+def test_protected_runtime_paths_include_env_files(tmp_path, monkeypatch):
+    source = tmp_path / "src" / "connector.py"
+    source.parent.mkdir()
+    source.write_text('CONFIG_FILENAME = "broker.json"')
+    monkeypatch.setattr(sandbox, "__file__", str(source.parent / "tools" / "sandbox.py"))
+    root = tmp_path / "home"
+    root.mkdir()
+    (root / ".env").write_text("OPENAI_API_KEY=secret")
+    (root / ".env.local").write_text("OTHER=secret")
+
+    protected = sandbox.enumerate_protected_runtime_paths(root)
+
+    assert root / ".env" in protected
+    assert root / ".env.local" in protected
+    assert tmp_path / ".env" in protected
 
 
 def test_grants_hide_only_the_hidden_paths_and_list_the_way_to_them(tmp_path):
@@ -184,6 +210,35 @@ def test_a_runtime_root_outside_tmp_shares_tmp(tmp_path, linux, monkeypatch):
     spec = _node(tmp_path).landlock_spec(tmp_path)
 
     assert str(shared.resolve()) in spec["write"] and spec["env"] == {}
+
+
+def test_landlock_dev_grants_are_literal_device_files_only(tmp_path, linux):
+    spec = _node(tmp_path).landlock_spec(tmp_path / "ws")
+
+    assert "/dev" not in spec["dev"]
+    assert "/dev/null" in spec["dev"]
+    assert "/dev/ptmx" in spec["dev"]
+    assert "/dev/pts" not in spec["dev"]
+    assert all(not Path(path).is_dir() for path in spec["dev"])
+
+
+def test_launcher_refuses_to_grant_write_beneath_a_dev_directory(tmp_path):
+    module = runpy.run_path(str(LANDLOCK_EXEC))
+    calls: list[tuple] = []
+
+    class _FakeLibc:
+        def syscall(self, *args):
+            calls.append(args)
+            return 0
+
+    for path in (str(tmp_path), "/dev", "/dev/pts"):
+        module["_add"](_FakeLibc(), 1, path, 0xFFFF, required=False, files_only=True)
+    assert calls == [], "a directory in dev must never receive recursive write rights"
+
+    target = tmp_path / "device"
+    target.write_text("")
+    module["_add"](_FakeLibc(), 1, str(target), 0xFFFF, required=False, files_only=True)
+    assert len(calls) == 1, "a literal device file is still granted"
 
 
 def test_landlock_path_rule_is_packed_without_launcher_warnings():

@@ -48,7 +48,7 @@ export function ConfirmDialog({
     const previouslyFocused = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
-    (initialFocus === "cancel" ? cancelRef : confirmRef).current?.focus();
+    (initialFocus === "cancel" || confirmDisabled ? cancelRef : confirmRef).current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();

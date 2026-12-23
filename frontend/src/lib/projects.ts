@@ -10,7 +10,7 @@ export function downloadExport(exported: NoteExport): void {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Today as YYYY-MM-DD in the browser's zone: the default "data as of" of a new note. */

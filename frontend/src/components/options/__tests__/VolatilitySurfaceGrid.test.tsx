@@ -87,6 +87,20 @@ it("ignores an older response after a newer computation completes", async () => 
   expect(screen.getByText("30.00%")).toBeInTheDocument();
 });
 
+it.each(["Spot", "Grid strikes", "Grid expiries (days)", "Strike 1", "Expiry (days) 1", "IV (%) 1"])("ignores an in-flight response after %s changes", async (label) => {
+  let resolve!: (value: VolatilitySurfaceResponse) => void;
+  vi.mocked(api.computeVolatilitySurface).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+  render(<VolatilitySurfaceGrid />);
+  fireEvent.click(screen.getByRole("button", { name: "Compute surface" }));
+  fireEvent.change(screen.getByLabelText(label), { target: { value: "25" } });
+
+  await act(async () => resolve(response));
+
+  expect(screen.queryByText("30.00%")).not.toBeInTheDocument();
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Compute surface" })).toBeInTheDocument();
+});
+
 it("rejects duplicate quotes with a day-based message before sending", async () => {
   render(<VolatilitySurfaceGrid />);
   fireEvent.change(screen.getByLabelText("Strike 2"), { target: { value: "90" } });

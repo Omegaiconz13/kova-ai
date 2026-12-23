@@ -11,6 +11,7 @@ reads only; order methods refuse them before any SDK call.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -266,7 +267,8 @@ def get_positions(config: DhanConfig | None = None) -> dict[str, Any]:
             "quantity": item.get("netQty", 0),
             "average_cost": item.get("costPrice", 0),
             "current_price": item.get("currentPrice", 0),
-            "unrealized_pnl": item.get("realizedProfit", 0),
+            "unrealized_pnl": item.get("unrealizedProfit", 0),
+            "realized_pnl": item.get("realizedProfit", 0),
             "day_buy_qty": item.get("dayBuyQty", 0),
             "day_sell_qty": item.get("daySellQty", 0),
         })
@@ -294,9 +296,9 @@ def get_open_orders(
     for item in _as_list(orders.get("data")):
         order_dict = _order_to_dict(item)
         status = str(item.get("orderStatus", "")).upper()
-        if status in ("PENDING", "TRANSIT", "OPEN"):
+        if status in ("PENDING", "TRANSIT", "OPEN", "PARTIALLY_FILLED"):
             open_orders.append(order_dict)
-        elif include_executions and status in ("TRADED", "FILLED"):
+        if include_executions and status in ("TRADED", "FILLED", "PARTIALLY_FILLED"):
             executions.append(order_dict)
 
     result: dict[str, Any] = {
@@ -502,7 +504,14 @@ def place_order(
     if type_token == "LIMIT" and limit_price is None:
         return {"status": "error", "error": "limit order requires limit_price"}
 
-    price = float(limit_price) if limit_price is not None else 0
+    price = 0.0
+    if type_token == "LIMIT":
+        try:
+            price = float(limit_price)
+        except (TypeError, ValueError, OverflowError):
+            return {"status": "error", "error": "limit_price must be a finite positive number"}
+        if not math.isfinite(price) or price <= 0:
+            return {"status": "error", "error": "limit_price must be a finite positive number"}
 
     # Paper-only: simulate locally (Dhan has no sandbox).
     return {

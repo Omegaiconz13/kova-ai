@@ -43,6 +43,11 @@ def run_factor_analysis(
     if factor_df.empty or return_df.empty:
         return json.dumps({"status": "error", "error": "Factor or return data is empty"}, ensure_ascii=False)
 
+    if isinstance(n_groups, bool) or not isinstance(n_groups, int):
+        return json.dumps(
+            {"status": "error", "error": f"n_groups must be an integer >= 1, got {n_groups!r}"},
+            ensure_ascii=False,
+        )
     if n_groups < 1:
         return json.dumps(
             {"status": "error", "error": f"n_groups must be >= 1, got {n_groups}"},

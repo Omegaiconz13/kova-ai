@@ -7,6 +7,7 @@ here, so they share one index connection. Tests that move the runtime root
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 
@@ -33,17 +34,41 @@ def get_store() -> ProjectStore:
         return store
 
 
+def _import_complete(store: ProjectStore) -> bool:
+    """Whether the recorded import finished without errors.
+
+    A report with ``complete: false`` (or an unreadable/legacy report) is
+    retried on the next open; the id map and ``once=True`` writers make a
+    re-run safe.
+
+    Args:
+        store: The store whose import report is checked.
+
+    Returns:
+        True only when ``_import/report.json`` records a complete import.
+    """
+    path = store.root / "_import" / "report.json"
+    if not path.exists():
+        return False
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(report, dict) and report.get("complete") is True
+
+
 def _import_once(store: ProjectStore) -> None:
     """Import the old stores the first time a root is opened (#2518 migration).
 
-    ``_import/report.json`` marks a finished import; a run killed before it
-    retries on the next start and the id map keeps it from importing twice.
-    A failure is logged and never blocks the store.
+    ``_import/report.json`` marks a finished import when ``complete`` is
+    true; a run killed before it, or one that finished with errors, retries
+    on the next start and the id map keeps it from importing twice. A
+    failure is logged and never blocks the store.
 
     Args:
         store: The store just opened.
     """
-    if (store.root / "_import" / "report.json").exists():
+    if _import_complete(store):
         return
     from .importer import Importer
 
@@ -53,7 +78,7 @@ def _import_once(store: ProjectStore) -> None:
         logger.exception("importing the old research stores failed; retrying on next start")
         return
     if report.errors:
-        logger.warning("research store import finished with %d errors; see %s",
+        logger.warning("research store import finished with %d errors; will retry on next start; see %s",
                        len(report.errors), store.root / "_import" / "report.json")
 
 

@@ -14,7 +14,7 @@ from slack_sdk.web.async_client import AsyncWebClient
 from slackify_markdown import slackify_markdown
 
 from src.channels import slack_probe
-from src.channels.bus.events import OutboundMessage
+from src.channels.bus.events import InboundMessage, OutboundMessage
 from src.channels.bus.queue import MessageBus
 from src.channels.base import BaseChannel
 from src.channels.utils import get_media_dir
@@ -108,8 +108,10 @@ class SlackChannel(BaseChannel):
         if self.config.mode != "socket":
             self.logger.error("Unsupported mode: %s", self.config.mode)
             return
-
-        self._running = True
+        if self.config.group_policy == "allowlist" and not self.config.allow_from:
+            self.logger.warning(
+                "Slack group_policy=allowlist without allow_from authorizes any member of the listed channels"
+            )
 
         self._web_client = AsyncWebClient(token=self.config.bot_token)
         self._socket_client = SocketModeClient(
@@ -143,7 +145,11 @@ class SlackChannel(BaseChannel):
             )
             await self.stop()
             raise RuntimeError("Slack Socket Mode WebSocket connect timed out") from None
+        except Exception:
+            await self.stop()
+            raise
 
+        self._running = True
         self.logger.info("Slack Socket Mode WebSocket connected (events enabled)")
 
         while self._running:
@@ -174,8 +180,7 @@ class SlackChannel(BaseChannel):
     async def send(self, msg: OutboundMessage) -> None:
         """Send a message through Slack."""
         if not self._web_client:
-            self.logger.warning("client not running")
-            return
+            raise RuntimeError("Slack client is not initialized")
         try:
             target_chat_id = await self._resolve_target_chat_id(msg.chat_id)
             slack_meta = msg.metadata.get("slack", {}) if msg.metadata else {}
@@ -669,15 +674,43 @@ class SlackChannel(BaseChannel):
             except Exception as e:
                 self.logger.debug("done reaction failed: %s", e)
 
+    def _sender_allowed(self, sender_id: str) -> bool:
+        allow_from = self.config.allow_from
+        if not allow_from:
+            return True
+        if "*" in allow_from:
+            return True
+        return str(sender_id) in allow_from or is_approved(self.name, str(sender_id))
+
+    def _dm_sender_allowed(self, sender_id: str) -> bool:
+        """Authorize a DM sender under ``dm.policy="allowlist"``.
+
+        ``dm.allow_from`` is authoritative when set, so a top-level ``"*"``
+        does not open DMs that have their own allowlist. When
+        ``dm.allow_from`` is empty, the top-level ``allow_from`` list applies
+        as a fallback; when both are empty, only pairing-approved senders are
+        allowed.
+        """
+        allow_from = self.config.dm.allow_from or self.config.allow_from
+        if not allow_from:
+            return is_approved(self.name, str(sender_id))
+        if "*" in allow_from:
+            return True
+        return str(sender_id) in allow_from or is_approved(self.name, str(sender_id))
+
     def _is_allowed(self, sender_id: str, chat_id: str, channel_type: str) -> bool:
         if channel_type == "im":
             if not self.config.dm.enabled:
                 return False
             if self.config.dm.policy == "allowlist":
-                return sender_id in self.config.dm.allow_from or is_approved(self.name, sender_id)
-            return True
+                return self._dm_sender_allowed(sender_id)
+            return self._sender_allowed(sender_id)
+        if not self._sender_allowed(sender_id):
+            return False
 
-        # Group / channel messages
+        # Group / channel messages. The top-level allow_from sender allowlist
+        # applies here too; when it is empty, group_policy/group_allow_from is
+        # the explicit channel-level policy.
         if self.config.group_policy == "allowlist":
             return chat_id in self.config.group_allow_from
         return True
@@ -701,9 +734,41 @@ class SlackChannel(BaseChannel):
         return False
 
     def is_allowed(self, sender_id: str) -> bool:
-        # Slack needs channel-aware policy checks, so _on_socket_request and
-        # _on_block_action call _is_allowed before handing off to BaseChannel.
-        return True
+        # Slack's channel-aware policy is enforced by _is_allowed before
+        # BaseChannel._handle_message runs; this still enforces the top-level
+        # sender allowlist for callers that check is_allowed directly.
+        return self._sender_allowed(sender_id)
+
+    async def _handle_message(
+        self,
+        sender_id: str,
+        chat_id: str,
+        content: str,
+        media: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+        session_key: str | None = None,
+        is_dm: bool = False,
+    ) -> None:
+        """Publish an inbound message whose Slack policy was already checked.
+
+        Slack's channel-aware ``_is_allowed`` gate runs before this method
+        (and issues pairing replies for denied DMs), so skip BaseChannel's
+        top-level-only ``is_allowed`` re-check and publish directly.
+        """
+        meta = metadata or {}
+        if self.supports_streaming:
+            meta = {**meta, "_wants_stream": True}
+        await self.bus.publish_inbound(
+            InboundMessage(
+                channel=self.name,
+                sender_id=str(sender_id),
+                chat_id=str(chat_id),
+                content=content,
+                media=media or [],
+                metadata=meta,
+                session_key_override=session_key,
+            )
+        )
 
     @staticmethod
     def _infer_channel_type(chat_id: str) -> str:
