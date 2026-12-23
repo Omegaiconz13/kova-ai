@@ -14,6 +14,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tests.module_os_helpers import patch_module_os
+
 
 def _install_telegram_stub() -> None:
     def _mod(name: str) -> types.ModuleType:
@@ -857,6 +859,18 @@ def test_matrix_session_file_is_atomic_and_private(tmp_path) -> None:
     channel._write_session_to_disk(resp)
     assert channel.session_path.exists()
     assert stat.S_IMODE(channel.session_path.stat().st_mode) == 0o600
+    data = json.loads(channel.session_path.read_text(encoding="utf-8"))
+    assert data == {"access_token": "secret-token", "device_id": "DEV"}
+    assert list(tmp_path.iterdir()) == [channel.session_path]
+
+
+def test_matrix_session_file_saves_when_fchmod_is_unavailable(tmp_path, monkeypatch) -> None:
+    channel = _make_matrix_channel()
+    channel.session_path = tmp_path / "session.json"
+    patch_module_os(monkeypatch, matrix_mod, fchmod=None)
+    resp = SimpleNamespace(access_token="secret-token", device_id="DEV")
+    channel._write_session_to_disk(resp)
+    assert channel.session_path.exists()
     data = json.loads(channel.session_path.read_text(encoding="utf-8"))
     assert data == {"access_token": "secret-token", "device_id": "DEV"}
     assert list(tmp_path.iterdir()) == [channel.session_path]

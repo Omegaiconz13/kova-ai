@@ -386,7 +386,9 @@ class MatrixChannel(BaseChannel):
             )
             tmp_path = Path(tmp_name)
             try:
-                os.fchmod(fd, 0o600)
+                fchmod = getattr(os, "fchmod", None)
+                if fchmod is not None:
+                    fchmod(fd, 0o600)
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     json.dump(session, f, indent=2)
             except BaseException:
