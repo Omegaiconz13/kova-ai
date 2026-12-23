@@ -14,7 +14,6 @@ from src.config.accessor import get_env_config
 
 
 import json
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from unittest.mock import patch
@@ -31,6 +30,7 @@ class _FakeRunResult:
     stdout: str = ""
     stderr: str = ""
     artifacts: dict = field(default_factory=dict)
+    timed_out: bool = False
 
 
 @pytest.fixture()
@@ -103,11 +103,14 @@ def test_missing_signal_engine_names_the_directory_it_checked(tool_run_dir):
 def test_timeout_records_state_failed_and_returns_error_envelope(tool_run_dir):
     with patch("src.tools.backtest_tool.emit_progress"), patch("src.tools.backtest_tool.Runner") as runner_cls:
         runner_cls.return_value.timeout = 300
-        runner_cls.return_value.execute.side_effect = subprocess.TimeoutExpired(cmd="runner.py", timeout=300)
+        runner_cls.return_value.execute.return_value = _FakeRunResult(
+            success=False, exit_code=124, timed_out=True
+        )
         envelope = json.loads(run_backtest(str(tool_run_dir), roots=FileRoots.from_config(get_env_config().api)))
 
     assert envelope["status"] == "error"
     assert envelope["error"] == "backtest engine timed out after 300s"
+    assert envelope["exit_code"] == 124
     state = json.loads((tool_run_dir / "state.json").read_text(encoding="utf-8"))
     assert state == {"status": "failed", "reason": "backtest engine timed out after 300s"}
 
@@ -121,36 +124,54 @@ def test_backtest_uses_configured_tool_timeout(tool_run_dir, monkeypatch):
     assert runner_cls.call_args.kwargs == {"timeout": 42.0}
 
 
-def test_timeout_persists_partial_runner_output(tool_run_dir):
-    timeout = subprocess.TimeoutExpired(
-        cmd="runner.py", timeout=300, output="partial stdout", stderr="partial stderr"
-    )
+def test_timeout_includes_partial_runner_output_preview(tool_run_dir):
     with patch("src.tools.backtest_tool.emit_progress"), patch("src.tools.backtest_tool.Runner") as runner_cls:
         runner_cls.return_value.timeout = 300
-        runner_cls.return_value.execute.side_effect = timeout
+        runner_cls.return_value.execute.return_value = _FakeRunResult(
+            success=False,
+            exit_code=124,
+            stdout="partial stdout",
+            stderr="partial stderr",
+            timed_out=True,
+        )
         envelope = json.loads(run_backtest(str(tool_run_dir), roots=FileRoots.from_config(get_env_config().api)))
 
     assert envelope["stdout"] == "partial stdout"
     assert envelope["stderr"] == "partial stderr"
-    assert (tool_run_dir / "logs" / "runner_stdout.txt").read_text() == "partial stdout"
-    assert (tool_run_dir / "logs" / "runner_stderr.txt").read_text() == "partial stderr"
 
 
-def test_timeout_redacts_credential_values_before_persisting_runner_output(tool_run_dir):
+def test_timeout_with_real_runner_records_failure_and_keeps_logs(
+    tool_run_dir, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    from src.core import runner as runner_mod
+    from src.core.runner import Runner
+
     marker = "fixture_backtest_timeout_credential"
-    timeout = subprocess.TimeoutExpired(
-        cmd="runner.py", timeout=300,
-        output=f"loading data\napi_key={marker}\n".encode(),
-        stderr=f"Authorization: Bearer {marker}\nengine stalled\n".encode(),
+    slow_python = tmp_path / "slow-python"
+    slow_python.write_text(
+        "#!/bin/sh\n"
+        "echo 'loading data'\n"
+        f"echo 'api_key={marker}'\n"
+        f"echo 'Authorization: Bearer {marker}' >&2\n"
+        "exec sleep 30\n",
+        encoding="utf-8",
     )
-    with patch("src.tools.backtest_tool.emit_progress"), patch("src.tools.backtest_tool.Runner") as runner_cls:
-        runner_cls.return_value.timeout = 300
-        runner_cls.return_value.execute.side_effect = timeout
-        response = run_backtest(str(tool_run_dir), roots=FileRoots.from_config(get_env_config().api))
+    slow_python.chmod(0o755)
+    monkeypatch.setattr(Runner, "_pick_python_interpreter", lambda self: str(slow_python))
+    monkeypatch.setattr(runner_mod, "_landlock_confined", lambda cmd, **kwargs: cmd)
+    monkeypatch.setenv("VIBE_TRADING_TOOL_TIMEOUT_SECONDS", "1")
 
-    assert marker not in response
+    response = run_backtest(str(tool_run_dir), roots=FileRoots.from_config(get_env_config().api))
+    envelope = json.loads(response)
+
+    assert envelope["status"] == "error"
+    assert envelope["error"] == "backtest engine timed out after 1.0s"
+    assert envelope["exit_code"] == 124
+    state = json.loads((tool_run_dir / "state.json").read_text(encoding="utf-8"))
+    assert state == {"status": "failed", "reason": "backtest engine timed out after 1.0s"}
     stdout = (tool_run_dir / "logs" / "runner_stdout.txt").read_text(encoding="utf-8")
     stderr = (tool_run_dir / "logs" / "runner_stderr.txt").read_text(encoding="utf-8")
-    assert marker not in stdout + stderr
-    assert stdout == "loading data\napi_key=[redacted]\n"
-    assert stderr == "Authorization: Bearer [redacted]\nengine stalled\n"
+    assert "loading data" in stdout
+    assert marker not in stdout + stderr + response
+    assert "api_key=[redacted]" in stdout
+    assert "Authorization: Bearer [redacted]" in stderr

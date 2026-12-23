@@ -143,6 +143,7 @@ def test_execute_caps_captured_output(
     entry = _probe_entry(
         tmp_path,
         "import sys\n"
+        "sys.stdout.write('HEAD-MARKER')\n"
         "sys.stdout.write('A' * (128 * 1024))\n"
         "sys.stdout.write('TAIL-MARKER')\n",
     )
@@ -152,12 +153,16 @@ def test_execute_caps_captured_output(
     result = Runner(timeout=60).execute(entry, run_dir, cwd=tmp_path)
 
     assert result.success, result.stderr
-    assert result.stdout.startswith("A" * 1024)
-    assert "TAIL-MARKER" not in result.stdout
+    assert result.stdout.startswith("\n[output truncated]\n")
+    assert "HEAD-MARKER" not in result.stdout
+    assert result.stdout.endswith("TAIL-MARKER")
     assert "truncated" in result.stdout
+    assert len(result.stdout.encode("utf-8")) <= 64 * 1024 + len("\n[output truncated]\n")
     assert len(result.stdout.encode("utf-8")) <= 64 * 1024 + 1024
     log_text = (run_dir / "logs" / "runner_stdout.txt").read_text(encoding="utf-8")
     assert len(log_text.encode("utf-8")) <= 64 * 1024 + 1024
+    assert "TAIL-MARKER" in log_text
+    assert "HEAD-MARKER" not in log_text
     assert all(len(line) < 5000 for line in printed)
 
 
@@ -177,8 +182,35 @@ def test_execute_returns_failed_result_on_timeout(tmp_path: Path) -> None:
     result = Runner(timeout=1).execute(entry, run_dir, cwd=tmp_path)
 
     assert result.success is False
-    assert result.exit_code != 0
+    assert result.exit_code == 124
+    assert result.timed_out is True
     assert "before-timeout" in result.stdout
     assert "stderr-before-timeout" in result.stderr
     assert "before-timeout" in (run_dir / "logs" / "runner_stdout.txt").read_text(encoding="utf-8")
     assert "stderr-before-timeout" in (run_dir / "logs" / "runner_stderr.txt").read_text(encoding="utf-8")
+
+
+def test_execute_redacts_credentials_in_captured_output_and_logs(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    marker = "runner_secret_marker_12345"
+    entry = _probe_entry(
+        tmp_path,
+        "import sys\n"
+        f"print('api_key={marker}')\n"
+        f"print('Authorization: Bearer {marker}', file=sys.stderr)\n",
+    )
+
+    result = Runner(timeout=60).execute(entry, run_dir, cwd=tmp_path)
+
+    assert result.success, result.stderr
+    assert marker not in result.stdout
+    assert marker not in result.stderr
+    assert "[redacted]" in result.stdout
+    assert "[redacted]" in result.stderr
+    stdout_log = (run_dir / "logs" / "runner_stdout.txt").read_text(encoding="utf-8")
+    stderr_log = (run_dir / "logs" / "runner_stderr.txt").read_text(encoding="utf-8")
+    assert marker not in stdout_log
+    assert marker not in stderr_log
+    assert "[redacted]" in stdout_log
+    assert "[redacted]" in stderr_log

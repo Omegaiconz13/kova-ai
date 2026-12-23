@@ -489,13 +489,14 @@ def _write_log_file(path: Path, text: str) -> None:
 
 
 def _read_capped_output(stream: Any) -> str:
-    """Read at most ``_MAX_CAPTURE_BYTES`` from a captured output stream."""
-    stream.seek(0)
-    raw = stream.read(_MAX_CAPTURE_BYTES + 1)
-    truncated = len(raw) > _MAX_CAPTURE_BYTES
-    text = raw[:_MAX_CAPTURE_BYTES].decode("utf-8", errors="ignore")
-    if truncated:
-        text += _TRUNCATION_NOTICE
+    """Read at most ``_MAX_CAPTURE_BYTES`` from the end of a captured output stream."""
+    stream.seek(0, os.SEEK_END)
+    size = stream.tell()
+    stream.seek(max(0, size - _MAX_CAPTURE_BYTES))
+    raw = stream.read(_MAX_CAPTURE_BYTES)
+    text = raw.decode("utf-8", errors="ignore")
+    if size > _MAX_CAPTURE_BYTES:
+        text = _TRUNCATION_NOTICE + text
     return text
 
 
@@ -523,6 +524,7 @@ class RunResult:
     stdout: str
     stderr: str
     artifacts: dict[str, Path]
+    timed_out: bool = False
 
 
 _ARTIFACTS_SPEC = {
@@ -823,6 +825,7 @@ class Runner:
             errors="ignore",
         )
         exit_code = 0
+        timed_out = False
         try:
             try:
                 confined = _landlock_confined(cmd, run_dir=run_dir,
@@ -831,6 +834,7 @@ class Runner:
                 exit_code = process.returncode
             except subprocess.TimeoutExpired:
                 exit_code = _TIMEOUT_EXIT_CODE
+                timed_out = True
                 logger.warning("Runner: subprocess timed out after %ss", self.timeout)
             finally:
                 if sandbox_home is not None:
@@ -876,4 +880,5 @@ class Runner:
             stdout=stdout,
             stderr=stderr,
             artifacts=artifacts,
+            timed_out=timed_out,
         )
