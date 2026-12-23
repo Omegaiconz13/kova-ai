@@ -302,6 +302,7 @@ def _normalize_gateway_diagnostics(
         return payload
     unresolved = payload.get("_unresolved")
     codes = list(unresolved) if isinstance(unresolved, list) else list(diagnostics)
+    codes = [code for code in codes if isinstance(code, (str, int)) and not isinstance(code, bool)]
     if not codes:
         payload.pop("_diagnostics", None)
         return payload

@@ -971,6 +971,35 @@ def test_gateway_diagnostics_are_normalized_to_direct_shape(monkeypatch) -> None
     assert "search_symbol" in diag["recovery"]
 
 
+def test_gateway_diagnostics_tolerate_non_hashable_unresolved_entries(monkeypatch) -> None:
+    class _FakeGateway:
+        def bars(self, **params):
+            return {
+                "ok": False,
+                "data": {
+                    "_provenance": {},
+                    "_unresolved": ["BOGUS.US", {"weird": 1}, None],
+                    "_diagnostics": {
+                        "BOGUS.US": [{"source": "yahoo", "reason": "no_data"}],
+                    },
+                },
+            }
+
+    import src.data_gateway as gateway_mod
+
+    monkeypatch.setattr(gateway_mod, "get_gateway", lambda: _FakeGateway())
+
+    out = fetch_market_data(
+        codes=["BOGUS.US"],
+        start_date="2026-01-01",
+        end_date="2026-01-02",
+        source="auto",
+    )
+    diag = out["_diagnostics"]["BOGUS.US"]
+    assert diag["attempts"] == [{"source": "yahoo", "reason": "no_data"}]
+    assert "search_symbol" in diag["recovery"]
+
+
 def test_gateway_unavailable_diagnostics_include_recovery(monkeypatch) -> None:
     class _DownGateway:
         def bars(self, **params):

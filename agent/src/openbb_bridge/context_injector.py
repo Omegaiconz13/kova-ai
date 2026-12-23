@@ -24,6 +24,7 @@ Three sources are folded in, in decreasing order of usefulness:
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, List, Optional
 
 logger = logging.getLogger("openbb_bridge")
@@ -41,6 +42,18 @@ DATA_TRUNCATION_MARKER = "... [truncated: attached data exceeded the 8000-charac
 
 CONTEXT_OPEN = "[OpenBB Workspace context]"
 CONTEXT_CLOSE = "[End of context]"
+
+_ZERO_WIDTH = "\u200b\u200c\u200d\u2060\ufeff"
+
+
+def _sentinel_pattern(marker: str) -> re.Pattern[str]:
+    """Match a delimiter regardless of case, internal whitespace or zero-width characters."""
+    gap = f"[\\s{_ZERO_WIDTH}]*"
+    return re.compile(gap.join(re.escape(char) for char in marker if not char.isspace()), re.IGNORECASE)
+
+
+_CLOSE_PATTERN = _sentinel_pattern(CONTEXT_CLOSE)
+_OPEN_PATTERN = _sentinel_pattern(CONTEXT_OPEN)
 
 
 def _safe(obj: Any, attr: str, default: Any = None) -> Any:
@@ -131,9 +144,8 @@ class WorkspaceContextInjector:
     @staticmethod
     def _escape_sentinels(text: str) -> str:
         """Neutralize context delimiters embedded in attached data."""
-        return text.replace(CONTEXT_CLOSE, "[End of context (escaped)]").replace(
-            CONTEXT_OPEN, "[OpenBB Workspace context (escaped)]"
-        )
+        text = _CLOSE_PATTERN.sub("[End of context (escaped)]", text)
+        return _OPEN_PATTERN.sub("[OpenBB Workspace context (escaped)]", text)
 
     # ------------------------------------------------------------------
     # Attached data (QueryRequest.context)
