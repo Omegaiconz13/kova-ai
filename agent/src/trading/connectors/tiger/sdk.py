@@ -20,6 +20,7 @@ profile by mistake.
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -168,11 +169,12 @@ def save_config(config: TigerConfig) -> Path:
     """Persist Tiger settings with owner-only permissions."""
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(config), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    try:
-        path.chmod(0o600)
-    except OSError:
-        pass
+    payload = json.dumps(asdict(config), indent=2, ensure_ascii=False) + "\n"
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if hasattr(os, "fchmod"):
+        os.fchmod(descriptor, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(payload)
     return path
 
 
@@ -296,6 +298,10 @@ _PERIOD_MAP = {
     "1d": "day", "1D": "day", "1w": "week", "1W": "week", "1M": "month",
 }
 
+#: Tokens kept in the legacy map for compatibility but not offered by Tiger's
+#: bar periods (no 4-hour bar); rejected instead of aliasing to 1h.
+_UNSUPPORTED_PERIODS = frozenset({"4h", "4H"})
+
 
 def get_historical_bars(
     symbol: str,
@@ -308,10 +314,20 @@ def get_historical_bars(
     """Fetch historical OHLCV bars for ``symbol`` (``period`` is a canonical token)."""
     cfg = config or load_config()
     _assert_profile(cfg)
-    quote = _quote_client(cfg)
     clean = symbol.strip().upper()
     # Case-sensitive: ``1m`` (minute) must not collide with ``1M`` (month).
-    tiger_period = _PERIOD_MAP.get(period.strip(), "day")
+    token = period.strip()
+    tiger_period = _PERIOD_MAP.get(token)
+    if tiger_period is None or token in _UNSUPPORTED_PERIODS:
+        return {
+            "status": "error",
+            "error": (
+                f"unsupported period: {period!r}; supported: "
+                f"{sorted(set(_PERIOD_MAP) - _UNSUPPORTED_PERIODS)}"
+            ),
+            "symbol": clean,
+        }
+    quote = _quote_client(cfg)
     bars = _safe_call(quote, "get_bars", [clean], period=tiger_period, limit=int(limit))
     return {
         "status": "ok",
@@ -327,6 +343,36 @@ def get_historical_bars(
 
 #: Accepted ``side`` tokens → Tiger ``action`` (uppercase).
 _ACTION_MAP = {"buy": "BUY", "sell": "SELL"}
+
+#: Tiger symbol market tag → contract currency.
+_MARKET_CURRENCY = {
+    "US": "USD",
+    "HK": "HKD",
+    "SH": "CNY",
+    "SZ": "CNY",
+    "SS": "CNY",
+    "SI": "SGD",
+    "SG": "SGD",
+    "AU": "AUD",
+    "NZ": "NZD",
+}
+
+
+def _contract_currency(symbol: str) -> str:
+    """Derive the contract currency from a Tiger symbol's market tag."""
+    token = symbol.strip().upper()
+    if "." in token:
+        head, _, tail = token.rpartition(".")
+        if tail in _MARKET_CURRENCY:
+            return _MARKET_CURRENCY[tail]
+        if head in _MARKET_CURRENCY:
+            return _MARKET_CURRENCY[head]
+    if token.isdigit():
+        if len(token) == 5:
+            return "HKD"
+        if len(token) == 6:
+            return "CNY"
+    return "USD"
 
 #: Accepted ``time_in_force`` tokens → Tiger TIF string.
 _TIF_MAP = {"day": "DAY", "gtc": "GTC"}
@@ -433,7 +479,7 @@ def place_order(
 
     try:
         trade = _trade_client(config)
-        contract = stock_contract(symbol=clean_symbol, currency="USD")
+        contract = stock_contract(symbol=clean_symbol, currency=_contract_currency(clean_symbol))
         if type_key == "limit":
             order = limit_order(
                 account=config.account,

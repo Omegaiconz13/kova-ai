@@ -155,6 +155,8 @@ def place_order(
             )
     except _MT5_ERRORS as exc:
         return _order_error(cfg, str(exc), symbol=clean_symbol, side=clean_side)
+    except (TypeError, ValueError) as exc:
+        return _order_error(cfg, f"invalid order parameter: {exc}", symbol=clean_symbol, side=clean_side)
 
 
 def cancel_order(
@@ -225,25 +227,49 @@ def close_position(
 # --------------------------------------------------------------------------- #
 
 
+def _positive_float(value: Any, default: float) -> float:
+    """Parse a positive finite float, falling back to ``default``."""
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) and parsed > 0 else default
+
+
 def _sized_volume(
     mt5: Any, cfg: MT5Config, name: str, info: Any,
     quantity: float | str | None, notional: float | str | None,
 ) -> float | str:
     """Resolve the order volume in lots, or return an error message string."""
-    volume_min = float(getattr(info, "volume_min", 0.01) or 0.01)
-    volume_max = float(getattr(info, "volume_max", 100.0) or 100.0)
-    step = float(getattr(info, "volume_step", 0.01) or 0.01)
+    volume_min = _positive_float(getattr(info, "volume_min", 0.01), 0.01)
+    volume_max = _positive_float(getattr(info, "volume_max", 100.0), 100.0)
+    step = _positive_float(getattr(info, "volume_step", 0.01), 0.01)
 
     if quantity is not None:
-        volume = float(quantity)
+        try:
+            volume = float(quantity)
+        except (TypeError, ValueError):
+            return "quantity must be a number"
+        if not math.isfinite(volume) or volume <= 0:
+            return "quantity must be a positive finite number"
     else:
         unit_usd = _usd_contract_value(mt5, cfg, name, 1.0)
-        if unit_usd is None or unit_usd <= 0:
+        if unit_usd is None or not math.isfinite(unit_usd) or unit_usd <= 0:
             return f"cannot size {name!r} by notional: USD contract value unavailable (fail-closed)"
-        raw = float(notional) / unit_usd
+        try:
+            notional_value = float(notional)
+        except (TypeError, ValueError):
+            return "notional must be a number"
+        if not math.isfinite(notional_value) or notional_value <= 0:
+            return "notional must be a positive finite number"
+        raw = notional_value / unit_usd
+        if not math.isfinite(raw):
+            return "notional must be a finite number"
         # Floor to the volume step — a notional budget must never round UP.
         volume = math.floor(raw / step + 1e-9) * step
         volume = round(volume, 8)
+    if not math.isfinite(volume) or volume < 0:
+        return "order volume must be a finite non-negative number of lots"
     if volume > volume_max:
         return (
             f"order volume {volume} lots exceeds the symbol maximum {volume_max} "
@@ -295,18 +321,28 @@ def _build_request(
         if tick is None:
             return f"no tick data for {name!r}; cannot price a market order"
         price = getattr(tick, "ask", None) if side == "buy" else getattr(tick, "bid", None)
-        if not price or float(price) <= 0:
+        try:
+            price_value = float(price) if price is not None else 0.0
+        except (TypeError, ValueError):
+            price_value = 0.0
+        if not math.isfinite(price_value) or price_value <= 0:
             return f"no {'ask' if side == 'buy' else 'bid'} price for {name!r}"
         request.update(
             {
                 "action": getattr(mt5, "TRADE_ACTION_DEAL", 1),
                 "type": getattr(mt5, "ORDER_TYPE_BUY", 0) if side == "buy" else getattr(mt5, "ORDER_TYPE_SELL", 1),
-                "price": float(price),
+                "price": price_value,
                 "deviation": cfg.deviation_points,
                 "type_filling": _filling_mode(mt5, info, pending=False),
             }
         )
     else:
+        try:
+            limit_value = float(limit_price)
+        except (TypeError, ValueError):
+            return "limit_price must be a number"
+        if not math.isfinite(limit_value) or limit_value <= 0:
+            return "limit_price must be a positive finite number"
         tif = str(time_in_force or "").strip().lower()
         request.update(
             {
@@ -316,7 +352,7 @@ def _build_request(
                     if side == "buy"
                     else getattr(mt5, "ORDER_TYPE_SELL_LIMIT", 3)
                 ),
-                "price": float(limit_price),
+                "price": limit_value,
                 "type_time": getattr(mt5, "ORDER_TIME_GTC", 0) if tif == "gtc" else getattr(mt5, "ORDER_TIME_DAY", 1),
                 "type_filling": _filling_mode(mt5, info, pending=True),
             }
@@ -341,14 +377,27 @@ def _close(mt5: Any, cfg: MT5Config, position: Any, *, requested_volume: float |
     name = getattr(position, "symbol", "")
     ticket = int(getattr(position, "ticket", 0) or 0)
     position_volume = float(getattr(position, "volume", 0.0) or 0.0)
-    volume = position_volume if requested_volume is None else min(float(requested_volume), position_volume)
+    if requested_volume is None:
+        volume = position_volume
+    else:
+        try:
+            requested = float(requested_volume)
+        except (TypeError, ValueError):
+            return _order_error(cfg, f"close volume must be a number, got {requested_volume!r}")
+        if not math.isfinite(requested) or requested <= 0:
+            return _order_error(cfg, f"close volume must be a positive finite number, got {requested_volume!r}")
+        volume = min(requested, position_volume)
     sell_type = getattr(mt5, "POSITION_TYPE_SELL", 1)
     is_short = getattr(position, "type", 0) == sell_type
     tick = mt5.symbol_info_tick(name)
     if tick is None:
         return _order_error(cfg, f"no tick data for {name!r}; cannot close position {ticket}")
     price = getattr(tick, "ask", None) if is_short else getattr(tick, "bid", None)
-    if not price or float(price) <= 0:
+    try:
+        price_value = float(price) if price is not None else 0.0
+    except (TypeError, ValueError):
+        price_value = 0.0
+    if not math.isfinite(price_value) or price_value <= 0:
         return _order_error(cfg, f"no close price for {name!r} (position {ticket})")
     request = {
         "action": getattr(mt5, "TRADE_ACTION_DEAL", 1),
@@ -356,7 +405,7 @@ def _close(mt5: Any, cfg: MT5Config, position: Any, *, requested_volume: float |
         "position": ticket,
         "volume": volume,
         "type": getattr(mt5, "ORDER_TYPE_BUY", 0) if is_short else getattr(mt5, "ORDER_TYPE_SELL", 1),
-        "price": float(price),
+        "price": price_value,
         "deviation": cfg.deviation_points,
         "type_filling": _filling_mode(mt5, mt5.symbol_info(name), pending=False),
         "magic": _ORDER_MAGIC,
