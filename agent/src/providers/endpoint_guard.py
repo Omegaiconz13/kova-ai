@@ -35,7 +35,7 @@ def is_non_public_address(
         address = mapped
     if resolved and address in _FAKE_IP_RANGE:
         return False
-    return not address.is_global or address.is_multicast
+    return not address.is_global or address.is_multicast or address.is_reserved
 
 
 def proxy_applies(url: str) -> bool:
