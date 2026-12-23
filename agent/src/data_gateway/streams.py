@@ -54,6 +54,14 @@ class Topic:
 
 
 @dataclass(eq=False)
+class Reservation:
+    """Subscriber and topic capacity held for a response until iteration or expiry."""
+
+    topics: tuple
+    expires_at: float
+
+
+@dataclass(eq=False)
 class Listener:
     """One pending update per subscribed topic, regardless of upstream speed."""
 
@@ -211,20 +219,51 @@ class StreamHub:
         # Only two synchronous acquisitions may occupy the shared async executor.
         # Remaining topics wait as cancellable tasks, not blocked OS threads.
         self.acquisitions = asyncio.Semaphore(2)
+        self.reservations: set[Reservation] = set()
+        self.reservation_ttl = float(getattr(self.config, "stream_reservation_ttl", 10.0))
         self.session_cache: dict[tuple, tuple] = {}
+
+    def _prune_reservations(self, now=None):
+        now = time.monotonic() if now is None else now
+        for token in [token for token in self.reservations if token.expires_at <= now]:
+            self.reservations.discard(token)
+
+    def _reserved_keys(self):
+        return {topic.key for token in self.reservations for topic in token.topics}
 
     def validate(self, topics):
         topics = tuple(dict.fromkeys(topics))
         if not topics or len(topics) > 8:
             raise ValueError("Subscribe to between one and eight topics per connection")
-        if self.closed or len(self.listeners) >= self.config.stream_clients:
+        self._prune_reservations()
+        if self.closed or len(self.listeners) + len(self.reservations) >= self.config.stream_clients:
             raise ValueError("Subscriber capacity reached")
-        if len(set(self.channels) | {t.key for t in topics}) > self.config.stream_topics:
+        keys = (set(self.channels) | {t.key for t in topics}) | self._reserved_keys()
+        if len(keys) > self.config.stream_topics:
             raise ValueError("Topic capacity reached")
         return topics
 
-    def subscribe(self, topics):
+    def reserve(self, topics):
+        """Hold capacity for a streaming response without subscribing yet.
+
+        The reservation expires after ``stream_reservation_ttl`` seconds so an
+        abandoned response that is never iterated cannot wedge live streaming.
+        """
         topics = self.validate(topics)
+        token = Reservation(topics, time.monotonic() + self.reservation_ttl)
+        self.reservations.add(token)
+        return token
+
+    def release_reservation(self, token):
+        """Drop a reservation that was never converted into a listener."""
+        self.reservations.discard(token)
+
+    def subscribe(self, topics, *, reservation=None):
+        if reservation is not None and reservation in self.reservations:
+            self.reservations.discard(reservation)
+            topics = reservation.topics
+        else:
+            topics = self.validate(topics)
         listener = Listener(topics)
         self.listeners.add(listener)
         for topic in topics:
@@ -473,6 +512,7 @@ class StreamHub:
             await asyncio.gather(socket, return_exceptions=True)
 
     def status(self):
+        self._prune_reservations()
         return {
             "clients": len(self.listeners),
             "topics": sorted(self.channels),
@@ -490,14 +530,27 @@ class StreamHub:
 
     async def close(self):
         self.closed = True
+        self.reservations.clear()
         for listener in list(self.listeners):
             await self.unsubscribe(listener)
 
+    def reserved_stream(self, reservation, disconnected):
+        """Return an async iterator that frees an unstarted reservation on close."""
+        return _ReservedStream(self, reservation, disconnected)
+
     async def stream(self, topics, disconnected):
-        """Yield events for a reserved listener, or subscribe when iteration begins."""
+        """Yield events for a listener or reservation, subscribing when iteration begins."""
         from contextlib import aclosing
 
-        listener = topics if isinstance(topics, Listener) else self.subscribe(topics)
+        if isinstance(topics, Listener):
+            listener = topics
+        elif isinstance(topics, Reservation):
+            try:
+                listener = self.subscribe(topics.topics, reservation=topics)
+            except ValueError:
+                return
+        else:
+            listener = self.subscribe(topics)
         async with aclosing(self.events(listener, disconnected)) as events:
             async for chunk in events:
                 yield chunk
@@ -520,3 +573,27 @@ class StreamHub:
                 await asyncio.sleep(self.config.stream_interval)
         finally:
             await self.unsubscribe(listener)
+
+
+class _ReservedStream:
+    """Async iterator that subscribes on first iteration and frees an unused reservation."""
+
+    def __init__(self, hub, reservation, disconnected):
+        self.hub = hub
+        self.reservation = reservation
+        self.disconnected = disconnected
+        self.iterator = None
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.iterator is None:
+            self.iterator = self.hub.stream(self.reservation, self.disconnected)
+        return await self.iterator.__anext__()
+
+    async def aclose(self):
+        if self.iterator is None:
+            self.hub.release_reservation(self.reservation)
+            return
+        await self.iterator.aclose()
