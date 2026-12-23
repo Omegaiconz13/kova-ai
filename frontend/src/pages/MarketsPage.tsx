@@ -427,6 +427,8 @@ export function MarketsPage() {
     if (!chart) return;
     let cancelled = false;
     let loadSeq = 0;
+    let startSeq = 0;
+    let retryTimer: number | null = null;
 
     setReplayError(null);
     setReplayStatus(null);
@@ -457,11 +459,43 @@ export function MarketsPage() {
         if (!cancelled && seq === loadSeq) setReplayStatus(`Replay history unavailable: ${errorText(err)}`);
       }
     };
-    const current = chart.getReplayState();
-    if (!current?.active) {
-      // Entering replay always starts from a clean paper account and fresh
-      // history for the active market, even when the previous session cached
-      // the same symbol and timeframe.
+    const startReplayWhenReady = async (attempt = 0): Promise<void> => {
+      if (cancelled) return;
+      if (retryTimer != null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      const seq = ++startSeq;
+      try {
+        const started = await chart.startReplay();
+        if (cancelled || seq !== startSeq) return;
+        if (started) {
+          setReplayError(null);
+          await loadBars();
+          if (cancelled || seq !== startSeq) return;
+          const next = chart.getReplayState();
+          setReplay((prev) => (sameReplayState(prev, next) ? prev : next));
+          setReplayStarting(false);
+          return;
+        }
+      } catch (err) {
+        if (!cancelled && seq === startSeq) {
+          setReplayError(errorText(err));
+          setReplayStarting(false);
+        }
+        return;
+      }
+      if (attempt >= 60) {
+        setReplayError("No loaded history to replay yet.");
+        setReplayStarting(false);
+        return;
+      }
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null;
+        void startReplayWhenReady(attempt + 1);
+      }, 500);
+    };
+    const resetReplayAccount = () => {
       if (!replayEngineRef.current) replayEngineRef.current = new ReplayTradingEngine();
       replayEngineRef.current.reset();
       replayBarsRef.current = [];
@@ -469,28 +503,28 @@ export function MarketsPage() {
       replayMarkerKeyRef.current = "";
       setReplayAccount(replayEngineRef.current.getCardSnapshot());
       chart.clearReplayMarkers();
+    };
+    const current = chart.getReplayState();
+    if (!current?.active) {
+      // Entering replay always starts from a clean paper account and fresh
+      // history for the active market, even when the previous session cached
+      // the same symbol and timeframe.
+      resetReplayAccount();
       setReplayStarting(true);
-      void chart
-        .startReplay()
-        .then(async (started) => {
-          if (cancelled) return;
-          if (!started) setReplayError("No loaded history to replay yet.");
-          else await loadBars();
-          const next = chart.getReplayState();
-          setReplay((prev) => (sameReplayState(prev, next) ? prev : next));
-        })
-        .catch((err) => {
-          if (!cancelled) setReplayError(errorText(err));
-        })
-        .finally(() => {
-          if (!cancelled) setReplayStarting(false);
-        });
+      void startReplayWhenReady();
     } else {
       void loadBars();
     }
 
-    const onMarketChange = () => {
-      if (!cancelled) void loadBars();
+    const onMarketChange = (event: Event) => {
+      if (cancelled) return;
+      const detail = (event as CustomEvent<{ symbol?: string; timeframe?: string }>).detail;
+      const nextKey = `${bareSymbol(detail?.symbol) || ""}:${detail?.timeframe || ""}`;
+      if (replayBarsKeyRef.current === nextKey) return;
+      setBacktest(null);
+      setReplayStatus(null);
+      resetReplayAccount();
+      void loadBars();
     };
     window.addEventListener(KOVA_MARKET_EVENT, onMarketChange);
 
@@ -539,6 +573,11 @@ export function MarketsPage() {
 
     return () => {
       cancelled = true;
+      startSeq += 1;
+      if (retryTimer != null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       window.clearInterval(timer);
       window.removeEventListener(KOVA_MARKET_EVENT, onMarketChange);
       chart.stopReplay();
@@ -1082,12 +1121,14 @@ export function MarketsPage() {
   };
 
   const activeBare = bareSymbol(symbol);
-  const isLseSymbol = Boolean(activeBare) && !isCryptoSymbol(activeBare) && symbolMeta(activeBare).group !== "forex";
   const activeKovaStatus =
     kovaStatus && (kovaStatus.symbol === symbol || bareSymbol(kovaStatus.symbol) === activeBare)
       ? kovaStatus
       : null;
-  const activeSourceLabel = activeKovaStatus?.sourceLabel || (isLseSymbol ? "LSE Data" : "Kova Unified");
+  const activeSourceLabel = activeKovaStatus?.sourceLabel || "Kova Unified";
+  const showSourceBadge =
+    Boolean(activeKovaStatus) ||
+    (Boolean(activeBare) && !isCryptoSymbol(activeBare) && symbolMeta(activeBare).group !== "forex");
 
   return (
     <div
@@ -1153,7 +1194,7 @@ export function MarketsPage() {
             />
 
             <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
-            {(activeKovaStatus || isLseSymbol) && (
+            {showSourceBadge && (
               <div className="pointer-events-none absolute left-1/2 top-14 z-20 -translate-x-1/2">
                 <span
                   role="status"
