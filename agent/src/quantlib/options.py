@@ -461,14 +461,18 @@ def implied_volatility(market_price: float, S: float, K: float, T: float,
     def identified(candidate: float) -> float:
         """Return the candidate only if the quote actually pins it down.
 
-        The test is whether moving volatility by ``SIGMA_RESOLUTION`` in either
-        direction shifts the price away from the quote by more than the
-        tolerance the solve was run to. If either side stays within ``tol``,
-        then a whole band of volatilities reprices within ``tol`` and whichever
-        one the search happens to land on is an artefact of the search, not a
-        reading of the market. Checking the actual repricing across the
-        neighbourhood, rather than local vega, also catches quotes whose price
-        is flat in sigma even where vega is not exactly zero.
+        The test is whether moving volatility by ``SIGMA_RESOLUTION`` away from
+        the candidate shifts the price away from the quote by more than the
+        tolerance the solve was run to. If a side stays within ``tol``, then a
+        whole band of volatilities reprices within ``tol`` and whichever one
+        the search happens to land on is an artefact of the search, not a
+        reading of the market. At the search bounds only the inward side
+        exists, so the check is one-sided there: a probe clipped to the bound
+        would coincide with the candidate and reject a valid quote whose
+        volatility sits at ``MAX_SIGMA`` or ``MIN_SIGMA``. Checking the actual
+        repricing across the neighbourhood, rather than local vega, also
+        catches quotes whose price is flat in sigma even where vega is not
+        exactly zero.
 
         Args:
             candidate: A volatility that reprices to within ``tol``.
@@ -477,11 +481,17 @@ def implied_volatility(market_price: float, S: float, K: float, T: float,
             ``candidate`` when the price responds to volatility across the
             neighbourhood, otherwise ``nan``.
         """
-        lower = max(candidate - SIGMA_RESOLUTION, MIN_SIGMA)
-        upper = min(candidate + SIGMA_RESOLUTION, MAX_SIGMA)
-        lower_gap = abs(bs_price(S, K, T, r, lower, option_type, q) - market_price)
-        upper_gap = abs(bs_price(S, K, T, r, upper, option_type, q) - market_price)
-        resolvable = lower_gap >= tol and upper_gap >= tol
+        gaps = [
+            abs(bs_price(S, K, T, r, probe, option_type, q) - market_price)
+            for probe in (candidate - SIGMA_RESOLUTION, candidate + SIGMA_RESOLUTION)
+            if MIN_SIGMA <= probe <= MAX_SIGMA
+        ]
+        if not gaps:
+            gaps = [
+                abs(bs_price(S, K, T, r, MIN_SIGMA, option_type, q) - market_price),
+                abs(bs_price(S, K, T, r, MAX_SIGMA, option_type, q) - market_price),
+            ]
+        resolvable = all(gap >= tol for gap in gaps)
         return candidate if resolvable else float("nan")
 
     sigma = float(np.sqrt(2 * np.pi / T) * market_price / S)

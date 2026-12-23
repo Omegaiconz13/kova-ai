@@ -21,6 +21,8 @@ import pytest
 
 from src.quantlib.options import (
     BARRIER_TYPES,
+    MAX_SIGMA,
+    MIN_SIGMA,
     barrier_greeks,
     barrier_option_price,
     bs_greeks,
@@ -233,6 +235,21 @@ class TestImpliedVolatility:
         assert tight == pytest.approx(sigma, abs=1e-4)
         assert math.isnan(implied_volatility(price, S, K, T, r, "call", tol=1e-2))
 
+    @pytest.mark.parametrize("sigma", [MAX_SIGMA, MAX_SIGMA - 1e-9, MIN_SIGMA, 1e-5])
+    def test_identifiable_vol_at_the_search_bounds_is_not_rejected(self, sigma: float) -> None:
+        """A quote generated at a supported bound still pins its volatility.
+
+        The neighbourhood check is one-sided at the bounds: a probe clipped to
+        MAX_SIGMA or MIN_SIGMA would coincide with the candidate and reject a
+        valid quote whose volatility sits at the edge of the search range.
+        """
+        S = K = 100.0
+        T, r, q = 0.01, 0.0, 0.0
+        price = bs_price(S, K, T, r, sigma, "call", q)
+        implied = implied_volatility(price, S, K, T, r, "call", q)
+        assert math.isfinite(implied)
+        assert implied == pytest.approx(sigma, rel=1e-3, abs=1e-7)
+        assert bs_price(S, K, T, r, implied, "call", q) == pytest.approx(price, abs=1e-6)
 
     def test_near_expiry_round_trip(self) -> None:
         one_day = 1.0 / 365.0
