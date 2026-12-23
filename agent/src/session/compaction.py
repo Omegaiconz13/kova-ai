@@ -131,9 +131,7 @@ class ContextCompactor:
         self._session_id = session_id
         threshold = self.threshold_override()
         if threshold is None:
-            self._compact_to_budget(
-                messages, run_dir, trace, iteration, current_iter, session_id=session_id,
-            )
+            self._compact_to_budget(messages, run_dir, trace, iteration, current_iter)
             return
         pending = self.replay._readonly_replay_visibility_pending
         tokens = estimate_tokens(messages)
@@ -164,7 +162,6 @@ class ContextCompactor:
         current_iter: int,
         *,
         force: bool = False,
-        session_id: str = "",
     ) -> None:
         """Run the compaction layers the prompt has actually grown into."""
         budget = self._context_budget(messages)
@@ -172,11 +169,7 @@ class ContextCompactor:
         if tokens > budget.micro_at or force:
             decision = self.hook(
                 "PreCompact",
-                {
-                    "session_id": session_id or self._session_id,
-                    "iteration": current_iter,
-                    "prompt_tokens": tokens,
-                },
+                {"session_id": getattr(self, "_session_id", ""), "iteration": current_iter, "prompt_tokens": tokens},
             )
             if decision is not None and decision.denied:
                 logger.info("PreCompact hook refused compaction: %s", decision.reason)
