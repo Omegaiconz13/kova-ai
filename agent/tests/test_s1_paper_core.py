@@ -123,7 +123,7 @@ def test_fractional_corporate_wait_escalates_after_manual_wait_sessions():
         detail = json.loads(warning["detail"])
         assert detail["symbol"] == "AAPL.US" and detail["date"] == day
         assert detail["price_source"] == "previous_close"
-        assert ledger.cash(aid, "USD") == Decimal("1010.00")
+        assert ledger.cash(aid, "USD") == Decimal("1006.67")
         assert not ledger.connection.execute("SELECT * FROM fractional_cash").fetchall()
 
 
@@ -226,3 +226,24 @@ def test_strategy_history_adjusts_volume_for_corporate_action():
             Decimal("21"),
         )
         assert bar.volume == Decimal("2000")
+
+
+def test_strategy_history_dividend_does_not_rescale_volume():
+    with Ledger.open(":memory:") as ledger:
+        db = ledger.connection
+        db.execute("INSERT INTO corporate_events VALUES('AAPL.US','2026-01-06','1','1','fixture','')")
+        bars = {
+            _date("2026-01-05"): Bar(
+                _date("2026-01-05"),
+                Decimal("10"),
+                Decimal("11"),
+                Decimal("9"),
+                Decimal("10"),
+                Decimal("1000"),
+                "fixture",
+            ),
+        }
+        adjusted = _history(db, {"AAPL.US": bars}, {"AAPL.US": "us"}, _date("2026-01-07"))["AAPL.US"]
+        bar = adjusted[_date("2026-01-05")]
+        assert (bar.open, bar.close) == (Decimal("9"), Decimal("9"))
+        assert bar.volume == Decimal("1000")

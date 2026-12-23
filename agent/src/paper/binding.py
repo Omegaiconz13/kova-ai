@@ -205,7 +205,7 @@ def _history(db, data, symbols, day):
                     high=bar.high * factor,
                     low=bar.low * factor,
                     close=bar.close * factor,
-                    volume=bar.volume / factor,
+                    volume=bar.volume * Decimal(event["ratio"]),
                 )
         result[symbol] = series
     return result

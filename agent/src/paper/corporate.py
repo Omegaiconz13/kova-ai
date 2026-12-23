@@ -133,10 +133,15 @@ def apply(ledger, account, current, market, data, *, allow_unpriced_fractional=F
             if n != int(n):
                 # Fractional cash belongs to the close, never to the opening basket.
                 bar = data.get(symbol, {}).get(current.day)
-                if not bar:
+                price = bar.close if bar is not None else None
+                if bar is None:
                     if not allow_unpriced_fractional:
                         raise ValueError("fractional_close_required")
-                    bar = previous_close(data.get(symbol, {}), current.day)
+                    prior = previous_close(data.get(symbol, {}), current.day)
+                    if prior is not None:
+                        # Raw prior close is in pre-action shares; convert it
+                        # into post-action units before valuing the remainder.
+                        price = prior.close / ratio
                     if not unpriced:
                         ledger.event(
                             aid,
@@ -146,18 +151,18 @@ def apply(ledger, account, current, market, data, *, allow_unpriced_fractional=F
                             {
                                 "symbol": symbol,
                                 "date": current.day.isoformat(),
-                                "price_source": "previous_close" if bar else "unavailable",
+                                "price_source": "previous_close" if prior is not None else "unavailable",
                             },
                         )
                         unpriced = True
-                if bar:
+                if price is not None:
                     db.execute(
                         "INSERT INTO fractional_cash VALUES(?,?,?,?,?)",
                         (
                             aid,
                             symbol,
                             current.day.isoformat(),
-                            str(money((n - int(n)) * bar.close)),
+                            str(money((n - int(n)) * price)),
                             action["currency"],
                         ),
                     )
