@@ -426,6 +426,13 @@ def register_settings_routes(
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
                 ) from exc
+        elif provider.auth_type != "claude_cli" or base_url:
+            try:
+                _validate_model_base_url(base_url)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+                ) from exc
         updates: Dict[str, str] = {
             "LANGCHAIN_PROVIDER": provider.name,
             "LANGCHAIN_MODEL_NAME": model_name,
@@ -490,15 +497,18 @@ def register_settings_routes(
             ) from exc
         api_key = (payload.api_key or "").strip()
         if not api_key and provider.api_key_env:
-            trusted_base_urls = {
-                _validate_model_base_url(candidate)
-                for candidate in (
-                    saved_base_url,
-                    provider.default_base_url,
-                    *provider.base_url_options,
-                )
-                if candidate.strip()
-            }
+            trusted_base_urls: set[str] = set()
+            for candidate in (
+                saved_base_url,
+                provider.default_base_url,
+                *provider.base_url_options,
+            ):
+                if not candidate.strip():
+                    continue
+                try:
+                    trusted_base_urls.add(_validate_model_base_url(candidate))
+                except ValueError:
+                    continue
             if not requested_base_url or base_url in trusted_base_urls:
                 saved_key = current_values.get(provider.api_key_env, "").strip()
                 if _host()._is_configured_secret(saved_key, LLM_API_KEY_PLACEHOLDERS):
