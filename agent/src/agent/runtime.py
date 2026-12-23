@@ -456,6 +456,9 @@ class AgentRuntime:
             {"session_id": session_id, "attempt_id": trace.turn_id},
         )
         write_run_manifest(run_dir, messages, self.registry, self.activity.iteration)
+        self.goals = GoalBudget(self._emit)
+        self.goals.start(session_id, active_goal_id)
+        self.usage.begin_turn(self.llm, self.goals)
         prompt_hook = self._run_hook(
             "UserPromptSubmit",
             {"session_id": session_id, "prompt": user_message, "attempt_id": trace.turn_id},
@@ -471,9 +474,6 @@ class AgentRuntime:
                 "iterations": 0, "max_iterations": self.max_iterations,
             }
 
-        self.goals = GoalBudget(self._emit)
-        self.goals.start(session_id, active_goal_id)
-        self.usage.begin_turn(self.llm, self.goals)
         mid_turn_nudge_rounds = _mid_turn_nudge_rounds()
 
         # Only completed requests and tool results advance the watchdog.

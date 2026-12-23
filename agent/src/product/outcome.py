@@ -206,13 +206,21 @@ def finish_outcome(state, *, iterations, activity, runtime, max_iterations, budg
     """
     run_dir = state.run_dir
     state_store = state.state_store
+    metrics_path = run_dir / "artifacts" / "metrics.csv"
+    try:
+        fresh_metrics = (
+            metrics_path.exists()
+            and metrics_path.stat().st_mtime >= state.run_started_wall
+        )
+    except OSError:
+        fresh_metrics = False
     outcome = resolve_final_status(
         OutcomeInputs(
             stall_reason=activity.stall_reason,
             cancelled=activity.cancel.is_set(),
             no_progress_reason=state.no_progress_reason,
             content_filter_circuit_breaker=state.content_filter_circuit_breaker,
-            has_output=(run_dir / "artifacts" / "metrics.csv").exists() or bool(state.final_content),
+            has_output=fresh_metrics or bool(state.final_content),
             released_fallback=state.released_fallback,
             released_fallback_reason=state.released_fallback_reason,
             pending_write_directive=lambda: pending_write(
@@ -238,7 +246,8 @@ def finish_outcome(state, *, iterations, activity, runtime, max_iterations, budg
     if outcome.mark == "success" and outcome.degraded and final_reason and not state.released_fallback:
         state.released_fallback = True
 
-    state.trace.write(build_end_event(outcome, activity.iteration, iterations))
+    if activity.stall_reason is None:
+        state.trace.write(build_end_event(outcome, activity.iteration, iterations))
     record_turn = getattr(state.context, "record_turn", None)
     if record_turn is not None and getattr(state.trace, "background_wake", False) is not True:
         record_turn(state.user_message, status=outcome.status, session_id=state.session_id,

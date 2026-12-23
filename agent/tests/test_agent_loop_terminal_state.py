@@ -473,3 +473,27 @@ def test_empty_reply_on_forced_last_iteration_gets_the_final_answer_retry(tmp_pa
 
     assert result["status"] == "success"
     assert "Final answer after the nudge." in result["content"]
+
+
+def test_reused_run_dir_with_stale_metrics_does_not_report_success(tmp_path: Path) -> None:
+    """A metrics.csv left by an earlier turn must not make an empty turn succeed."""
+    run_dir = tmp_path / "run"
+    (run_dir / "artifacts").mkdir(parents=True)
+    (run_dir / "artifacts" / "metrics.csv").write_text("return\n0.1\n", encoding="utf-8")
+    agent = _build_agent(_StubLLMNoFinal(), max_iter=3, tmp_run_dir=run_dir)
+
+    result = agent.run(user_message="anything")
+
+    assert result["status"] == "failed"
+    assert result["reason"].startswith("empty_model_response")
+
+
+def test_reused_runtime_resets_iteration_for_each_turn(tmp_path: Path) -> None:
+    """A second turn on the same runtime must number its iterations from one."""
+    agent = _build_agent(_StubLLMWithUsage(), max_iter=2, tmp_run_dir=tmp_path / "run")
+
+    assert agent.run(user_message="first")["status"] == "success"
+    assert agent.run(user_message="second")["status"] == "success"
+
+    payload = json.loads((tmp_path / "run" / "llm_usage.json").read_text(encoding="utf-8"))
+    assert [entry["iter"] for entry in payload["per_iteration"]] == [1]

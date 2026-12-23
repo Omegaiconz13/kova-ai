@@ -180,7 +180,7 @@ class IterationSteps:
         if self.activity.cancel.is_set() or (self.goals.stop_reason is not None and response.has_tool_calls):
             self.pacing.capture_interrupted_response(state)
             return Stop(self.goals.stop_reason or "cancelled")
-        state.thinking_text = "".join(state.stream.thinking_chunks)
+        state.thinking_text = response.reasoning_content or ""
         if state.thinking_text:
             state.trace.write({"type": "thinking", "iter": state.current_iter, "content": state.thinking_text})
         if getattr(response, "content_filter_triggered", False):
@@ -232,7 +232,7 @@ class IterationSteps:
             A stop for user input or lack of progress, or Continue.NEXT after batch handling.
         """
         state = self.state
-        assistant = state.context.format_assistant_tool_calls(response.tool_calls, content=response.content, reasoning_content=response.reasoning_content or state.thinking_text or None, provider_items=getattr(response, "provider_items", None))
+        assistant = state.context.format_assistant_tool_calls(response.tool_calls, content=response.content, reasoning_content=response.reasoning_content or None, provider_items=getattr(response, "provider_items", None))
         attach_tool_call_thought_signatures(assistant, response.tool_calls)
         self.conversation.append_assistant(state.view.messages, assistant, phase="commentary")
         self.writes.active_model_id = state.current_response_model or state.view.model.configured_model

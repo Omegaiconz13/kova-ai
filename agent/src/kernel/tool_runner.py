@@ -155,6 +155,7 @@ def wait_for_tool(
     def _terminal_error(error_code: str, message: str) -> tuple[str, int]:
         timed_out.set()
         outcome_unknown = side_effecting
+        is_timeout = error_code == "tool_timeout"
         terminal_stage = "cancelled" if error_code == "tool_cancelled" else "timeout"
         if outcome_unknown:
             error_code = "tool_outcome_unknown"
@@ -174,7 +175,7 @@ def wait_for_tool(
                 "status": "error",
                 "error_code": error_code,
                 "tool": tool_name,
-                **({"timeout_seconds": timeout} if error_code == "tool_timeout" else {}),
+                **({"timeout_seconds": timeout} if is_timeout else {}),
                 "message": message,
                 "orphaned_worker": worker.is_alive(),
                 **({"outcome": "unknown", "retryable": False} if outcome_unknown else {}),
