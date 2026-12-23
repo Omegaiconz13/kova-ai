@@ -177,10 +177,12 @@ class IterationSteps:
         if state.current_response_model:
             state.last_response_model = state.current_response_model
         self.usage.record(state.run_dir, usage, state.current_iter)
-        if self.activity.cancel.is_set() or (self.goals.stop_reason is not None and response.has_tool_calls):
+        if self.activity.cancel.is_set() or (
+            response is not None and self.goals.stop_reason is not None and response.has_tool_calls
+        ):
             self.pacing.capture_interrupted_response(state)
             return Stop(self.goals.stop_reason or "cancelled")
-        state.thinking_text = response.reasoning_content or ""
+        state.thinking_text = (response.reasoning_content if response is not None else None) or ""
         if state.thinking_text:
             state.trace.write({"type": "thinking", "iter": state.current_iter, "content": state.thinking_text})
         if getattr(response, "content_filter_triggered", False):
