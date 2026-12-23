@@ -194,3 +194,23 @@ def test_rebuild_index_keeps_live_connection_open_and_visible_to_other_processes
         assert created.project_id in {row["project_id"] for row in projects}
     finally:
         second_connection.close()
+
+
+def test_rebuild_index_heals_drifted_live_schema(store):
+    project = store.create_project("NVDA research", "Is NVDA's margin durable?")
+    idea = store.create_idea(project.project_id, kind="factor", title="Momentum", universe="CSI300")
+    with sqlite3.connect(store.root / "index.db") as conn:
+        conn.execute("ALTER TABLE projects ADD COLUMN drifted TEXT")
+    (store.root / "index.stale").touch()
+    store.close()
+
+    reopened = ProjectStore(store.root)
+    try:
+        assert not (store.root / "index.stale").exists()
+        assert [row["project_id"] for row in reopened.search("projects")] == [project.project_id]
+        assert [row["idea_id"] for row in reopened.search("ideas")] == [idea.idea_id]
+        with sqlite3.connect(store.root / "index.db") as conn:
+            columns = [row[1] for row in conn.execute("PRAGMA table_info(projects)")]
+        assert columns == ["project_id", "name", "question", "status", "updated_at"]
+    finally:
+        reopened.close()

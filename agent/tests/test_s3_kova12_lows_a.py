@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +16,8 @@ from fastapi.testclient import TestClient
 from tests.slack_stubs import install_slack_stubs
 
 install_slack_stubs()
+
+from slack_sdk.socket_mode.request import SocketModeRequest  # noqa: E402
 
 import api_server  # noqa: E402
 from src.api import security  # noqa: E402
@@ -60,7 +63,7 @@ def _loopback_client() -> TestClient:
 
 
 # ---------------------------------------------------------------------------
-# P7 — untrusted loopback Host accepts SSE ticket and ?api_key= credential
+# P7 — untrusted loopback Host accepts SSE ticket; ?api_key= is rejected
 # ---------------------------------------------------------------------------
 
 
@@ -111,7 +114,7 @@ def test_loopback_public_host_rejects_bad_sse_ticket(
     assert response.json()["detail"] == "Untrusted local API host"
 
 
-def test_loopback_public_host_accepts_api_key_query_in_middleware(
+def test_loopback_public_host_rejects_api_key_query_in_middleware(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("API_AUTH_KEY", "secret")
@@ -123,7 +126,10 @@ def test_loopback_public_host_accepts_api_key_query_in_middleware(
 
     from starlette.requests import Request
 
-    def request_with(query: bytes) -> Request:
+    def request_with(query: bytes, authorization: bytes | None = None) -> Request:
+        headers = [(b"host", b"kova.example.com")]
+        if authorization is not None:
+            headers.append((b"authorization", authorization))
         return Request(
             {
                 "type": "http",
@@ -131,35 +137,34 @@ def test_loopback_public_host_accepts_api_key_query_in_middleware(
                 "path": "/runs",
                 "raw_path": b"/runs",
                 "query_string": query,
-                "headers": [(b"host", b"kova.example.com")],
+                "headers": headers,
                 "client": ("127.0.0.1", 50000),
                 "scheme": "http",
                 "server": ("testserver", 80),
             }
         )
 
+    for query in (b"api_key=secret", b"api_key=wrong"):
+        denied = asyncio.run(
+            security._reject_untrusted_loopback_host(request_with(query), call_next)
+        )
+        assert denied.status_code == 403
+        assert json.loads(denied.body)["detail"] == "Untrusted local API host"
+
     ok = asyncio.run(
         security._reject_untrusted_loopback_host(
-            request_with(b"api_key=secret"), call_next
+            request_with(b"", b"Bearer secret"), call_next
         )
     )
     assert ok.status_code == 200
 
-    denied = asyncio.run(
-        security._reject_untrusted_loopback_host(
-            request_with(b"api_key=wrong"), call_next
-        )
-    )
-    assert denied.status_code == 403
-    assert json.loads(denied.body)["detail"] == "Untrusted local API host"
-
 
 # ---------------------------------------------------------------------------
-# P8 — Slack DM allowlist unions top-level allow_from and dm.allow_from
+# P8 — Slack DM allowlist precedence and handler authorization
 # ---------------------------------------------------------------------------
 
 
-def test_slack_dm_allowlist_unions_top_level_and_dm_allow_from() -> None:
+def test_slack_dm_allowlist_uses_dm_allow_from_when_set() -> None:
     config = SlackConfig(
         enabled=True,
         bot_token="xoxb-test",
@@ -172,10 +177,26 @@ def test_slack_dm_allowlist_unions_top_level_and_dm_allow_from() -> None:
 
     assert channel._is_allowed("U_A", "D1", "im") is True
     assert channel._is_allowed("U_B", "D1", "im") is True
-    assert channel._is_allowed("U_OWNER", "D1", "im") is True
+    assert channel._is_allowed("U_OWNER", "D1", "im") is False
     assert channel._is_allowed("U_RANDOM", "D1", "im") is False
     assert channel._is_allowed("U_A", "C1", "channel") is False
     assert channel._is_allowed("U_OWNER", "C1", "channel") is True
+
+
+def test_slack_dm_allowlist_top_level_wildcard_does_not_open_locked_dms() -> None:
+    config = SlackConfig(
+        enabled=True,
+        bot_token="xoxb-test",
+        app_token="xapp-test",
+        allow_from=["*"],
+    )
+    config.dm.policy = "allowlist"
+    config.dm.allow_from = ["U_A"]
+    channel = SlackChannel(config, MessageBus())
+
+    assert channel._is_allowed("U_A", "D1", "im") is True
+    assert channel._is_allowed("U_RANDOM", "D1", "im") is False
+    assert channel._is_allowed("U_RANDOM", "C1", "channel") is True
 
 
 def test_slack_dm_allowlist_wildcard_allows_any_sender() -> None:
@@ -202,6 +223,47 @@ def test_slack_dm_allowlist_empty_union_denies() -> None:
     channel = SlackChannel(config, MessageBus())
 
     assert channel._is_allowed("U_RANDOM", "D1", "im") is False
+
+
+def test_slack_dm_allowlisted_sender_reaches_bus_through_handler() -> None:
+    config = SlackConfig(
+        enabled=True,
+        bot_token="xoxb-test",
+        app_token="xapp-test",
+        allow_from=["U_OWNER"],
+    )
+    config.dm.policy = "allowlist"
+    config.dm.allow_from = ["U_A", "U_B"]
+    bus = MessageBus()
+    channel = SlackChannel(config, bus)
+    channel._web_client = None
+    channel._bot_user_id = None
+    channel.config.reply_in_thread = False
+    client = AsyncMock()
+    req = SocketModeRequest(
+        type="events_api",
+        envelope_id="env-dm",
+        payload={
+            "event": {
+                "type": "message",
+                "user": "U_A",
+                "channel": "D123",
+                "channel_type": "im",
+                "text": "hello",
+                "ts": "1.1",
+            }
+        },
+    )
+
+    asyncio.run(channel._on_socket_request(client, req))
+
+    message = bus.inbound.get_nowait()
+    assert (message.sender_id, message.chat_id, message.content) == (
+        "U_A",
+        "D123",
+        "hello",
+    )
+    assert bus.inbound.empty()
 
 
 # ---------------------------------------------------------------------------
@@ -476,3 +538,68 @@ def test_repeated_appends_do_not_reverify_unchanged_sealed_segments(
     for i in range(4, 9):
         append_record(led, {"n": i})
     assert sealed_verifications == 1
+
+
+def test_sealed_segment_witness_changes_on_same_length_rewrite(tmp_path: Path) -> None:
+    segment = tmp_path / "audit_chain.0001.jsonl"
+    segment.write_bytes(b"a" * 200)
+    before = ledger_mod._sealed_segment_witness(segment)
+    segment.write_bytes(b"b" * 200)
+    after = ledger_mod._sealed_segment_witness(segment)
+
+    assert before is not None
+    assert after is not None
+    assert before != after
+
+
+def test_sealed_cache_rechecks_content_when_stat_signature_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    led = tmp_path / "audit_chain.jsonl"
+    _append_n(led, 4)
+    archive = rotate_if_needed(led, max_bytes=1)
+    assert archive is not None
+    append_record(led, {"n": 4})
+    original_stat = archive.stat()
+
+    lines = archive.read_text(encoding="utf-8").splitlines()
+    record = json.loads(lines[0])
+    record["n"] = 9
+    lines[0] = json.dumps(record, ensure_ascii=False)
+    archive.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    real_stat = Path.stat
+
+    def fixed_stat(self: Path, *args, **kwargs):
+        if self == archive:
+            return original_stat
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", fixed_stat)
+    with pytest.raises(LedgerCorruptionError) as excinfo:
+        append_record(led, {"n": 5})
+    assert excinfo.value.chain_break.reason == "record_hash_mismatch"
+
+
+def test_sealed_cache_skipped_when_stat_signature_unreliable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    led = tmp_path / "audit_chain.jsonl"
+    _append_n(led, 3)
+    archive = rotate_if_needed(led, max_bytes=1)
+    assert archive is not None
+    monkeypatch.setattr(ledger_mod, "_SEALED_CACHE_RELIABLE", False)
+
+    sealed_verifications = 0
+    real_iter_segment_lines = ledger_mod._iter_segment_lines
+
+    def counting_iter_segment_lines(segments):
+        nonlocal sealed_verifications
+        sealed_verifications += 1
+        return real_iter_segment_lines(segments)
+
+    monkeypatch.setattr(ledger_mod, "_iter_segment_lines", counting_iter_segment_lines)
+    append_record(led, {"n": 3})
+    append_record(led, {"n": 4})
+
+    assert sealed_verifications == 2

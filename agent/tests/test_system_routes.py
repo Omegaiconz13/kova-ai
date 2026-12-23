@@ -42,6 +42,14 @@ def _reset_correlation_limiter() -> None:
     system_routes._correlation_rate_limiter.reset()
 
 
+@pytest.fixture(autouse=True)
+def _reset_readiness_cache() -> None:
+    """Clear the cached readiness result so tests never leak hits into each other."""
+    system_routes._reset_readiness_cache()
+    yield
+    system_routes._reset_readiness_cache()
+
+
 # ---------------------------------------------------------------------------
 # VT-008 — /live, /health alias, /ready
 # ---------------------------------------------------------------------------
@@ -130,19 +138,47 @@ def test_readiness_helper_missing_provider(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_ready_runs_provider_readiness_off_the_event_loop(
-    local_client: TestClient, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ):
-    seen: list[bool] = []
+    seen: list[int] = []
 
     def fake_readiness():
-        seen.append(threading.current_thread() is threading.main_thread())
+        seen.append(threading.get_ident())
         return True, "ready"
 
     monkeypatch.setattr(system_routes, "_provider_readiness", fake_readiness)
-    response = local_client.get("/ready")
 
-    assert response.status_code == 200
-    assert seen == [False]
+    async def scenario() -> int:
+        loop_thread = threading.get_ident()
+        transport = httpx.ASGITransport(app=api_server.app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://127.0.0.1:8899"
+        ) as client:
+            response = await client.get("/ready")
+        assert response.status_code == 200
+        return loop_thread
+
+    loop_thread = asyncio.run(scenario())
+
+    assert seen and seen[0] != loop_thread
+
+
+def test_ready_caches_not_ready_result(
+    local_client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    calls: list[int] = []
+
+    def fake_readiness():
+        calls.append(1)
+        return False, "LLM provider not configured"
+
+    monkeypatch.setattr(system_routes, "_provider_readiness", fake_readiness)
+
+    for _ in range(2):
+        response = local_client.get("/ready")
+        assert response.status_code == 503
+        assert response.json()["detail"] == "LLM provider not configured"
+    assert len(calls) == 1
 
 
 def test_ready_caches_readiness_result_for_a_few_seconds(

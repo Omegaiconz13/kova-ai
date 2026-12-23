@@ -490,13 +490,15 @@ def test_desktop_credential_allowlist_covers_secret_names() -> None:
         / "src"
         / "secure-credentials.ts"
     ).read_text(encoding="utf-8")
-    explicit = set(re.findall(r'"([A-Z][A-Z0-9_]+)"', source))
+    block = re.search(r"const ENV_CREDENTIALS = new Set\(\[(.*?)\]\);", source, re.S)
+    assert block is not None, "ENV_CREDENTIALS allowlist not found"
+    explicit = set(re.findall(r'"([A-Z][A-Z0-9_]+)"', block.group(1)))
     catalog_keys = {
         item["api_key_env"]
         for item in discovery.provider_catalog()
         if item.get("api_key_env")
     }
-    assert secret_names() <= explicit | catalog_keys
+    assert explicit | catalog_keys == secret_names()
 
 
 def test_copilot_auth_status_times_out_instead_of_hanging(
@@ -522,9 +524,55 @@ def test_copilot_auth_status_times_out_instead_of_hanging(
 
     monkeypatch.setitem(sys.modules, "copilot", SimpleNamespace(CopilotClient=SlowCopilotClient))
     monkeypatch.setattr(copilot_auth, "_AUTH_STATUS_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(copilot_auth, "_auth_status_probe", None)
     started = time.monotonic()
     authenticated, status = copilot_auth.get_copilot_auth_status()
 
     assert authenticated is False
     assert "timed out" in status
     assert time.monotonic() - started < 2.0
+
+
+def test_copilot_auth_status_reuses_in_flight_probe_after_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from src.providers import copilot_auth
+
+    release = threading.Event()
+
+    class HangingCopilotClient:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> "HangingCopilotClient":
+            return self
+
+        async def __aexit__(self, *args: Any) -> bool:
+            return False
+
+        async def get_auth_status(self) -> Any:
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+            return SimpleNamespace(isAuthenticated=True, statusMessage="ok", login="octocat")
+
+    monkeypatch.setitem(sys.modules, "copilot", SimpleNamespace(CopilotClient=HangingCopilotClient))
+    monkeypatch.setattr(copilot_auth, "_AUTH_STATUS_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(copilot_auth, "_auth_status_probe", None)
+    try:
+        authenticated, status = copilot_auth.get_copilot_auth_status()
+        assert authenticated is False
+        assert "timed out" in status
+        probe = copilot_auth._auth_status_probe
+        assert probe is not None
+        for _ in range(2):
+            authenticated, status = copilot_auth.get_copilot_auth_status()
+            assert authenticated is False
+            assert "timed out" in status
+            assert copilot_auth._auth_status_probe is probe
+    finally:
+        probe = copilot_auth._auth_status_probe
+        release.set()
+        if probe is not None:
+            probe[0].join(timeout=2.0)

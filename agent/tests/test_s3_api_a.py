@@ -199,9 +199,9 @@ def test_post_existing_job_preserves_runtime_fields(
     assert body["status"] == "pending"
     assert body["paused"] is False
     assert body["last_run_at"] == 1_700_000_100_000
-    assert body["consecutive_failures"] == 2
-    assert body["last_error"] == "TimeoutError: provider timed out"
-    assert body["failure_kind"] == "dispatch"
+    assert body["consecutive_failures"] == 0
+    assert body["last_error"] is None
+    assert body["failure_kind"] is None
     assert body["delivery_status"] == "sent"
     assert body["delivery_provider_message_id"] == "provider-1"
     assert body["project_note_id"] == "note_abc123"
@@ -220,6 +220,7 @@ def test_post_rearms_failed_and_paused_terminal_job(
         next_run_at=1,
         consecutive_failures=3,
         last_error="TimeoutError: provider timed out",
+        failure_kind="dispatch",
     )
 
     response = scheduled_client.post(
@@ -231,12 +232,16 @@ def test_post_rearms_failed_and_paused_terminal_job(
     body = response.json()
     assert body["status"] == "pending"
     assert body["paused"] is False
-    assert body["consecutive_failures"] == 3
-    assert body["last_error"] == "TimeoutError: provider timed out"
+    assert body["consecutive_failures"] == 0
+    assert body["last_error"] is None
+    assert body["failure_kind"] is None
     stored = scheduled_store.get(failed.id)
     assert stored is not None
     assert stored.status == JobStatus.PENDING
     assert stored.paused is False
+    assert stored.consecutive_failures == 0
+    assert stored.last_error is None
+    assert stored.failure_kind is None
     assert is_due(stored, stored.next_run_at) is True
 
 
