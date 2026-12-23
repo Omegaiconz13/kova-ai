@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowUp, Plus, Save, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { ExtraEtfImport } from "@/components/portfolio/ExtraEtfImport";
 import { ConnectionCenter } from "@/components/portfolio/ConnectionCenter";
 import type {
@@ -14,7 +14,10 @@ interface Props {
   settings: PortfolioSettings | null;
   catalog: PortfolioSourceCatalogItem[];
   saving: boolean;
+  loading?: boolean;
+  loadError?: string | null;
   onClose: () => void;
+  onReload: () => Promise<void>;
   onSave: (settings: PortfolioSettings) => Promise<void>;
   onConnectionsChanged: () => Promise<void>;
 }
@@ -31,7 +34,7 @@ function cloneSettings(settings: PortfolioSettings): PortfolioSettings {
  * how they are displayed. It never collects or stores credentials — those live
  * in the connection center and, ultimately, in the OS credential vault.
  */
-export function PortfolioSourceEditor({ open, settings, catalog, saving, onClose, onSave, onConnectionsChanged }: Props) {
+export function PortfolioSourceEditor({ open, settings, catalog, saving, loading = false, loadError = null, onClose, onReload, onSave, onConnectionsChanged }: Props) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<PortfolioSettings | null>(null);
   const [connectionToAdd, setConnectionToAdd] = useState("");
@@ -48,7 +51,7 @@ export function PortfolioSourceEditor({ open, settings, catalog, saving, onClose
     if (!wasOpen.current) {
       wasOpen.current = true;
       dirty.current = false;
-      setDraft(cloneSettings(settings ?? EMPTY_SETTINGS));
+      setDraft(settings ? cloneSettings(settings) : null);
     } else if (settings && !dirty.current) {
       setDraft(cloneSettings(settings));
     }
@@ -62,7 +65,7 @@ export function PortfolioSourceEditor({ open, settings, catalog, saving, onClose
   }, [open, onClose]);
 
   const activeDraft = useMemo(
-    () => draft ?? cloneSettings(settings ?? EMPTY_SETTINGS),
+    () => draft ?? (settings ? cloneSettings(settings) : EMPTY_SETTINGS),
     [draft, settings],
   );
 
@@ -127,6 +130,26 @@ export function PortfolioSourceEditor({ open, settings, catalog, saving, onClose
         <button type="button" onClick={onClose} className="rounded-md p-2 hover:bg-muted" aria-label={t("portfolio.editor.close")}><X className="h-4 w-4" /></button>
       </header>
 
+      {settings === null ? (
+        <div className="flex flex-1 items-center justify-center p-5">
+          {loading ? (
+            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              {t("portfolio.editor.loading")}
+            </div>
+          ) : (
+            <div role="alert" className="w-full max-w-md rounded-lg border border-danger/30 bg-danger/5 p-6 text-center">
+              <AlertTriangle className="mx-auto h-6 w-6 text-danger" />
+              <p className="mt-3 text-sm font-medium text-danger">{t("portfolio.editor.loadError")}</p>
+              {loadError ? <p className="mt-1 text-xs text-muted-foreground">{loadError}</p> : null}
+              <button type="button" onClick={() => void onReload()} className="mt-4 inline-flex items-center gap-2 rounded-md border bg-card px-4 py-2 text-sm">
+                <RefreshCw className="h-4 w-4" />
+                {t("portfolio.editor.retry")}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="flex-1 space-y-6 overflow-y-auto p-5">
         <fieldset><legend className="text-sm font-medium">{t("portfolio.editor.currency")}</legend><div className="mt-2 grid grid-cols-4 gap-2">{(["USD", "CNY", "HKD", "EUR"] as const).map((currency) => <button key={currency} type="button" onClick={() => editDraft((current) => ({ ...current, display_currency: currency }))} className={`rounded-md border px-3 py-2 text-sm ${activeDraft.display_currency === currency ? "border-primary bg-primary/5 text-primary" : "bg-card"}`}>{currency}</button>)}</div></fieldset>
 
@@ -154,8 +177,9 @@ export function PortfolioSourceEditor({ open, settings, catalog, saving, onClose
         </section>
         <ExtraEtfImport onImported={onConnectionsChanged} />
       </div>
+      )}
 
-      <footer className="flex items-center justify-between gap-3 border-t p-5"><p className="text-xs text-muted-foreground">{t("portfolio.editor.footerHint")}</p><div className="flex gap-2"><button type="button" onClick={onClose} className="rounded-md border px-4 py-2 text-sm">{t("portfolio.editor.cancel")}</button><button type="button" disabled={saving || !settings} onClick={() => void onSave({ ...activeDraft, sources: activeDraft.sources.map((source, order) => ({ ...source, order })) })} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"><Save className="h-4 w-4" />{saving ? t("portfolio.editor.saving") : t("portfolio.editor.save")}</button></div></footer>
+      <footer className="flex items-center justify-between gap-3 border-t p-5"><p className="text-xs text-muted-foreground">{t("portfolio.editor.footerHint")}</p><div className="flex gap-2"><button type="button" onClick={onClose} className="rounded-md border px-4 py-2 text-sm">{t("portfolio.editor.cancel")}</button><button type="button" disabled={saving || loading || !settings} onClick={() => void onSave({ ...activeDraft, sources: activeDraft.sources.map((source, order) => ({ ...source, order })) })} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"><Save className="h-4 w-4" />{saving ? t("portfolio.editor.saving") : t("portfolio.editor.save")}</button></div></footer>
     </section>
     <ConnectionCenter open={connectionCenterOpen} onClose={() => setConnectionCenterOpen(false)} onChanged={onConnectionsChanged} />
   </div>;

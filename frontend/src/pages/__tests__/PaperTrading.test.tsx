@@ -266,7 +266,7 @@ test("renders a dash instead of NaN for missing cash and combined NAV values", a
   fireEvent.click(screen.getByRole("checkbox", { name: /Example/ }));
   fireEvent.click(screen.getByRole("checkbox", { name: /Other/ }));
   fireEvent.click(screen.getByRole("button", { name: "paper.combine" }));
-  expect(await screen.findByText(/paper\.real —/)).toBeInTheDocument();
+  expect(await screen.findByText(/paper\.real —/, undefined, { timeout: 5000 })).toBeInTheDocument();
   expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
 });
 

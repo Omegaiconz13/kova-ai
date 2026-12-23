@@ -144,6 +144,8 @@ export function Portfolio() {
   const [sourceCatalog, setSourceCatalog] = useState<PortfolioSourceCatalogItem[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
@@ -170,7 +172,10 @@ export function Portfolio() {
     if (configuration.status === "fulfilled") {
       setPortfolioSettings(configuration.value.settings);
       setSourceCatalog(configuration.value.catalog);
+      setSettingsError(null);
     } else {
+      const message = configuration.reason instanceof Error ? configuration.reason.message : t("portfolio.page.errorLoad");
+      setSettingsError(message);
       failures.push(configuration.reason);
     }
     if (failures.length) {
@@ -180,16 +185,27 @@ export function Portfolio() {
     setLoading(false);
   }
 
-  async function openEditor() {
-    setEditorOpen(true);
-    if (portfolioSettings) return;
+  async function loadSettings() {
+    setSettingsLoading(true);
+    setSettingsError(null);
     try {
       const configuration = await api.getPortfolioSettings();
       setPortfolioSettings(configuration.settings);
       setSourceCatalog(configuration.catalog);
+      setSettingsError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("portfolio.page.errorLoad"));
+      const message = err instanceof Error ? err.message : t("portfolio.page.errorLoad");
+      setSettingsError(message);
+      setError(message);
+    } finally {
+      setSettingsLoading(false);
     }
+  }
+
+  async function openEditor() {
+    setEditorOpen(true);
+    if (portfolioSettings) return;
+    await loadSettings();
   }
 
   async function refresh(settingsOverride?: PortfolioSettings) {
@@ -503,7 +519,7 @@ export function Portfolio() {
           </>
         ) : null}
       </div>
-      <PortfolioSourceEditor open={editorOpen} settings={portfolioSettings} catalog={sourceCatalog} saving={savingSettings} onClose={() => setEditorOpen(false)} onSave={savePortfolioSettings} onConnectionsChanged={reloadConnections} />
+      <PortfolioSourceEditor open={editorOpen} settings={portfolioSettings} catalog={sourceCatalog} saving={savingSettings} loading={settingsLoading} loadError={settingsError} onClose={() => setEditorOpen(false)} onReload={loadSettings} onSave={savePortfolioSettings} onConnectionsChanged={reloadConnections} />
     </div>
   );
 }
