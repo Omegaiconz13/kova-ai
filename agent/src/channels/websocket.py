@@ -328,14 +328,12 @@ class WebSocketChannel(BaseChannel):
         """Idempotently subscribe *connection* to *chat_id*."""
         self._subs.setdefault(chat_id, set()).add(connection)
         self._conn_chats.setdefault(connection, set()).add(chat_id)
-        owner = self._chat_owners.get(chat_id)
-        if owner is None or (owner is not connection and owner not in self._conn_chats):
-            self._chat_owners[chat_id] = connection
+        self._chat_owners.setdefault(chat_id, connection)
 
     def _claim_chat(self, connection: Any, chat_id: str) -> bool:
         """Claim *chat_id* for *connection* unless another live connection owns it."""
         owner = self._chat_owners.get(chat_id)
-        if owner is not None and owner is not connection and owner in self._conn_chats:
+        if owner is not None and owner is not connection:
             return False
         self._chat_owners[chat_id] = connection
         return True

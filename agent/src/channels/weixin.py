@@ -1191,7 +1191,10 @@ class WeixinChannel(BaseChannel):
 
         try:
             # --- Send media files first (following Telegram channel pattern) ---
-            delivered_media = msg.metadata.setdefault("_weixin_delivered_media", set())
+            metadata = msg.metadata if isinstance(msg.metadata, dict) else {}
+            if metadata is not msg.metadata:
+                msg.metadata = metadata
+            delivered_media = metadata.setdefault("_weixin_delivered_media", set())
             for media_path in (msg.media or []):
                 if media_path in delivered_media:
                     continue
@@ -1245,7 +1248,7 @@ class WeixinChannel(BaseChannel):
             if not content:
                 return
 
-            delivered_chunks = msg.metadata.setdefault("_weixin_delivered_chunks", set())
+            delivered_chunks = metadata.setdefault("_weixin_delivered_chunks", set())
             chunks = split_message(content, WEIXIN_MAX_MESSAGE_LEN)
             for index, chunk in enumerate(chunks):
                 if index in delivered_chunks:

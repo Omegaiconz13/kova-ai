@@ -73,7 +73,9 @@ def _load() -> dict[str, Any]:
             logger.warning("Corrupted pairing store (approved[%s]), resetting", channel)
             clean_approved[str(channel)] = set()
     clean_pending = {
-        str(code): info for code, info in pending.items() if isinstance(info, dict)
+        str(code): info
+        for code, info in pending.items()
+        if isinstance(info, dict) and "channel" in info and "sender_id" in info
     }
     return {"approved": clean_approved, "pending": clean_pending}
 
