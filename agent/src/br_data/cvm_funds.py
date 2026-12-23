@@ -23,7 +23,7 @@ from datetime import date
 from typing import Iterable, Iterator, Optional
 
 from src.br_data._download import br_date, decode_text, digits, fetch_bytes, to_float, zip_members
-from src.br_data.store import is_done, mark_done
+from src.br_data.store import done_rows, is_done, mark_done
 
 logger = logging.getLogger(__name__)
 
@@ -162,11 +162,18 @@ def sync_register(conn: sqlite3.Connection) -> int:
     return total
 
 
+def _hist_completed(conn: sqlite3.Connection, year: int) -> bool:
+    """Whether the yearly archive was ingested with rows, so months can be skipped."""
+    rows = done_rows(conn, "cvm_fund_daily", f"HIST{year}")
+    return rows is not None and rows > 0
+
+
 def sync_daily(conn: sqlite3.Connection, start_year: int, today: date) -> int:
     """Fetch monthly reports; the last two months are always refreshed.
 
     CVM revises recent months, so only months older than that are recorded as
-    done. A month that 404s falls back to the yearly HIST archive once.
+    done. A month that 404s falls back to the yearly HIST archive once; the
+    monthly skip is only bypassed after a HIST archive ingested rows.
     """
     total = 0
     recent = {(today.year, today.month)}
@@ -176,20 +183,20 @@ def sync_daily(conn: sqlite3.Connection, start_year: int, today: date) -> int:
     for year, month in _months(date(start_year, 1, 1), today):
         item = f"{year}{month:02d}"
         if (year, month) not in recent and (
-            is_done(conn, "cvm_fund_daily", item)
-            or is_done(conn, "cvm_fund_daily", f"HIST{year}")
+            is_done(conn, "cvm_fund_daily", item) or _hist_completed(conn, year)
         ):
             continue
         try:
             payload = fetch_bytes(f"{BASE_URL}/DOC/INF_DIARIO/DADOS/inf_diario_fi_{item}.zip", HOST_KEY)
             if payload is None:
-                if year in hist_years_done or is_done(conn, "cvm_fund_daily", f"HIST{year}"):
+                if year in hist_years_done or _hist_completed(conn, year):
                     continue
                 hist_years_done.add(year)
                 hist = fetch_bytes(f"{BASE_URL}/DOC/INF_DIARIO/DADOS/HIST/inf_diario_fi_{year}.zip", HOST_KEY)
                 if hist is not None:
                     rows = ingest_daily_zip(conn, hist)
-                    mark_done(conn, "cvm_fund_daily", f"HIST{year}", rows)
+                    if rows > 0:
+                        mark_done(conn, "cvm_fund_daily", f"HIST{year}", rows)
                     conn.commit()
                     total += rows
                 continue

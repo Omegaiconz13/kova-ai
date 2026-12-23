@@ -178,3 +178,11 @@ def is_done(conn: sqlite3.Connection, source: str, item: str) -> bool:
         "SELECT 1 FROM sync_log WHERE source = ? AND item = ?", (source, item)
     ).fetchone()
     return row is not None
+
+
+def done_rows(conn: sqlite3.Connection, source: str, item: str) -> int | None:
+    """Return the row count recorded for ``source/item``, or None when not done."""
+    row = conn.execute(
+        "SELECT rows FROM sync_log WHERE source = ? AND item = ?", (source, item)
+    ).fetchone()
+    return None if row is None else int(row[0])

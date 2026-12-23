@@ -686,6 +686,33 @@ def test_cvm_fund_hist_fallback_skips_monthly_urls_on_later_syncs(store, monkeyp
     assert not any(name.startswith("inf_diario_fi_2023") for name in seen)
 
 
+def test_cvm_fund_empty_hist_archive_does_not_skip_monthly_urls(store, monkeypatch) -> None:
+    header = "CNPJ_FUNDO_CLASSE;DT_COMPTC;VL_QUOTA\n"
+    body = header + "00.000.000/0001-91;2023-01-02;1\n"
+    published = False
+    seen: list[str] = []
+
+    def fake_fetch(url: str, host_key: str):
+        name = url.rsplit("/", 1)[-1]
+        seen.append(name)
+        if name == "inf_diario_fi_2023.zip":
+            return _zip("x.csv", header)
+        if published and name.startswith("inf_diario_fi_2023"):
+            return _zip("x.csv", body)
+        return None
+
+    monkeypatch.setattr(cvm_funds, "fetch_bytes", fake_fetch)
+    with connect(store, write=True) as conn:
+        assert cvm_funds.sync_daily(conn, 2023, date(2024, 3, 10)) == 0
+        seen.clear()
+        published = True
+        second = cvm_funds.sync_daily(conn, 2023, date(2024, 3, 10))
+        store_rows = conn.execute("SELECT COUNT(*) FROM cvm_fund_daily").fetchone()[0]
+    assert second == 12
+    assert any(name == "inf_diario_fi_202301.zip" for name in seen)
+    assert store_rows == 1
+
+
 def test_cvm_companies_fca_falls_back_to_previous_year_when_current_has_no_tickers(
     store, monkeypatch
 ) -> None:
