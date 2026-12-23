@@ -390,13 +390,102 @@ def test_fetch_yahoo_floors_intraday_forming_bar_timestamps(monkeypatch):
         ], "USD"
 
     monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_chart)
-    rows = equities._fetch_yahoo("AAPL", "60", "60m", 10, None, end_ms, "America/New_York")
-    assert [row["time"] for row in rows] == [_ms(2026, 1, 5, 18, 0), hour_start, hour_start]
-    assert all(row["time"] % 3_600_000 == 0 for row in rows)
+    rows = equities._fetch_yahoo("AAPL", "60", "60m", 10, None, end_ms, "America/New_York", session="0930-1600")
+    assert [row["time"] for row in rows] == [
+        _ms(2026, 1, 5, 17, 30),
+        _ms(2026, 1, 5, 18, 30),
+        _ms(2026, 1, 5, 19, 30),
+    ]
+    assert all(row["time"] % 3_600_000 == 1_800_000 for row in rows)
 
     meta = equities.EquityVenue().fetch_bars_with_meta("AAPL", "60", limit=10, end_ms=end_ms)
-    assert [bar["time"] for bar in meta["bars"]] == [_ms(2026, 1, 5, 18, 0), hour_start]
-    assert meta["bars"][-1]["time"] == hour_start
+    assert [bar["time"] for bar in meta["bars"]] == [
+        _ms(2026, 1, 5, 17, 30),
+        _ms(2026, 1, 5, 18, 30),
+        _ms(2026, 1, 5, 19, 30),
+    ]
+    assert meta["bars"][-1]["time"] == _ms(2026, 1, 5, 19, 30)
+
+
+def test_session_offset_ms_handles_sessions_and_invalid_inputs():
+    ref = _ms(2026, 1, 5, 14, 0)
+    assert equities._session_offset_ms("0930-1600", "America/New_York", 3_600_000, ref) == 1_800_000
+    assert equities._session_offset_ms("0930-1500", "Asia/Shanghai", 3_600_000, ref) == 1_800_000
+    assert equities._session_offset_ms("0915-1530", "Asia/Kolkata", 3_600_000, ref) == 2_700_000
+    assert equities._session_offset_ms("1700-1600", "America/Chicago", 3_600_000, ref) == 0
+    assert equities._session_offset_ms("24x7", "UTC", 3_600_000, ref) == 0
+    assert equities._session_offset_ms("0930-1600", "Not/AZone", 3_600_000, ref) == 0
+    assert equities._session_offset_ms("0930-1600", "America/New_York", 0, ref) == 0
+
+
+def test_fetch_yahoo_merges_zero_volume_placeholder_into_real_bar(monkeypatch):
+    def fake_hk(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        assert symbol == "0700.HK" and interval == "60m"
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "Asia/Hong_Kong"
+        return [
+            {"trade_date": _ms(2026, 1, 5, 7, 30) // 1000, "open": 363.0, "high": 363.5, "low": 362.5, "close": 362.6, "volume": 1023946},
+            {"trade_date": (_ms(2026, 1, 5, 7, 41) + 3_000) // 1000, "open": 362.8, "high": 362.8, "low": 362.8, "close": 362.8, "volume": 0},
+        ], "HKD"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_hk)
+    rows = equities._fetch_yahoo("00700.HK", "60", "60m", 10, None, _ms(2026, 1, 5, 8, 0), "Asia/Hong_Kong", session="0930-1600")
+    assert len(rows) == 1
+    bar = rows[0]
+    assert bar["time"] == _ms(2026, 1, 5, 7, 30)
+    assert bar["open"] == 363.0
+    assert bar["high"] >= 363.5
+    assert bar["low"] <= 362.5
+    assert bar["close"] == 362.8
+    assert bar["volume"] == 1023946
+
+    def fake_us(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        assert symbol == "AAPL" and interval == "60m"
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "America/New_York"
+        return [
+            {"trade_date": _ms(2026, 1, 5, 20, 30) // 1000, "open": 190.0, "high": 191.0, "low": 189.5, "close": 190.5, "volume": 2674451},
+            {"trade_date": _ms(2026, 1, 5, 21, 0) // 1000, "open": 190.6, "high": 190.6, "low": 190.6, "close": 190.6, "volume": 0},
+        ], "USD"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_us)
+    rows = equities._fetch_yahoo("AAPL", "60", "60m", 10, None, _ms(2026, 1, 5, 21, 30), "America/New_York", session="0930-1600")
+    assert len(rows) == 1
+    bar = rows[0]
+    assert bar["time"] == _ms(2026, 1, 5, 20, 30)
+    assert bar["open"] == 190.0
+    assert bar["high"] >= 191.0
+    assert bar["low"] <= 189.5
+    assert bar["close"] == 190.6
+    assert bar["volume"] == 2674451
+
+
+def test_fetch_yahoo_aligns_a_share_and_nse_sessions(monkeypatch):
+    def fake_chart(symbol, *, interval="1d", period1=None, period2=None, range_=None, meta_out=None, native_quotes=False):
+        if symbol == "600519.SS":
+            if meta_out is not None:
+                meta_out["exchange_timezone"] = "Asia/Shanghai"
+            return [
+                {"trade_date": _ms(2026, 1, 5, 6, 30) // 1000, "open": 1500.0, "high": 1505.0, "low": 1498.0, "close": 1502.0, "volume": 675275},
+                {"trade_date": _ms(2026, 1, 5, 7, 0) // 1000, "open": 1502.5, "high": 1502.5, "low": 1502.5, "close": 1502.5, "volume": 0},
+            ], "CNY"
+        if meta_out is not None:
+            meta_out["exchange_timezone"] = "Asia/Kolkata"
+        return [
+            {"trade_date": _ms(2026, 1, 5, 3, 45) // 1000, "open": 100.0, "high": 101.0, "low": 99.5, "close": 100.5, "volume": 1000},
+            {"trade_date": _ms(2026, 1, 5, 4, 45) // 1000, "open": 100.5, "high": 102.0, "low": 100.0, "close": 101.5, "volume": 2000},
+        ], "INR"
+
+    monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_chart)
+    rows = equities._fetch_yahoo("600519.SH", "60", "60m", 10, None, _ms(2026, 1, 5, 8, 0), "Asia/Shanghai", session="0930-1500")
+    assert len(rows) == 1
+    assert rows[0]["time"] == _ms(2026, 1, 5, 6, 30)
+    assert rows[0]["close"] == 1502.5
+    assert rows[0]["volume"] == 675275
+
+    rows = equities._fetch_yahoo("RELIANCE.NS", "60", "60m", 10, None, _ms(2026, 1, 5, 6, 0), "Asia/Kolkata", session="0915-1530")
+    assert [row["time"] for row in rows] == [_ms(2026, 1, 5, 3, 45), _ms(2026, 1, 5, 4, 45)]
+    assert all(row["time"] % 3_600_000 == 2_700_000 for row in rows)
 
 
 def test_date_range_intraday_window_and_lookback_cap():
@@ -433,7 +522,7 @@ def test_yahoo_intraday_window_returns_enough_equity_bars(monkeypatch):
     monkeypatch.setattr("backtest.loaders.yahoo_client.get_chart", fake_chart)
     meta = equities.EquityVenue().fetch_bars_with_meta("AAPL", "60", limit=500)
     assert len(meta["bars"]) == 500
-    assert meta["bars"][-1]["time"] % 3_600_000 == 0
+    assert meta["bars"][-1]["time"] % 3_600_000 == 1_800_000
 
 
 def test_bare_fx_symbol_resolution_and_bars(monkeypatch):

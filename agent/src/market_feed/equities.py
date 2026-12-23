@@ -9,6 +9,7 @@ carries the source and delay so the UI can label delayed quotes honestly.
 from __future__ import annotations
 
 import math
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -509,7 +510,53 @@ def _frame_rows(frame: Any, *, daily: bool, tz_name: str) -> list[dict[str, Any]
     return rows
 
 
-def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, start_ms: int | None, end_ms: int | None, tz_name: str) -> list[dict[str, Any]]:
+_SESSION_OPEN_RE = re.compile(r"^(\d{2})(\d{2})-")
+
+
+def _session_offset_ms(session: str, tz_name: str, base_ms: int, ref_ms: int) -> int:
+    if base_ms <= 0:
+        return 0
+    match = _SESSION_OPEN_RE.match(session or "")
+    if match is None:
+        return 0
+    hour, minute = int(match.group(1)), int(match.group(2))
+    if hour > 23 or minute > 59:
+        return 0
+    try:
+        tz = ZoneInfo(tz_name or "UTC")
+        local = datetime.fromtimestamp(ref_ms / 1000.0, tz=timezone.utc).astimezone(tz)
+        open_ms = int(datetime(local.year, local.month, local.day, hour, minute, tzinfo=tz).timestamp() * 1000)
+    except Exception:  # noqa: BLE001 - unknown zone or bad timestamp falls back to UTC alignment
+        return 0
+    return open_ms % base_ms
+
+
+def _bar_volume(row: dict[str, Any]) -> float:
+    volume = to_float(row.get("volume"))
+    return volume if volume is not None else 0.0
+
+
+def _merge_intraday_bar(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    existing_volume = _bar_volume(existing)
+    incoming_volume = _bar_volume(incoming)
+    if existing_volume > 0 and incoming_volume == 0:
+        incoming_high = to_float(incoming.get("high"))
+        incoming_low = to_float(incoming.get("low"))
+        incoming_close = to_float(incoming.get("close"))
+        if incoming_high is None or incoming_low is None or incoming_close is None:
+            return existing
+        existing_high = to_float(existing.get("high"))
+        existing_low = to_float(existing.get("low"))
+        merged = dict(existing)
+        merged["high"] = max(existing_high if existing_high is not None else incoming_high, incoming_high)
+        merged["low"] = min(existing_low if existing_low is not None else incoming_low, incoming_low)
+        merged["close"] = incoming_close
+        merged["volume"] = existing_volume + incoming_volume
+        return merged
+    return incoming
+
+
+def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, start_ms: int | None, end_ms: int | None, tz_name: str, session: str = "") -> list[dict[str, Any]]:
     from backtest.loaders import yahoo_client
 
     base_ms = _base_ms(base_tf)
@@ -528,7 +575,18 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
     rows, _currency = yahoo_client.get_chart(_yahoo_symbol(symbol), interval=yahoo_interval, period1=period1, period2=period2 + 1, meta_out=meta)
     exchange_tz = meta.get("exchange_timezone") or tz_name or "UTC"
     daily = yahoo_interval in {"1d", "1wk", "1mo"}
+    intraday = base_ms > 0 and is_intraday(base_tf)
+    offset_ms = 0
+    if intraday:
+        ref_ms = end_ms if end_ms is not None else _now_ms()
+        for row in rows:
+            ts = row.get("trade_date")
+            if ts is not None:
+                ref_ms = int(ts) * 1000
+                break
+        offset_ms = _session_offset_ms(session, tz_name or exchange_tz, base_ms, ref_ms)
     out: list[dict[str, Any]] = []
+    by_time: dict[int, int] = {}
     for row in rows:
         ts = row.get("trade_date")
         if ts is None:
@@ -537,9 +595,9 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
         if daily:
             local = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).astimezone(ZoneInfo(exchange_tz))
             ms = int(datetime(local.year, local.month, local.day, tzinfo=timezone.utc).timestamp() * 1000)
-        elif base_ms > 0 and is_intraday(base_tf):
-            ms -= ms % base_ms
-        out.append({
+        elif intraday:
+            ms -= (ms - offset_ms) % base_ms
+        bar = {
             "time": ms,
             "open": row.get("open"),
             "high": row.get("high"),
@@ -547,7 +605,14 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
             "close": row.get("close"),
             "volume": row.get("volume"),
             "closed": True,
-        })
+        }
+        if intraday:
+            existing_index = by_time.get(ms)
+            if existing_index is not None:
+                out[existing_index] = _merge_intraday_bar(out[existing_index], bar)
+                continue
+            by_time[ms] = len(out)
+        out.append(bar)
     return out
 
 
@@ -621,9 +686,9 @@ class EquityVenue:
                 attempts.append(("eastmoney", lambda: _fetch_eastmoney(inst.symbol, em_choice[1], base_limit, start_ms, end_ms, inst.timezone)))
             if base_tf == "D":
                 attempts.append(("tencent", lambda: _fetch_tencent(inst.symbol, "1D", base_limit, start_ms, end_ms, inst.timezone)))
-            attempts.append(("yahoo", lambda: _fetch_yahoo(inst.symbol, base_tf, yahoo_interval, base_limit, start_ms, end_ms, inst.timezone)))
+            attempts.append(("yahoo", lambda: _fetch_yahoo(inst.symbol, base_tf, yahoo_interval, base_limit, start_ms, end_ms, inst.timezone, session=inst.session)))
         else:
-            attempts.append(("yahoo", lambda: _fetch_yahoo(inst.symbol, base_tf, yahoo_interval, base_limit, start_ms, end_ms, inst.timezone)))
+            attempts.append(("yahoo", lambda: _fetch_yahoo(inst.symbol, base_tf, yahoo_interval, base_limit, start_ms, end_ms, inst.timezone, session=inst.session)))
             if not _is_fx(inst.symbol) and not _is_futures(inst.symbol) and not _is_index(inst.symbol) and not _is_metal(inst.symbol):
                 em_choice = _eastmoney_interval(target)
                 if em_choice is not None:
