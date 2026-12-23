@@ -85,7 +85,7 @@ import { groupMessages, type MsgGroup } from "@/pages/agentTranscript";
 const act = () => useAgentStore.getState();
 
 async function hydrateSwarmRunDetail(runId: string): Promise<void> {
-  const payload = await api.getSwarmRun(encodeURIComponent(runId)).catch(() => null);
+  const payload = await api.getSwarmRun(runId).catch(() => null);
   act().updateSwarmStatus(runId, (current) => {
     const next = payload ? mergeSwarmRunUsage(current, payload) : current;
     return next.definitionLoading ? { ...next, definitionLoading: false } : next;
