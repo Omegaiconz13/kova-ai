@@ -96,17 +96,18 @@ export class BrokerBridgeError extends Error {
 const BRIDGE_TIMEOUT_MS = 50_000;
 
 async function bridgeFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
+  let reply: { ok: boolean; status: number; text: string };
   try {
     // Call the backend proxy, not the loopback bridge directly, so an offline
     // bridge does not produce a failed browser request and console error.
-    response = await fetchWithTimeout(
+    reply = await fetchWithTimeout(
       `/api/journal/broker${path}`,
       {
         ...init,
         headers: { "content-type": "application/json", ...authHeaders(), ...(init?.headers ?? {}) },
       },
       BRIDGE_TIMEOUT_MS,
+      async (response) => ({ ok: response.ok, status: response.status, text: await response.text() }),
     );
   } catch (error) {
     if (error instanceof Error && error.name === "TimeoutError") {
@@ -122,20 +123,19 @@ async function bridgeFetch<T>(path: string, init?: RequestInit): Promise<T> {
       0,
     );
   }
-  const text = await response.text();
   let body: unknown = null;
   try {
-    body = text ? JSON.parse(text) : null;
+    body = reply.text ? JSON.parse(reply.text) : null;
   } catch {
-    throw new BrokerBridgeError("The broker bridge sent a reply that is not JSON.", "bad_reply", response.status);
+    throw new BrokerBridgeError("The broker bridge sent a reply that is not JSON.", "bad_reply", reply.status);
   }
   const error = (body as { ok?: boolean; connected?: boolean; error?: { code?: string; message?: string } } | null)?.error;
-  if (!response.ok || (body as { ok?: boolean } | null)?.ok === false || error) {
+  if (!reply.ok || (body as { ok?: boolean } | null)?.ok === false || error) {
     const offline = (body as { connected?: boolean } | null)?.connected === false;
     throw new BrokerBridgeError(
-      error?.message ?? `The broker bridge failed with HTTP ${response.status}.`,
+      error?.message ?? `The broker bridge failed with HTTP ${reply.status}.`,
       error?.code ?? "bridge_error",
-      offline ? 0 : response.status,
+      offline ? 0 : reply.status,
     );
   }
   return body as T;

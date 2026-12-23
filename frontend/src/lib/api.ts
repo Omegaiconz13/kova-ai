@@ -55,12 +55,13 @@ async function performRequest<T>(
   }
 }
 
-/** Fetch with a deadline covering headers and body; the caller's signal still cancels. */
-export async function fetchWithTimeout(
+/** Fetch with a deadline covering headers and the body read; the caller's signal still cancels. */
+export async function fetchWithTimeout<T>(
   input: string,
-  init: RequestInit = {},
-  timeoutMs = 12_000,
-): Promise<Response> {
+  init: RequestInit,
+  timeoutMs: number,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -74,7 +75,8 @@ export async function fetchWithTimeout(
     else external.addEventListener("abort", onAbort, { once: true });
   }
   try {
-    return await fetch(input, { ...init, signal: controller.signal });
+    const response = await fetch(input, { ...init, signal: controller.signal });
+    return await read(response);
   } catch (error) {
     if (timedOut && !external?.aborted) {
       const timeout = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s.`);

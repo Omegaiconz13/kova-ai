@@ -30,7 +30,7 @@ type FetchOptions = {
 async function fetchJson<T>(path: string, options: FetchOptions = {}): Promise<T> {
   const { timeoutMs = 8000, signal, method = "GET", body } = options;
   try {
-    const response = await fetchWithTimeout(
+    return await fetchWithTimeout(
       path,
       {
         method,
@@ -44,15 +44,17 @@ async function fetchJson<T>(path: string, options: FetchOptions = {}): Promise<T
         signal,
       },
       timeoutMs,
+      async (response) => {
+        if (!response.ok) {
+          throw new LandingApiError(`Request failed (${response.status})`, response.status);
+        }
+        const contentType = response.headers.get("content-type") ?? "";
+        if (!contentType.includes("application/json")) {
+          throw new LandingApiError("Unexpected response format", response.status, "not_json");
+        }
+        return (await response.json()) as T;
+      },
     );
-    if (!response.ok) {
-      throw new LandingApiError(`Request failed (${response.status})`, response.status);
-    }
-    const contentType = response.headers.get("content-type") ?? "";
-    if (!contentType.includes("application/json")) {
-      throw new LandingApiError("Unexpected response format", response.status, "not_json");
-    }
-    return (await response.json()) as T;
   } catch (error) {
     if (error instanceof LandingApiError) throw error;
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {

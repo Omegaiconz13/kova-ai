@@ -208,15 +208,17 @@ export function timeAgo(ms: number): string {
 }
 
 export async function fetchJson<T>(url: string, timeoutMs = 7000): Promise<T> {
-  const response = await fetchWithTimeout(url, {}, timeoutMs);
-  if (!response.ok) throw new Error(`Request failed (${response.status})`);
-  return (await response.json()) as T;
+  return fetchWithTimeout(url, {}, timeoutMs, async (response) => {
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    return (await response.json()) as T;
+  });
 }
 
 async function fetchApiJson<T>(path: string, timeoutMs = 12_000): Promise<T> {
-  const response = await fetchWithTimeout(path, { headers: authHeaders() }, timeoutMs);
-  if (!response.ok) throw new Error(`Request failed (${response.status})`);
-  return (await response.json()) as T;
+  return fetchWithTimeout(path, { headers: authHeaders() }, timeoutMs, async (response) => {
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    return (await response.json()) as T;
+  });
 }
 
 function hashString(value: string): number {
@@ -359,13 +361,15 @@ export type LseQuotesResponse = {
 };
 
 async function fetchLseJson<T>(path: string, timeoutMs: number): Promise<T> {
-  const response = await fetchWithTimeout(
+  return fetchWithTimeout(
     path,
     { headers: { Accept: "application/json", ...authHeaders() } },
     timeoutMs,
+    async (response) => {
+      if (!response.ok) throw new Error(`LSE Data request failed (${response.status})`);
+      return (await response.json()) as T;
+    },
   );
-  if (!response.ok) throw new Error(`LSE Data request failed (${response.status})`);
-  return (await response.json()) as T;
 }
 
 export function fetchLseBars(

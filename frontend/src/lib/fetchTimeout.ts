@@ -10,14 +10,16 @@ export async function fetchJsonWithTimeout<T>(
   init: RequestInit = {},
   timeoutMs = 12_000,
 ): Promise<T> {
-  const response = await fetchWithTimeout(
+  return fetchWithTimeout(
     input,
     {
       ...init,
       headers: { ...authHeaders(), ...((init.headers as Record<string, string> | undefined) ?? {}) },
     },
     timeoutMs,
+    async (response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return (await response.json()) as T;
+    },
   );
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return (await response.json()) as T;
 }
