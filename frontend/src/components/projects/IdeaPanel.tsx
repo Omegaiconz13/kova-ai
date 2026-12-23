@@ -51,15 +51,23 @@ export function IdeaPanel({ ideaId, onClose, onChanged }: { ideaId: string; onCl
     setChanging(true);
     setError(null);
     setNotice(null);
+    let result: { idea: IdeaDetail["idea"] };
     try {
-      await api.setIdeaLifecycle(ideaId, action, reason.trim() || undefined);
-      const next = await api.getProjectIdea(ideaId);
-      setDetail(next);
-      setReason("");
-      setNotice(t("projects.lifecycleChanged", { lifecycle: t(`projects.lifecycle_${action === "enable" ? "active" : "disabled"}`) }));
-      onChanged();
+      result = await api.setIdeaLifecycle(ideaId, action, reason.trim() || undefined);
     } catch (err) {
       setError(errorText(err, t("projects.saveError")));
+      setChanging(false);
+      return;
+    }
+    const updated = result.idea;
+    setDetail((current) => current ? { ...current, idea: updated } : current);
+    setReason("");
+    setNotice(t("projects.lifecycleChanged", { lifecycle: t(`projects.lifecycle_${action === "enable" ? "active" : "disabled"}`) }));
+    onChanged();
+    try {
+      setDetail(await api.getProjectIdea(ideaId));
+    } catch (err) {
+      setError(errorText(err, t("projects.loadError")));
     } finally {
       setChanging(false);
     }
