@@ -56,6 +56,11 @@ _SANDBOX_HOME_REEXPOSE = ("cache", "data-bridge")
 _DEFAULT_RLIMIT_AS_MB = 4096
 _SANDBOX_RLIMIT_AS_MB_ENV = "VIBE_TRADING_SANDBOX_RLIMIT_AS_MB"
 _SANDBOX_RLIMIT_NOFILE = 512
+#: Maximum bytes of subprocess output retained in memory and runner logs.
+_MAX_CAPTURE_BYTES = 64 * 1024
+_TRUNCATION_NOTICE = "\n[output truncated]\n"
+_CONSOLE_PREVIEW_CHARS = 2000
+_TIMEOUT_EXIT_CODE = 124
 
 
 def _resolve_sandbox_credentials() -> tuple[str, str] | None:
@@ -468,6 +473,39 @@ def _copy_runtime_env() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if _is_runtime_env_key_allowed(key)}
 
 
+def _ensure_real_directory(path: Path) -> None:
+    """Ensure ``path`` is a real directory, replacing a planted symlink."""
+    if path.is_symlink() or (path.exists() and not path.is_dir()):
+        path.unlink()
+    path.mkdir(parents=True, exist_ok=True)
+
+
+def _write_log_file(path: Path, text: str) -> None:
+    """Write a runner log without following a symlink planted by the strategy."""
+    _ensure_real_directory(path.parent)
+    if path.is_symlink() or (path.exists() and not path.is_dir() and path.stat().st_nlink > 1):
+        path.unlink()
+    path.write_text(text, encoding="utf-8")
+
+
+def _read_capped_output(stream: Any) -> str:
+    """Read at most ``_MAX_CAPTURE_BYTES`` from a captured output stream."""
+    stream.seek(0)
+    raw = stream.read(_MAX_CAPTURE_BYTES + 1)
+    truncated = len(raw) > _MAX_CAPTURE_BYTES
+    text = raw[:_MAX_CAPTURE_BYTES].decode("utf-8", errors="ignore")
+    if truncated:
+        text += _TRUNCATION_NOTICE
+    return text
+
+
+def _console_preview(text: str) -> str:
+    """Bound console output so rich highlighting cannot stall on huge logs."""
+    if len(text) <= _CONSOLE_PREVIEW_CHARS:
+        return text
+    return text[:_CONSOLE_PREVIEW_CHARS] + "\n...[truncated]"
+
+
 @dataclass
 class RunResult:
     """Container for runner execution outputs.
@@ -722,7 +760,7 @@ class Runner:
         console.print(f"[blue]Runner: executing {entry_script}[/blue]")
         stdout_path = run_dir / "logs" / "runner_stdout.txt"
         stderr_path = run_dir / "logs" / "runner_stderr.txt"
-        stdout_path.parent.mkdir(parents=True, exist_ok=True)
+        _ensure_real_directory(stdout_path.parent)
 
         start_time = time.time()
         console.print("[dim]Runner: starting backtest subprocess...[/dim]")
@@ -771,51 +809,70 @@ class Runner:
                 env["XDG_CACHE_HOME"] = str(real_home / ".cache")
             _keep_user_site(env, python_cmd, real_home)
 
+        stdout_file = tempfile.TemporaryFile()
+        stderr_file = tempfile.TemporaryFile()
         run_kwargs: dict[str, Any] = dict(
             cwd=str(effective_cwd),
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=stdout_file,
+            stderr=stderr_file,
             text=True,
             timeout=self.timeout,
             env=env,
             encoding="utf-8",
             errors="ignore",
         )
+        exit_code = 0
         try:
-            confined = _landlock_confined(cmd, run_dir=run_dir,
-                                          sandbox_home=sandbox_home, real_home=real_home)
-            process = self._run_sandboxed(confined, run_kwargs)
+            try:
+                confined = _landlock_confined(cmd, run_dir=run_dir,
+                                              sandbox_home=sandbox_home, real_home=real_home)
+                process = self._run_sandboxed(confined, run_kwargs)
+                exit_code = process.returncode
+            except subprocess.TimeoutExpired:
+                exit_code = _TIMEOUT_EXIT_CODE
+                logger.warning("Runner: subprocess timed out after %ss", self.timeout)
+            finally:
+                if sandbox_home is not None:
+                    shutil.rmtree(sandbox_home, ignore_errors=True)
+            stdout = redact_text(_read_capped_output(stdout_file))
+            stderr = redact_text(_read_capped_output(stderr_file))
         finally:
-            if sandbox_home is not None:
-                shutil.rmtree(sandbox_home, ignore_errors=True)
+            stdout_file.close()
+            stderr_file.close()
 
         elapsed = time.time() - start_time
         console.print(f"[blue]Runner: subprocess finished in {elapsed:.2f}s[/blue]")
 
-        stdout = redact_text(process.stdout)
-        stderr = redact_text(process.stderr)
-        stdout_path.write_text(stdout, encoding="utf-8")
-        stderr_path.write_text(stderr, encoding="utf-8")
+        _write_log_file(stdout_path, stdout)
+        _write_log_file(stderr_path, stderr)
 
         if stdout:
-            console.print(f"[dim]Runner stdout:[/dim]\n{stdout}")
+            console.print(f"[dim]Runner stdout:[/dim]\n{_console_preview(stdout)}")
         if stderr:
-            console.print(f"[red]Runner stderr:[/red]\n{stderr}")
+            console.print(f"[red]Runner stderr:[/red]\n{_console_preview(stderr)}")
 
         artifacts: dict[str, Path] = {}
+        run_root = run_dir.resolve()
         for name, info in self.artifact_entries.items():
             rel_path = info.get("path")
             if not isinstance(rel_path, str) or not rel_path.strip():
                 continue
             target = run_dir / Path(rel_path)
-            if target.exists():
-                artifacts[name] = target
+            if not target.exists() or target.is_symlink():
+                continue
+            try:
+                resolved = target.resolve()
+            except OSError:
+                continue
+            if not resolved.is_relative_to(run_root):
+                continue
+            artifacts[name] = target
 
-        success = process.returncode == 0
+        success = exit_code == 0
         return RunResult(
             success=success,
-            exit_code=process.returncode,
+            exit_code=exit_code,
             stdout=stdout,
             stderr=stderr,
             artifacts=artifacts,
