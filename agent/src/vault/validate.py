@@ -212,6 +212,7 @@ def prepare_smoke_run(
     *,
     bars: int = DEFAULT_BARS,
     seed: int = DEFAULT_SEED,
+    roots: Any = None,
 ) -> dict[str, Any]:
     """Write a run directory with a frozen synthetic snapshot and engine.
 
@@ -221,12 +222,23 @@ def prepare_smoke_run(
             ``~/.vibe-trading/runs/vault-smoke``).
         bars: Synthetic bar count.
         seed: Synthetic data seed.
+        roots: Optional host file roots; when supplied, ``run_root`` must
+            resolve inside an allowed run root before any files are written.
 
     Returns:
         Dict with ``run_dir``, ``manifest``, ``config``, and materialization
         metadata.
     """
-    root = Path(run_root).expanduser() if run_root is not None else Path.home() / ".vibe-trading" / "runs" / "vault-smoke"
+    if run_root is not None:
+        root = Path(run_root).expanduser()
+    elif roots is not None and getattr(roots, "home", None) is not None:
+        root = Path(roots.home) / ".vibe-trading" / "runs" / "vault-smoke"
+    else:
+        root = Path.home() / ".vibe-trading" / "runs" / "vault-smoke"
+    if roots is not None:
+        from src.tools.path_utils import safe_run_dir
+
+        root = safe_run_dir(str(root), roots=roots)
     materialized = materialize(strategy_id)
     slug = str(materialized.get("slug") or materialized["id"])
     run_dir = root / slug
@@ -275,6 +287,7 @@ def run_smoke_backtest(
     *,
     bars: int = DEFAULT_BARS,
     seed: int = DEFAULT_SEED,
+    roots: Any = None,
 ) -> dict[str, Any]:
     """Run the real backtest tool on a synthetic frozen snapshot.
 
@@ -283,6 +296,8 @@ def run_smoke_backtest(
         run_root: Root directory for smoke runs.
         bars: Synthetic bar count.
         seed: Synthetic data seed.
+        roots: Optional host file roots; when supplied, the smoke run is
+            validated against and executed with those roots.
 
     Returns:
         Dict with ``ok``, ``run_dir``, ``synthetic``, ``metrics``, and the raw
@@ -291,18 +306,19 @@ def run_smoke_backtest(
     from src.tools.backtest_tool import run_backtest
     from src.tools.path_utils import FileRoots
 
-    prepared = prepare_smoke_run(strategy_id, run_root, bars=bars, seed=seed)
+    prepared = prepare_smoke_run(strategy_id, run_root, bars=bars, seed=seed, roots=roots)
     run_dir = Path(prepared["run_dir"])
-    root = run_dir.parent
-    roots = FileRoots(
-        reads="",
-        writes="",
-        runs=str(root),
-        runtime_root=Path.home() / ".vibe-trading",
-        swarm_runs_root=Path.home() / ".vibe-trading" / "runs",
-        home=Path.home(),
-        cwd=Path.cwd(),
-    )
+    if roots is None:
+        root = run_dir.parent
+        roots = FileRoots(
+            reads="",
+            writes="",
+            runs=str(root),
+            runtime_root=Path.home() / ".vibe-trading",
+            swarm_runs_root=Path.home() / ".vibe-trading" / "runs",
+            home=Path.home(),
+            cwd=Path.cwd(),
+        )
     response = json.loads(run_backtest(str(run_dir), roots=roots))
     metrics = response.get("metrics") or response.get("summary") or {}
     return {

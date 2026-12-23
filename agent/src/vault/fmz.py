@@ -554,6 +554,22 @@ def _extract_template(
             source,
             re.I,
         )
+        cross_buy = re.search(
+            r"Close\s*>\s*(?:down|bb\s*\[\s*2\s*\]|lower|bbLower)(?:\s*\[[^\]]*\])*\s*&&[^\n;]*Close\s*<\s*(?:down|bb\s*\[\s*2\s*\]|lower|bbLower)",
+            source,
+            re.I,
+        )
+        cross_sell = re.search(
+            r"Close\s*>\s*(?:up|bb\s*\[\s*0\s*\]|upper|bbUpper)(?:\s*\[[^\]]*\])*\s*&&[^\n;]*Close\s*<\s*(?:up|bb\s*\[\s*0\s*\]|upper|bbUpper)",
+            source,
+            re.I,
+        )
+        if cross_buy or cross_sell:
+            if not (cross_buy and cross_sell):
+                return None, {}, "fmz_unrecognized_pattern"
+            cross = True
+        else:
+            cross = False
         breakout = bool(up_match and (down_match is None or up_match.start() < down_match.start()))
         return (
             "bollinger_reversion",
@@ -561,6 +577,7 @@ def _extract_template(
                 "period": int(round(period)),
                 "dev": float(dev),
                 "breakout": breakout,
+                "cross": cross,
                 "long_short": _has_short_logic(source),
             },
             None,
@@ -865,6 +882,8 @@ def _rsi(series: pd.Series, period: int) -> pd.Series:
     avg_loss = loss.ewm(alpha=1.0 / period, adjust=False).mean()
     rs = avg_gain / avg_loss.replace(0.0, np.nan)
     rsi = 100.0 - (100.0 / (1.0 + rs))
+    rsi = rsi.mask(avg_loss == 0.0, 100.0)
+    rsi = rsi.mask((avg_loss == 0.0) & (avg_gain == 0.0), 50.0)
     return rsi.fillna(50.0)
 
 
@@ -950,15 +969,17 @@ import pandas as pd
 class SignalEngine:
     """Bollinger-band template ported from FMZ."""
 
-    def __init__(self, period={params["period"]!r}, dev={params["dev"]!r}, breakout={params["breakout"]!r}, long_short={params["long_short"]!r}) -> None:
+    def __init__(self, period={params["period"]!r}, dev={params["dev"]!r}, breakout={params["breakout"]!r}, cross={params["cross"]!r}, long_short={params["long_short"]!r}) -> None:
         self.period = int(period)
         self.dev = float(dev)
         self.breakout = bool(breakout)
+        self.cross = bool(cross)
         self.long_short = bool(long_short)
         self.params = {{
             "period": self.period,
             "dev": self.dev,
             "breakout": self.breakout,
+            "cross": self.cross,
             "long_short": self.long_short,
         }}
 
@@ -972,11 +993,20 @@ class SignalEngine:
             lower = mid - self.dev * std
             state = 0.0
             values = []
+            prev_price = None
+            prev_lo = None
+            prev_hi = None
             for price, lo, hi in zip(close.tolist(), lower.tolist(), upper.tolist()):
                 if pd.isna(lo) or pd.isna(hi):
                     values.append(0.0)
+                    prev_price, prev_lo, prev_hi = price, None, None
                     continue
-                if self.breakout:
+                if self.cross:
+                    if prev_price is not None and prev_lo is not None and price > lo and prev_price < prev_lo:
+                        state = 1.0
+                    elif prev_price is not None and prev_hi is not None and price > hi and prev_price < prev_hi:
+                        state = -1.0 if self.long_short else 0.0
+                elif self.breakout:
                     if price > hi:
                         state = 1.0
                     elif price < lo:
@@ -987,6 +1017,7 @@ class SignalEngine:
                     elif price > hi:
                         state = -1.0 if self.long_short else 0.0
                 values.append(state)
+                prev_price, prev_lo, prev_hi = price, lo, hi
             out[symbol] = pd.Series(values, index=df.index, dtype=float)
         return out
 '''
@@ -1020,6 +1051,8 @@ def _rsi(series: pd.Series, period: int) -> pd.Series:
     avg_loss = loss.ewm(alpha=1.0 / period, adjust=False).mean()
     rs = avg_gain / avg_loss.replace(0.0, np.nan)
     rsi = 100.0 - (100.0 / (1.0 + rs))
+    rsi = rsi.mask(avg_loss == 0.0, 100.0)
+    rsi = rsi.mask((avg_loss == 0.0) & (avg_gain == 0.0), 50.0)
     return rsi.fillna(50.0)
 
 

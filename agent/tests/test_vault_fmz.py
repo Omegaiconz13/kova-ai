@@ -173,3 +173,73 @@ def test_not_portable_reasons():
     assert port_fmz(INDICATOR_JS, "javascript", strategy_id="ind").reason_code == "fmz_indicator_only"
     assert port_fmz("", "MyLanguage", strategy_id="ml").reason_code == "mylanguage_proprietary"
     assert port_fmz("", "cpp", strategy_id="cpp").reason_code == "cpp_low_latency"
+
+
+MA_RSI_JS = """function main() {
+    var records = exchange.GetRecords();
+    var fast = TA.MA(records, 5);
+    var slow = TA.MA(records, 20);
+    var rsi = TA.RSI(records, 10);
+    var n = _Cross(fast, slow);
+    if (n > 0 && rsi[-1] < 30) exchange.Buy(ticker.Last, 1);
+    if (n < 0 && rsi[-1] > 70) exchange.Sell(ticker.Last, 1);
+}
+"""
+
+BOLL_CROSS_JS = """function main() {
+    var records = exchange.GetRecords();
+    var bb = TA.BOLL(records, 20, 2);
+    var up = bb[0];
+    var down = bb[2];
+    if (records[records.length - 1].Close > down[down.length - 1] && records[records.length - 2].Close < down[down.length - 2]) exchange.Buy(ticker.Last, 1);
+    if (records[records.length - 1].Close > up[up.length - 1] && records[records.length - 2].Close < up[up.length - 2]) exchange.Sell(ticker.Last, 1);
+}
+"""
+
+
+def _rising_frame(bars: int = 80) -> pd.DataFrame:
+    frame = synthetic_ohlcv(bars, seed=1)
+    close = pd.Series([100.0 + i for i in range(bars)], index=frame.index)
+    open_ = close.shift(1).fillna(close.iloc[0])
+    frame["close"] = close
+    frame["open"] = open_
+    frame["high"] = pd.concat([open_, close], axis=1).max(axis=1) + 0.5
+    frame["low"] = pd.concat([open_, close], axis=1).min(axis=1) - 0.5
+    return frame
+
+
+def test_rsi_reversion_treats_zero_loss_rally_as_overbought():
+    result = port_fmz(RSI_PY, "python", strategy_id="rsi")
+    assert result.status == "translated"
+    namespace: dict = {}
+    exec(compile(result.engine_source, "<fmz-engine>", "exec"), namespace)
+    engine = namespace["SignalEngine"](long_short=True)
+    series = engine.generate({"TEST": _rising_frame()})["TEST"]
+    assert series.iloc[-1] == -1.0
+
+
+def test_ma_cross_rsi_helper_treats_zero_loss_rally_as_overbought():
+    result = port_fmz(MA_RSI_JS, "javascript", strategy_id="ma-rsi")
+    assert result.status == "translated"
+    assert result.template == "ma_cross_rsi"
+    namespace: dict = {}
+    exec(compile(result.engine_source, "<fmz-engine>", "exec"), namespace)
+    rsi = namespace["_rsi"](_rising_frame()["close"], 10)
+    assert rsi.iloc[-1] == 100.0
+
+
+def test_bollinger_crossover_port_buys_on_cross_above_lower_band():
+    result = port_fmz(BOLL_CROSS_JS, "javascript", strategy_id="boll-cross")
+    assert result.status == "translated"
+    assert result.template == "bollinger_reversion"
+    assert result.params["cross"] is True
+    frame = synthetic_ohlcv(30, seed=2)
+    close = pd.Series([100.0] * 25 + [80.0, 101.0, 101.0, 101.0, 101.0], index=frame.index)
+    open_ = close.shift(1).fillna(close.iloc[0])
+    frame["close"] = close
+    frame["open"] = open_
+    frame["high"] = pd.concat([open_, close], axis=1).max(axis=1) + 0.5
+    frame["low"] = pd.concat([open_, close], axis=1).min(axis=1) - 0.5
+    series = _run_engine(result.engine_source, frame)
+    assert series.iloc[25] == 0.0
+    assert series.iloc[26] == 1.0

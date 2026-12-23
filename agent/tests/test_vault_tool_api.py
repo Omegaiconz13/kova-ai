@@ -115,3 +115,33 @@ def test_vault_routes_roundtrip():
 
     missing = client.get("/vault/strategies/does-not-exist")
     assert missing.status_code == 404
+
+
+def test_tool_smoke_rejects_run_root_outside_allowed_roots(tmp_path: Path):
+    roots = _roots(tmp_path)
+    tool = VaultStrategyTool(roots=roots)
+    outside = tmp_path.parent / "not-allowed-vault-smoke"
+    result = json.loads(tool.execute(action="smoke", strategy_id=PINE_ID, run_root=str(outside)))
+    assert result["status"] == "error"
+    assert "outside allowed run roots" in result["error"]
+    assert not outside.exists()
+
+
+def test_tool_smoke_passes_bound_roots_to_backtest(tmp_path: Path, monkeypatch):
+    import src.tools.backtest_tool as backtest_tool
+
+    seen = {}
+
+    def fake_run_backtest(run_dir, roots):
+        seen["roots"] = roots
+        return json.dumps({"status": "ok", "metrics": {"trade_count": 1}})
+
+    monkeypatch.setattr(backtest_tool, "run_backtest", fake_run_backtest)
+    roots = _roots(tmp_path)
+    tool = VaultStrategyTool(roots=roots)
+    result = json.loads(
+        tool.execute(action="smoke", strategy_id=PINE_ID, run_root=str(tmp_path / "smoke"), bars=60, seed=2)
+    )
+    assert result["status"] == "ok"
+    assert result["result"]["ok"] is True
+    assert seen["roots"] is roots

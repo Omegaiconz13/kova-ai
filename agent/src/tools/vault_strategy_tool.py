@@ -138,17 +138,24 @@ def _action_validate(kwargs: dict[str, Any]) -> dict[str, Any]:
     return validate_strategy(strategy_id, bars=bars, seed=seed)
 
 
-def _action_smoke(kwargs: dict[str, Any]) -> dict[str, Any]:
+def _action_smoke(kwargs: dict[str, Any], *, roots: Any) -> dict[str, Any]:
     strategy_id = kwargs.get("strategy_id")
     if not strategy_id or not isinstance(strategy_id, str):
         return _err("smoke requires strategy_id (id or slug)")
+    if roots is None:
+        return _err("smoke requires file roots")
     run_root = kwargs.get("run_root")
     if run_root is not None and not isinstance(run_root, str):
         return _err("run_root must be a string path")
+    if run_root is not None:
+        try:
+            safe_run_dir(run_root, roots=roots)
+        except ValueError as exc:
+            return _err(str(exc))
     from src.vault.validate import run_smoke_backtest
 
     try:
-        result = run_smoke_backtest(strategy_id, run_root)
+        result = run_smoke_backtest(strategy_id, run_root, roots=roots)
     except Exception as exc:
         return _err(f"smoke backtest failed: {type(exc).__name__}: {exc}")
     return {
@@ -197,7 +204,9 @@ def run_vault_strategy(*, roots: Any = None, **kwargs: Any) -> dict[str, Any]:
         elif action == "validate":
             result = _action_validate(kwargs)
         elif action == "smoke":
-            result = _action_smoke(kwargs)
+            if roots is None:
+                return _err("smoke requires file roots")
+            result = _action_smoke(kwargs, roots=roots)
         else:
             result = _action_coverage(catalog)
     except Exception as exc:

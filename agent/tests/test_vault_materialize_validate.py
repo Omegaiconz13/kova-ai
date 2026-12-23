@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from backtest.loaders.base import validate_ohlc
+from src.tools.path_utils import FileRoots
 from src.vault.catalog import get_catalog
 from src.vault.materialize import materialize, write_engine
 from src.vault.validate import (
@@ -137,3 +138,19 @@ def test_run_smoke_backtest_wraps_backtest_tool(tmp_path: Path, monkeypatch):
     assert result["synthetic"] is True
     assert result["metrics"]["trade_count"] == 3
     assert Path(result["run_dir"]).is_dir()
+
+
+def test_run_smoke_backtest_rejects_run_root_outside_roots(tmp_path: Path):
+    roots = FileRoots(
+        reads="",
+        writes="",
+        runs=str(tmp_path / "allowed"),
+        runtime_root=tmp_path / "runtime",
+        swarm_runs_root=tmp_path / "swarm",
+        home=tmp_path / "home",
+        cwd=tmp_path / "cwd",
+    )
+    outside = tmp_path / "outside"
+    with pytest.raises(ValueError, match="outside allowed run roots"):
+        run_smoke_backtest(PINE_ID, outside, bars=60, seed=2, roots=roots)
+    assert not outside.exists()

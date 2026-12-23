@@ -98,6 +98,40 @@ def _clean(value: Any) -> Any:
     return value
 
 
+_CALENDAR_SERIES = frozenset(
+    {"year", "month", "dayofmonth", "hour", "minute", "second", "dayofweek", "weekofyear"}
+)
+
+
+def _tr_at(bars: dict[str, list[float]], index: int) -> float:
+    high = bars["high"][index]
+    low = bars["low"][index]
+    if index <= 0:
+        return high - low
+    prev_close = bars["close"][index - 1]
+    return max(high - low, abs(high - prev_close), abs(low - prev_close))
+
+
+def _calendar_at(bars: dict[str, list[float]], index: int, name: str) -> int:
+    millis = bars["time"][index]
+    dt = _dt.datetime.fromtimestamp(millis / 1000.0, tz=_dt.timezone.utc)
+    if name == "year":
+        return dt.year
+    if name == "month":
+        return dt.month
+    if name == "dayofmonth":
+        return dt.day
+    if name == "hour":
+        return dt.hour
+    if name == "minute":
+        return dt.minute
+    if name == "second":
+        return dt.second
+    if name == "dayofweek":
+        return (dt.weekday() + 1) % 7 + 1
+    return dt.isocalendar()[1]
+
+
 # ---------------------------------------------------------------------------
 # Variable storage
 # ---------------------------------------------------------------------------
@@ -162,6 +196,7 @@ class _StrategyState:
         self.open_entries: dict[str, dict[str, Any]] = {}
         self.pending_entries: dict[str, dict[str, Any]] = {}
         self.pending_exits: dict[str, dict[str, Any]] = {}
+        self.pending_closes: list[dict[str, Any]] = []
         self.entry_price = float("nan")
         self.trail_high = float("nan")
         self.trail_low = float("nan")
@@ -185,6 +220,7 @@ class _StrategyState:
         self.target = 0.0
         self.open_entries.clear()
         self.pending_exits.clear()
+        self.pending_closes.clear()
         self.entry_price = float("nan")
         self.trail_high = float("nan")
         self.trail_low = float("nan")
@@ -502,6 +538,10 @@ class _Interpreter:
                 + self.bars["low"][self.bar]
                 + 2.0 * self.bars["close"][self.bar]
             ) / 4.0
+        if name in _CALENDAR_SERIES:
+            return _calendar_at(self.bars, self.bar, name)
+        if name == "tr":
+            return _tr_at(self.bars, self.bar)
         if name == "time":
             return self.bars["time"][self.bar]
         if name == "time_close":
@@ -748,6 +788,16 @@ class _Interpreter:
             if 0 <= index < self.n_bars:
                 return self.bars["time"][index]
             return NA
+        if name in _CALENDAR_SERIES:
+            index = self.bar - offset
+            if 0 <= index < self.n_bars:
+                return _calendar_at(self.bars, index, name)
+            return NA
+        if name == "tr":
+            index = self.bar - offset
+            if 0 <= index < self.n_bars:
+                return _tr_at(self.bars, index)
+            return NA
         return None
 
     # ------------------------------------------------------------- variables
@@ -782,9 +832,21 @@ class _Interpreter:
             return builtin
         return NA
 
+    def _find_var_for_write(self, name: str) -> tuple[_Var | None, _Scope]:
+        """Find the variable an assignment should write, respecting function scope."""
+        for scope in reversed(self.scopes):
+            var = scope.vars.get(name)
+            if var is not None:
+                return var, scope
+            if scope.persistent_vars is not None:
+                var = scope.persistent_vars.get(name)
+                if var is not None:
+                    return var, scope
+                return None, scope
+        return None, self.scopes[-1]
+
     def _set_var(self, name: str, value: Any, *, is_var: bool, op: str) -> None:
-        scope = self.scopes[-1]
-        var = self._find_var(name)
+        var, owner = self._find_var_for_write(name)
         if is_var:
             if var is not None and var.is_var:
                 if op == "=" and var.initialized:
@@ -794,20 +856,23 @@ class _Interpreter:
                 return
             var = _Var(self.bar, is_var=True)
             var.initialized = True
-            if scope.persistent_vars is not None:
-                scope.persistent_vars[name] = var
+            if owner.persistent_vars is not None:
+                owner.persistent_vars[name] = var
                 self.all_vars.append(var)
             else:
-                scope.vars[name] = var
+                owner.vars[name] = var
                 if len(self.scopes) == 1:
                     self.all_vars.append(var)
             var.write(self.bar, value)
             return
         if var is None:
             var = _Var(self.bar, is_var=False)
-            scope.vars[name] = var
-            if len(self.scopes) == 1:
-                self.all_vars.append(var)
+            if owner.persistent_vars is not None:
+                owner.persistent_vars[name] = var
+            else:
+                owner.vars[name] = var
+                if len(self.scopes) == 1:
+                    self.all_vars.append(var)
         if op in ("+=", "-=", "*=", "/=", "%="):
             current = var.read(self.bar)
             value = self._binary_op(op[0], current, value)
@@ -1109,9 +1174,11 @@ class _Interpreter:
                 value = self._eval(param["default"])
             else:
                 value = NA
-            var = _Var(self.bar, is_var=False)
+            var = persistent.get(pname)
+            if var is None:
+                var = _Var(self.bar, is_var=False)
+                persistent[pname] = var
             var.write(self.bar, value)
-            scope.vars[pname] = var
         self.scopes.append(scope)
         old_path = self.call_path
         self.call_path = old_path + (call_id,)
@@ -1345,13 +1412,16 @@ class _Interpreter:
         if not self._when_ok(kwargs, positional=args[8:9]):
             return NA
         entry_id = str(args[0]) if args else str(kwargs.get("id", "entry"))
-        direction = args[1] if len(args) > 1 else kwargs.get("direction", NA)
+        direction = args[1] if len(args) > 1 else kwargs.get("direction", kwargs.get("long", NA))
         if is_na(direction):
             return NA
-        direction_value = to_num(direction)
-        if direction_value == 0:
-            return NA
-        sign = 1.0 if direction_value > 0 else -1.0
+        if isinstance(direction, bool):
+            sign = 1.0 if direction else -1.0
+        else:
+            direction_value = to_num(direction)
+            if direction_value == 0:
+                return NA
+            sign = 1.0 if direction_value > 0 else -1.0
         if self.strategy.allow_entry_in == "long" and sign < 0:
             return NA
         if self.strategy.allow_entry_in == "short" and sign > 0:
@@ -1367,8 +1437,14 @@ class _Interpreter:
                 "qty": None if is_na(qty) else to_num(qty),
             }
             return NA
-        price = self.bars["close"][self.bar]
-        self.strategy.open_position(entry_id, sign, price, None if is_na(qty) else to_num(qty))
+        self.strategy.pending_entries[entry_id] = {
+            "dir": sign,
+            "market": True,
+            "limit": None,
+            "stop": None,
+            "qty": None if is_na(qty) else to_num(qty),
+        }
+        self.strategy.target = sign
         return NA
 
     def _strategy_exit(self, args: list[Any], kwargs: dict[str, Any]) -> Any:
@@ -1385,18 +1461,23 @@ class _Interpreter:
         trail_offset = args[10] if len(args) > 10 else kwargs.get("trail_offset", NA)
         trail_price = args[8] if len(args) > 8 else kwargs.get("trail_price", NA)
         qty_percent = args[3] if len(args) > 3 else kwargs.get("qty_percent", NA)
+        stop_value = None if is_na(stop) else to_num(stop)
+        limit_value = None if is_na(limit) else to_num(limit)
+        loss_value = None if is_na(loss) else to_num(loss)
+        profit_value = None if is_na(profit) else to_num(profit)
         entry_price = self.strategy.entry_price
-        if not math.isfinite(entry_price):
-            entry_price = self.bars["close"][self.bar]
-        direction = 1.0 if self.strategy.position >= 0 else -1.0
-        if is_na(stop) and not is_na(loss):
-            stop = entry_price - direction * to_num(loss) * self.strategy.mintick
-        if is_na(limit) and not is_na(profit):
-            limit = entry_price + direction * to_num(profit) * self.strategy.mintick
+        direction = 1.0 if self.strategy.position > 0 else (-1.0 if self.strategy.position < 0 else 0.0)
+        if math.isfinite(entry_price) and direction != 0.0:
+            if stop_value is None and loss_value is not None:
+                stop_value = entry_price - direction * loss_value * self.strategy.mintick
+            if limit_value is None and profit_value is not None:
+                limit_value = entry_price + direction * profit_value * self.strategy.mintick
         self.strategy.pending_exits[exit_id] = {
             "from_entry": from_entry,
-            "stop": None if is_na(stop) else to_num(stop),
-            "limit": None if is_na(limit) else to_num(limit),
+            "stop": stop_value,
+            "limit": limit_value,
+            "loss": loss_value,
+            "profit": profit_value,
             "trail_points": None if is_na(trail_points) else to_num(trail_points),
             "trail_offset": None if is_na(trail_offset) else to_num(trail_offset),
             "trail_price": None if is_na(trail_price) else to_num(trail_price),
@@ -1413,11 +1494,13 @@ class _Interpreter:
             return NA
         entry_id = str(entry_id)
         if entry_id in self.strategy.open_entries:
-            self.strategy.open_entries.pop(entry_id, None)
-            if not self.strategy.open_entries:
-                self.strategy.close_position(
-                    self.bars["close"][self.bar], self.bar, self.bars["time"][self.bar]
-                )
+            self.strategy.pending_closes.append({"entry_id": entry_id})
+            if len(self.strategy.open_entries) <= 1:
+                self.strategy.target = 0.0
+        elif entry_id in self.strategy.pending_entries:
+            self.strategy.pending_closes.append({"entry_id": entry_id})
+            if self.strategy.position == 0.0:
+                self.strategy.target = 0.0
         return NA
 
     def _strategy_close_all(self, kwargs: dict[str, Any], args: list[Any] | None = None) -> Any:
@@ -1427,13 +1510,8 @@ class _Interpreter:
         return NA
 
     def _close_all_entries(self) -> None:
-        if self.strategy.position != 0.0:
-            self.strategy.close_position(
-                self.bars["close"][self.bar], self.bar, self.bars["time"][self.bar]
-            )
-        else:
-            self.strategy.open_entries.clear()
-            self.strategy.pending_exits.clear()
+        self.strategy.pending_closes.append({"entry_id": None})
+        self.strategy.target = 0.0
 
     # ------------------------------------------------------------- math/str
     def _dispatch_math(self, name: str, args: list[Any], kwargs: dict[str, Any], state: dict[str, Any]) -> Any:
@@ -1738,6 +1816,10 @@ class _Interpreter:
     def _dispatch_time(self, name: str, args: list[Any], kwargs: dict[str, Any]) -> Any:
         if name == "timestamp":
             return self._timestamp(args, kwargs)
+        if name in _CALENDAR_SERIES:
+            return _calendar_at(self.bars, self.bar, name)
+        if name == "tr":
+            return _tr_at(self.bars, self.bar)
         if name == "time":
             return self.bars["time"][self.bar]
         value = args[0] if args and not is_na(args[0]) else self.bars["time"][self.bar]
@@ -1796,23 +1878,76 @@ class _Interpreter:
     # ------------------------------------------------------------- bar loop
     def _process_pending(self) -> None:
         strategy = self.strategy
-        if strategy.position == 0.0 and not strategy.pending_entries:
+        if strategy.position == 0.0 and not strategy.pending_entries and not strategy.pending_exits:
             return
         bar_open = self.bars["open"][self.bar]
         bar_high = self.bars["high"][self.bar]
         bar_low = self.bars["low"][self.bar]
-        bar_close = self.bars["close"][self.bar]
+        bar_time = self.bars["time"][self.bar]
+        # Pending entries fill first so same-bar exits can reference the new entry.
+        for entry_id in list(strategy.pending_entries):
+            entry_order = strategy.pending_entries.get(entry_id)
+            if entry_order is None:
+                continue
+            direction = entry_order["dir"]
+            limit = entry_order.get("limit")
+            stop = entry_order.get("stop")
+            fill_price: float | None = None
+            if entry_order.get("market"):
+                fill_price = bar_open
+            elif direction > 0:
+                if limit is not None and bar_low <= limit:
+                    fill_price = min(bar_open, limit) if bar_open <= limit else limit
+                elif stop is not None and bar_high >= stop:
+                    fill_price = max(bar_open, stop) if bar_open >= stop else stop
+            else:
+                if limit is not None and bar_high >= limit:
+                    fill_price = max(bar_open, limit) if bar_open >= limit else limit
+                elif stop is not None and bar_low <= stop:
+                    fill_price = min(bar_open, stop) if bar_open <= stop else stop
+            if fill_price is not None:
+                strategy.pending_entries.pop(entry_id, None)
+                strategy.open_position(entry_id, direction, fill_price, entry_order.get("qty"), self.bar, bar_time)
+        # Pending market closes fill at the next bar open.
+        remaining_closes: list[dict[str, Any]] = []
+        for close_order in list(strategy.pending_closes):
+            entry_id = close_order.get("entry_id")
+            if entry_id is None:
+                if strategy.position != 0.0:
+                    strategy.close_position(bar_open, self.bar, bar_time)
+                else:
+                    strategy.open_entries.clear()
+                    strategy.pending_exits.clear()
+            elif entry_id in strategy.open_entries:
+                strategy.open_entries.pop(entry_id, None)
+                if not strategy.open_entries:
+                    strategy.close_position(bar_open, self.bar, bar_time)
+            elif entry_id in strategy.pending_entries:
+                remaining_closes.append(close_order)
+        strategy.pending_closes = remaining_closes
         # Pending exits.
         for exit_id in list(strategy.pending_exits):
             exit_order = strategy.pending_exits.get(exit_id)
             if exit_order is None:
                 continue
             if strategy.position == 0.0:
+                if strategy.pending_entries:
+                    continue
                 strategy.pending_exits.pop(exit_id, None)
                 continue
             from_entry = exit_order.get("from_entry")
             if from_entry is not None and from_entry not in strategy.open_entries:
                 continue
+            if exit_order.get("stop") is None and exit_order.get("limit") is None:
+                loss = exit_order.get("loss")
+                profit = exit_order.get("profit")
+                entry_price = strategy.entry_price
+                if (loss is not None or profit is not None) and math.isfinite(entry_price):
+                    direction = 1.0 if strategy.position > 0 else -1.0
+                    if loss is not None:
+                        exit_order["stop"] = entry_price - direction * loss * strategy.mintick
+                    if profit is not None:
+                        exit_order["limit"] = entry_price + direction * profit * strategy.mintick
             direction = 1.0 if strategy.position > 0 else -1.0
             fill_price: float | None = None
             if direction > 0:
@@ -1862,39 +1997,14 @@ class _Interpreter:
             if fill_price is not None:
                 qty_percent = exit_order.get("qty_percent")
                 fraction = 1.0 if qty_percent is None else max(0.0, min(1.0, qty_percent / 100.0))
-                strategy.reduce_position(fraction, fill_price, self.bar, self.bars["time"][self.bar])
+                strategy.reduce_position(fraction, fill_price, self.bar, bar_time)
                 strategy.pending_exits.pop(exit_id, None)
                 if strategy.position == 0.0:
                     strategy.pending_exits.clear()
-        # Pending entries.
-        for entry_id in list(strategy.pending_entries):
-            entry_order = strategy.pending_entries.get(entry_id)
-            if entry_order is None:
-                continue
-            direction = entry_order["dir"]
-            limit = entry_order.get("limit")
-            stop = entry_order.get("stop")
-            fill_price: float | None = None
-            if direction > 0:
-                if limit is not None and bar_low <= limit:
-                    fill_price = min(bar_open, limit) if bar_open <= limit else limit
-                elif stop is not None and bar_high >= stop:
-                    fill_price = max(bar_open, stop) if bar_open >= stop else stop
-            else:
-                if limit is not None and bar_high >= limit:
-                    fill_price = max(bar_open, limit) if bar_open >= limit else limit
-                elif stop is not None and bar_low <= stop:
-                    fill_price = min(bar_open, stop) if bar_open <= stop else stop
-            if fill_price is not None:
-                strategy.pending_entries.pop(entry_id, None)
-                strategy.open_position(entry_id, direction, fill_price, entry_order.get("qty"))
 
     def _begin_bar(self) -> None:
         strategy = self.strategy
-        # Position for this bar is the target requested on the previous bar.
-        if self.bar > 0:
-            strategy.position = strategy.target
-        else:
+        if self.bar == 0:
             strategy.position = 0.0
             strategy.target = 0.0
         if strategy.position != 0.0 and not strategy.open_entries:
@@ -1917,10 +2027,10 @@ class _Interpreter:
         strategy = self.strategy
         self.signals.append(float(strategy.target))
         self._fill_histories()
-        strategy.position = strategy.target
-        if strategy.position == 0.0:
+        if strategy.position == 0.0 and not strategy.pending_entries:
             strategy.open_entries.clear()
             strategy.pending_exits.clear()
+            strategy.pending_closes.clear()
 
     def run(self) -> list[float]:
         body = self.program.get("body") or []
@@ -2028,12 +2138,7 @@ def _ta_macd(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwarg
 
 
 def _ta_tr(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
-    high = interp.bars["high"][interp.bar]
-    low = interp.bars["low"][interp.bar]
-    prev_close = interp.bars["close"][interp.bar - 1] if interp.bar > 0 else None
-    if prev_close is None:
-        return high - low
-    return max(high - low, abs(high - prev_close), abs(low - prev_close))
+    return _tr_at(interp.bars, interp.bar)
 
 
 def _ta_atr(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
@@ -2550,27 +2655,32 @@ def _ta_supertrend(interp: _Interpreter, state: dict[str, Any], args: list[Any],
     low = interp.bars["low"][interp.bar]
     close = interp.bars["close"][interp.bar]
     hl2 = (high + low) / 2.0
-    atr = _rma(state, "atr", _ta_tr(interp, state, [], {}), atr_period)
+    atr = _rma(state, "atr", _tr_at(interp.bars, interp.bar), atr_period)
     if is_na(atr):
         return (NA, NA)
     basic_upper = hl2 + factor * to_num(atr)
     basic_lower = hl2 - factor * to_num(atr)
     prev_upper = state.get("upper")
     prev_lower = state.get("lower")
-    prev_trend = state.get("trend")
-    final_upper = basic_upper if prev_upper is None else (basic_upper if basic_upper < prev_upper or close > prev_upper else prev_upper)
-    final_lower = basic_lower if prev_lower is None else (basic_lower if basic_lower > prev_lower or close < prev_lower else prev_lower)
-    if prev_trend is None:
-        trend = 1 if close >= final_lower else -1
-    elif prev_trend == 1:
-        trend = 1 if close >= final_lower else -1
+    prev_close = interp.bars["close"][interp.bar - 1] if interp.bar > 0 else None
+    if prev_upper is None or prev_lower is None or prev_close is None:
+        final_upper = basic_upper
+        final_lower = basic_lower
     else:
-        trend = -1 if close <= final_upper else 1
+        final_upper = basic_upper if basic_upper < prev_upper or prev_close > prev_upper else prev_upper
+        final_lower = basic_lower if basic_lower > prev_lower or prev_close < prev_lower else prev_lower
+    prev_supertrend = state.get("supertrend")
+    if prev_supertrend is None:
+        direction = 1
+    elif prev_supertrend == prev_upper:
+        direction = -1 if close > final_upper else 1
+    else:
+        direction = 1 if close < final_lower else -1
+    supertrend = final_lower if direction == -1 else final_upper
     state["upper"] = final_upper
     state["lower"] = final_lower
-    state["trend"] = trend
-    supertrend = final_lower if trend == 1 else final_upper
-    return (supertrend, trend)
+    state["supertrend"] = supertrend
+    return (supertrend, direction)
 
 
 def _ta_alma(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any]) -> Any:
@@ -2614,9 +2724,31 @@ def _ta_pvt(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs
 
 
 def _ta_pivot(interp: _Interpreter, state: dict[str, Any], args: list[Any], kwargs: dict[str, Any], *, high: bool) -> Any:
-    src = args[0] if args else kwargs.get("source", NA)
-    left = _int_arg(args[1] if len(args) > 1 else kwargs.get("leftbars", 5))
-    right = _int_arg(args[2] if len(args) > 2 else kwargs.get("rightbars", 5))
+    implicit_source = interp.bars["high"][interp.bar] if high else interp.bars["low"][interp.bar]
+    if "source" in kwargs:
+        src = kwargs["source"]
+        left = _int_arg(args[0] if args else kwargs.get("leftbars", 5))
+        right = _int_arg(args[1] if len(args) > 1 else kwargs.get("rightbars", 5))
+    elif len(args) >= 3:
+        src = args[0]
+        left = _int_arg(args[1])
+        right = _int_arg(args[2])
+    elif len(args) == 2:
+        src = implicit_source
+        left = _int_arg(args[0])
+        right = _int_arg(args[1])
+    elif len(args) == 1 and ("leftbars" in kwargs or "rightbars" in kwargs):
+        src = args[0]
+        left = _int_arg(kwargs.get("leftbars", 5))
+        right = _int_arg(kwargs.get("rightbars", 5))
+    elif len(args) == 1:
+        src = implicit_source
+        left = _int_arg(args[0])
+        right = _int_arg(kwargs.get("rightbars", 5))
+    else:
+        src = kwargs.get("source", implicit_source)
+        left = _int_arg(kwargs.get("leftbars", 5))
+        right = _int_arg(kwargs.get("rightbars", 5))
     if is_na(src):
         return NA
     window = _window(state, "pivot_high" if high else "pivot_low", to_num(src), left + right + 1)

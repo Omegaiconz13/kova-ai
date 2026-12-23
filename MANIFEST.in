@@ -18,6 +18,9 @@ include agent/.env.example
 # Runtime schema-loading policy
 include agent/src/product/tool_loading.json
 
+# Quant Trading Vault catalog and port coverage
+recursive-include agent/src/vault/data *.json.gz
+
 # Alpha Zoo factor metadata and per-zoo LICENSE / NOTICE files
 recursive-include agent/src/factors *.yaml *.md
 

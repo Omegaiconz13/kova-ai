@@ -240,3 +240,169 @@ if array.get(values, 0) > 0
 """
     _, signals = _run(source)
     assert signals["TEST"].between(-1.0, 1.0).all()
+
+
+def test_runtime_function_parameter_and_local_history_persist_across_bars():
+    source = """//@version=5
+strategy("Function History")
+f(x) =>
+    y = x
+    y[1]
+prev = f(close)
+if not na(prev) and prev > 0
+    strategy.entry("Long", strategy.long)
+"""
+    _, signals = _run(source)
+    series = signals["TEST"]
+    assert series.iloc[0] == 0.0
+    assert series.max() == 1.0
+
+
+def test_runtime_legacy_boolean_directions_place_short_and_long():
+    source = """//@version=4
+strategy("Legacy Bool")
+if bar_index == 0
+    strategy.entry("Short", false)
+if bar_index == 2
+    strategy.entry("Long", true)
+"""
+    _, signals = _run(source)
+    series = signals["TEST"]
+    assert series.iloc[0] == -1.0
+    assert series.iloc[2] == 1.0
+
+    keyword = """//@version=4
+strategy("Legacy Keyword")
+if bar_index == 0
+    strategy.entry("Short", long=false)
+"""
+    _, kw_signals = _run(keyword)
+    assert kw_signals["TEST"].iloc[0] == -1.0
+
+
+def test_runtime_market_entry_fills_next_open_and_exit_uses_fill_price():
+    index = pd.date_range("2024-01-02", periods=4, freq="B")
+    frame = pd.DataFrame(
+        {
+            "open": [100.0, 120.0, 121.0, 121.0],
+            "high": [101.0, 121.0, 123.0, 121.0],
+            "low": [99.0, 119.0, 120.0, 120.0],
+            "close": [100.0, 120.5, 122.0, 121.0],
+            "volume": [1000.0] * 4,
+        },
+        index=index,
+    )
+    source = """//@version=5
+strategy("Market Fill")
+if bar_index == 0
+    strategy.entry("Long", strategy.long)
+    strategy.exit("Exit", "Long", profit=200)
+"""
+    _, signals = _run(source, frame)
+    series = signals["TEST"]
+    assert series.iloc[0] == 1.0
+    assert series.iloc[1] == 1.0
+    assert series.iloc[2] == 0.0
+
+
+def test_runtime_implicit_source_pivots_use_high_and_low():
+    values = [1.0, 2.0, 3.0, 4.0, 5.0, 4.0, 3.0, 2.0, 1.0, 2.0, 3.0, 4.0, 5.0, 4.0, 3.0, 2.0, 1.0]
+    index = pd.date_range("2024-01-02", periods=len(values), freq="B")
+    frame = pd.DataFrame(
+        {
+            "open": values,
+            "high": values,
+            "low": values,
+            "close": values,
+            "volume": [1000.0] * len(values),
+        },
+        index=index,
+    )
+    source = """//@version=5
+strategy("Pivot")
+swh = ta.pivothigh(4, 2)
+swl = ta.pivotlow(4, 2)
+if not na(swh)
+    strategy.entry("Long", strategy.long)
+if not na(swl)
+    strategy.entry("Short", strategy.short)
+"""
+    _, signals = _run(source, frame)
+    series = signals["TEST"]
+    assert series.max() == 1.0
+    assert series.min() == -1.0
+
+
+def test_runtime_calendar_and_tr_builtin_series():
+    frame = synthetic_ohlcv(60, seed=5)
+    frame.index = pd.date_range("2024-01-02 10:00", periods=60, freq="B")
+    source = """//@version=5
+strategy("Builtins")
+prev_hour = hour[1]
+if hour >= 9 and prev_hour >= 9 and tr > 0
+    strategy.entry("Long", strategy.long)
+"""
+    _, signals = _run(source, frame)
+    series = signals["TEST"]
+    assert series.iloc[0] == 0.0
+    assert series.max() == 1.0
+
+
+def _reference_supertrend(frame: pd.DataFrame, factor: float = 3.0, period: int = 10) -> list[float]:
+    high = frame["high"].tolist()
+    low = frame["low"].tolist()
+    close = frame["close"].tolist()
+    seed: list[float] = []
+    prev_atr: float | None = None
+    prev_upper: float | None = None
+    prev_lower: float | None = None
+    prev_st: float | None = None
+    expected: list[float] = []
+    for i in range(len(close)):
+        tr = high[i] - low[i] if i == 0 else max(high[i] - low[i], abs(high[i] - close[i - 1]), abs(low[i] - close[i - 1]))
+        if prev_atr is None:
+            seed.append(tr)
+            if len(seed) < period:
+                atr = None
+            else:
+                atr = sum(seed[-period:]) / period
+        else:
+            atr = prev_atr + (tr - prev_atr) / period
+        if atr is None:
+            expected.append(0.0)
+            continue
+        hl2 = (high[i] + low[i]) / 2.0
+        basic_upper = hl2 + factor * atr
+        basic_lower = hl2 - factor * atr
+        if prev_upper is None or prev_lower is None or i == 0:
+            final_upper = basic_upper
+            final_lower = basic_lower
+        else:
+            final_upper = basic_upper if basic_upper < prev_upper or close[i - 1] > prev_upper else prev_upper
+            final_lower = basic_lower if basic_lower > prev_lower or close[i - 1] < prev_lower else prev_lower
+        if prev_st is None:
+            direction = 1
+        elif prev_st == prev_upper:
+            direction = -1 if close[i] > final_upper else 1
+        else:
+            direction = 1 if close[i] < final_lower else -1
+        st = final_lower if direction == -1 else final_upper
+        expected.append(1.0 if direction < 0 else -1.0)
+        prev_atr = atr
+        prev_upper, prev_lower, prev_st = final_upper, final_lower, st
+    return expected
+
+
+def test_runtime_supertrend_matches_pine_reference_values():
+    source = """//@version=5
+strategy("Supertrend")
+[st, dir] = ta.supertrend(3, 10)
+if dir < 0
+    strategy.entry("Long", strategy.long)
+if dir > 0
+    strategy.entry("Short", strategy.short)
+"""
+    frame = synthetic_ohlcv(120, seed=13)
+    _, signals = _run(source, frame)
+    expected = _reference_supertrend(frame)
+    assert signals["TEST"].tolist() == expected
