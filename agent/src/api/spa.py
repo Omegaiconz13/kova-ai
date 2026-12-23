@@ -2,10 +2,42 @@
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import Any
 
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+_STATIC_ASSET_SUFFIXES = frozenset(
+    {
+        ".avif",
+        ".css",
+        ".eot",
+        ".gif",
+        ".ico",
+        ".jpeg",
+        ".jpg",
+        ".js",
+        ".json",
+        ".map",
+        ".mjs",
+        ".mp3",
+        ".mp4",
+        ".otf",
+        ".pdf",
+        ".png",
+        ".svg",
+        ".ttf",
+        ".txt",
+        ".wasm",
+        ".webm",
+        ".webmanifest",
+        ".webp",
+        ".woff",
+        ".woff2",
+        ".xml",
+    }
+)
 
 
 class SPAStaticFiles(StaticFiles):
@@ -20,6 +52,8 @@ class SPAStaticFiles(StaticFiles):
             normalized = path.lstrip("/")
             if normalized == "api" or normalized.startswith("api/"):
                 raise
-            if "." in normalized.rsplit("/", 1)[-1]:
+            if normalized.startswith("assets/") or (
+                PurePosixPath(normalized).suffix.lower() in _STATIC_ASSET_SUFFIXES
+            ):
                 raise
             return await super().get_response("index.html", scope)

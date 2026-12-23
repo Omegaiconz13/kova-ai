@@ -296,10 +296,13 @@ def register_swarm_routes(
                         all(evt.type != recovery.type for evt in journal)
                         and idx <= total_lines
                     ):
-                        events.append((total_lines + 1, recovery))
-                        next_idx = total_lines + 1
+                        # The recovery event is synthesized, not a journal line:
+                        # omit its SSE id so it never consumes a line number a
+                        # real event can later be appended to.
+                        events.append((None, recovery))
                 for event_id, evt in events:
-                    yield f"id: {event_id}\nevent: {evt.type}\ndata: {json.dumps(evt.model_dump(), ensure_ascii=False)}\n\n"
+                    prefix = f"id: {event_id}\n" if event_id is not None else ""
+                    yield f"{prefix}event: {evt.type}\ndata: {json.dumps(evt.model_dump(), ensure_ascii=False)}\n\n"
                 idx = next_idx
                 if reconciled.status.value in ("completed", "failed", "cancelled"):
                     yield f'event: done\ndata: {{"status": "{reconciled.status.value}"}}\n\n'

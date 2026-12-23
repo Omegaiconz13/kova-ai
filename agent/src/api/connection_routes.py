@@ -55,6 +55,20 @@ class _RawConnectionRow:
         return self._raw
 
 
+def _connection_row_sort_key(raw: Any) -> tuple[str, str]:
+    if not isinstance(raw, dict):
+        return ("", "")
+    return (
+        str(raw.get("created_at") or ""),
+        str(raw.get("id") or "").strip().lower(),
+    )
+
+
+def _write_connection_rows(store: ConnectionStore, rows: list[Any]) -> None:
+    ordered = sorted(rows, key=_connection_row_sort_key)
+    store._write([_RawConnectionRow(row) for row in ordered])
+
+
 def _public_connection_row(store: ConnectionStore, connection: Any) -> dict[str, Any]:
     return _ConnectionStore.public_list(_ConnectionRowStore(store, connection))[0]
 
@@ -116,14 +130,28 @@ def _connection_rows(store: ConnectionStore) -> list[dict[str, Any]]:
     return rows
 
 
-def _get_connection(store: ConnectionStore, connection_id: str) -> Any:
+def _connection_row_index(rows: list[Any], connection_id: str) -> int:
     target = str(connection_id or "").strip().lower()
     if not target:
         raise ValueError("unknown local connection: ?")
-    for raw in _raw_connection_rows(store):
+    for position, raw in enumerate(rows):
         if isinstance(raw, dict) and str(raw.get("id") or "").strip().lower() == target:
-            return _ConnectionStore._parse(raw)
+            return position
     raise ValueError(f"unknown local connection: {target}")
+
+
+def _get_connection(store: ConnectionStore, connection_id: str) -> Any:
+    rows = _raw_connection_rows(store)
+    index = _connection_row_index(rows, connection_id)
+    return _ConnectionStore._parse(rows[index])
+
+
+def _load_connection_row(
+    store: ConnectionStore, connection_id: str
+) -> tuple[list[Any], int, Any]:
+    rows = _raw_connection_rows(store)
+    index = _connection_row_index(rows, connection_id)
+    return rows, index, _ConnectionStore._parse(rows[index])
 
 
 def _delete_connection_row(store: ConnectionStore, connection_id: str) -> None:
@@ -251,8 +279,23 @@ def register_connection_routes(app: FastAPI) -> None:
     def create_connection(payload: ConnectionRequest):
         """Create one connection instance from an eligible read-only profile."""
         try:
-            instance = store().create(payload.id, payload.profile_id, payload.label)
-            return {"status": "ok", "connection": instance.to_dict()}
+            instance = store()
+            created = _ConnectionStore._parse(
+                {
+                    "id": payload.id,
+                    "profile_id": payload.profile_id,
+                    "label": payload.label,
+                }
+            )
+            rows = _raw_connection_rows(instance)
+            if any(
+                isinstance(raw, dict)
+                and str(raw.get("id") or "").strip().lower() == created.id
+                for raw in rows
+            ):
+                raise ValueError(f"local connection already exists: {created.id}")
+            _write_connection_rows(instance, [*rows, created.to_dict()])
+            return {"status": "ok", "connection": created.to_dict()}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -266,12 +309,16 @@ def register_connection_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=400, detail="connection id cannot be changed")
         try:
             instance = store()
-            current = instance.get(connection_id)
+            rows, index, current = _load_connection_row(instance, connection_id)
             if payload.profile_id.strip().lower() != current.profile_id:
                 raise ValueError("connection profile cannot be changed")
             # replace() keeps every field the rename does not name, including
             # the selected account.
-            updated = instance.save(replace(current, label=payload.label))
+            updated = _ConnectionStore._parse(
+                replace(current, label=payload.label).to_dict()
+            )
+            rows[index] = updated.to_dict()
+            _write_connection_rows(instance, rows)
             return {"status": "ok", "connection": updated.to_dict()}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -284,8 +331,12 @@ def register_connection_routes(app: FastAPI) -> None:
         """Save a connection's socket address without contacting the broker."""
         try:
             instance = store()
-            current = instance.get(connection_id)
-            updated = instance.save(replace(current, endpoint=payload.model_dump()))
+            rows, index, current = _load_connection_row(instance, connection_id)
+            updated = _ConnectionStore._parse(
+                replace(current, endpoint=payload.model_dump()).to_dict()
+            )
+            rows[index] = updated.to_dict()
+            _write_connection_rows(instance, rows)
             return {"status": "ok", "connection": updated.to_dict()}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -297,7 +348,7 @@ def register_connection_routes(app: FastAPI) -> None:
     def list_connection_accounts(connection_id: str):
         """List the broker accounts a connection's login can reach."""
         try:
-            connection = store().get(connection_id)
+            connection = _get_connection(store(), connection_id)
             accounts = connection_accounts(connection)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -319,10 +370,14 @@ def register_connection_routes(app: FastAPI) -> None:
         account_ref = payload.account_ref.strip()
         try:
             instance = store()
-            connection = instance.get(connection_id)
+            rows, index, connection = _load_connection_row(instance, connection_id)
             if account_ref:
                 choose_account(connection_accounts(connection), account_ref)
-            updated = instance.select_account(connection.id, account_ref)
+            updated = _ConnectionStore._parse(
+                replace(connection, account_ref=account_ref).to_dict()
+            )
+            rows[index] = updated.to_dict()
+            _write_connection_rows(instance, rows)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except AccountListUnavailable as exc:

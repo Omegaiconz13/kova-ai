@@ -466,6 +466,9 @@ def test_spa_fallback_returns_404_for_api_and_missing_assets(tmp_path: Path) -> 
     client = TestClient(app)
 
     assert client.get("/runs/abc").status_code == 200
+    dotted = client.get("/runs/release-1.2")
+    assert dotted.status_code == 200
+    assert "<div>SPA</div>" in dotted.text
     assert client.get("/assets/app.js").status_code == 200
     assert client.get("/assets/missing.js").status_code == 404
     assert client.get("/api/unknown").status_code == 404

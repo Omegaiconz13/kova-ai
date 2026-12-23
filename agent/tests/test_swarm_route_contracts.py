@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -141,13 +142,53 @@ def test_swarm_events_finishes_stale_archive_without_writing(archived_runs: Swar
 
     assert response.status_code == 200
     assert "id: 1\nevent: archived_event" in response.text
-    assert "id: 2\nevent: run_reaped" in response.text
+    assert "event: run_reaped" in response.text
+    assert "id: 2\nevent: run_reaped" not in response.text
     assert response.text.endswith('event: done\ndata: {"status": "failed"}\n\n')
     after_first = _client().get("/swarm/runs/old-stale/events", headers={"Last-Event-ID": "1"})
     after_reap = _client().get("/swarm/runs/old-stale/events", headers={"Last-Event-ID": "2"})
-    assert "id: 2\nevent: run_reaped" in after_first.text
+    assert "event: run_reaped" in after_first.text
+    assert "id: 2\nevent: run_reaped" not in after_first.text
     assert after_reap.text == 'event: done\ndata: {"status": "failed"}\n\n'
     assert _file_snapshot(archived_runs.base_dir) == before
+
+
+def test_swarm_events_recovery_cursor_does_not_skip_next_journal_line(
+    swarm_store: SwarmStore,
+) -> None:
+    task = SwarmTask(id="task-1", agent_id="analyst", prompt_template="Research")
+    run = _create_run(
+        swarm_store,
+        run_id="run-recovery-next-line",
+        status=RunStatus.running,
+        tasks=[task],
+    )
+    run_dir = swarm_store.run_dir(run.id)
+    TaskStore(run_dir).save_task(
+        task.model_copy(update={"status": TaskStatus.completed, "summary": "Done"})
+    )
+    swarm_store.append_event(
+        run.id, SwarmEvent(type="archived_event", timestamp=run.created_at)
+    )
+
+    first = _client().get(f"/swarm/runs/{run.id}/events")
+
+    assert "id: 1\nevent: archived_event" in first.text
+    assert "event: run_recovered_terminal" in first.text
+    received_ids = re.findall(r"(?m)^id: (\d+)$", first.text)
+    assert received_ids == ["1"]
+
+    swarm_store.append_event(
+        run.id,
+        SwarmEvent(type="late_event", timestamp="2026-07-16T00:00:02+00:00"),
+    )
+    resumed = _client().get(
+        f"/swarm/runs/{run.id}/events",
+        headers={"Last-Event-ID": received_ids[-1]},
+    )
+
+    assert "id: 2\nevent: late_event" in resumed.text
+    assert "event: run_recovered_terminal" in resumed.text
 
 
 def test_swarm_events_returns_404_before_streaming_missing_run(

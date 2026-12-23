@@ -391,6 +391,116 @@ def test_connection_list_degrades_per_row_and_delete_skips_unrelated_rows(tmp_pa
     assert [row["id"] for row in remaining] == ["broken"]
 
 
+def test_connection_writes_and_accounts_degrade_around_broken_rows(
+    tmp_path, monkeypatch
+):
+    store = ConnectionStore(
+        tmp_path / "connections.json",
+        credential_store=CredentialStore(_MemoryCredentials()),
+    )
+    rows = [
+        {
+            "id": "good",
+            "profile_id": "alpaca-live-sdk-readonly",
+            "label": "Good",
+            "credential_ref": "keyring://vibe-trading/good",
+            "created_at": "2026-01-01T00:00:00+00:00",
+        },
+        {
+            "id": "ibkr-paper",
+            "profile_id": "ibkr-paper-local",
+            "label": "Paper",
+            "credential_ref": "local-session://ibkr",
+            "created_at": "2026-01-02T00:00:00+00:00",
+        },
+        {
+            "id": "robinhood-main",
+            "profile_id": "robinhood-live-mcp-readonly",
+            "label": "Robinhood",
+            "credential_ref": "oauth-cache://robinhood",
+            "created_at": "2026-01-03T00:00:00+00:00",
+        },
+        {
+            "id": "broken",
+            "profile_id": "removed-profile",
+            "label": "Broken",
+            "credential_ref": "keyring://vibe-trading/broken",
+            "created_at": "2026-01-04T00:00:00+00:00",
+        },
+    ]
+    _write_raw_connections(store.path, rows)
+    monkeypatch.setattr(
+        connection_routes,
+        "connection_accounts",
+        lambda connection: [{"account_ref": "acct-1", "label": "Main"}],
+    )
+    client = _connection_client(monkeypatch, store)
+
+    created = client.post(
+        "/api/connections",
+        json={
+            "id": "new-alpaca",
+            "profile_id": "alpaca-live-sdk-readonly",
+            "label": "New Alpaca",
+        },
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["connection"]["id"] == "new-alpaca"
+    duplicate = client.post(
+        "/api/connections",
+        json={
+            "id": "new-alpaca",
+            "profile_id": "alpaca-live-sdk-readonly",
+            "label": "Again",
+        },
+    )
+    assert duplicate.status_code == 400
+
+    renamed = client.put(
+        "/api/connections/good",
+        json={
+            "id": "good",
+            "profile_id": "alpaca-live-sdk-readonly",
+            "label": "Renamed",
+        },
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["connection"]["label"] == "Renamed"
+
+    endpoint = client.put(
+        "/api/connections/ibkr-paper/endpoint",
+        json={"host": "host.docker.internal", "port": 4002},
+    )
+    assert endpoint.status_code == 200, endpoint.text
+    assert endpoint.json()["connection"]["endpoint"] == {
+        "host": "host.docker.internal",
+        "port": 4002,
+    }
+
+    accounts = client.get("/api/connections/robinhood-main/accounts")
+    assert accounts.status_code == 200, accounts.text
+    assert accounts.json()["accounts"] == [{"account_ref": "acct-1", "label": "Main"}]
+
+    selected = client.put(
+        "/api/connections/robinhood-main/account",
+        json={"account_ref": "acct-1"},
+    )
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["connection"]["account_ref"] == "acct-1"
+
+    remaining = json.loads(store.path.read_text(encoding="utf-8"))["connections"]
+    assert {row["id"] for row in remaining} == {
+        "good",
+        "ibkr-paper",
+        "robinhood-main",
+        "broken",
+        "new-alpaca",
+    }
+    assert next(row for row in remaining if row["id"] == "broken")[
+        "profile_id"
+    ] == "removed-profile"
+
+
 # ---------------------------------------------------------------------------
 # Run artifacts: L5
 # ---------------------------------------------------------------------------
