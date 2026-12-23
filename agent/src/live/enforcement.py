@@ -418,7 +418,7 @@ def _position_symbol(row: dict) -> str | None:
 
 
 def _position_signed_market_value(row: dict) -> float | None:
-    """Extract signed USD value, using quantity or explicit side for direction."""
+    """Extract signed USD value, honoring an explicit position side first."""
     value = _position_market_value(row)
     if value is None:
         return None
@@ -430,18 +430,18 @@ def _position_signed_market_value(row: dict) -> float | None:
             if quantity is None:
                 return None
             break
-    if quantity is not None:
-        if quantity == 0:
-            return 0.0 if value == 0 else None
-        return abs(value) if quantity > 0 else -abs(value)
+    if quantity is not None and quantity == 0:
+        return 0.0 if value == 0 else None
 
-    side = str(row.get("side", "")).strip().lower()
-    if side in {"long", "buy"}:
-        return abs(value)
-    if side in {"short", "sell"}:
-        return -abs(value)
-    if value < 0:
-        return value
+    for key in ("position_side", "side"):
+        side = str(row.get(key) or "").strip().lower()
+        if side in {"long", "buy"}:
+            return abs(value)
+        if side in {"short", "sell"}:
+            return -abs(value)
+
+    if quantity is not None:
+        return abs(value) if quantity > 0 else -abs(value)
     return value
 
 

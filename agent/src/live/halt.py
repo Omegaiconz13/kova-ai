@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -96,9 +98,20 @@ def trip_halt(by: str, reason: str, broker: str | None = None) -> Path:
         "reason": reason,
     }
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(payload, ensure_ascii=False))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
     logger.warning(
         "live kill switch tripped (broker=%s, by=%s): %s",
         broker or "*",
@@ -152,15 +165,26 @@ def halt_flag_set(broker: str | None = None) -> bool:
     Returns:
         ``True`` if live trading is halted (globally, or for ``broker``).
     """
-    if halt_path().exists():
+    if _sentinel_present(halt_path()):
         return True
     if broker is None:
         return False
     try:
-        return broker_halt_path(broker).exists()
+        return _sentinel_present(broker_halt_path(broker))
     except ValueError:
         # An unresolvable broker key can never be safely traded — fail closed.
         return True
+
+
+def _sentinel_present(path: Path) -> bool:
+    """Return whether ``path`` exists, failing closed on any stat error."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
 
 
 def read_halt(broker: str | None = None) -> dict[str, Any] | None:

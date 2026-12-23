@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import uuid
@@ -50,8 +51,12 @@ _CONSENT_DIRNAME = "consent"
 _PROPOSAL_ID_RE = re.compile(r"^mp_[0-9a-f]{32}$")
 
 def _is_real_number(value: Any) -> bool:
-    """Return whether ``value`` is a non-bool int/float."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    """Return whether ``value`` is a finite non-bool int/float."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 #: The leverage axis is the one clamped limit whose FLOOR is spelled as a word:
@@ -79,7 +84,8 @@ def _normalize_leverage(value: Any) -> float | None:
     if value is None or (isinstance(value, str) and value.strip().casefold() == "none"):
         return 1.0
     if _is_real_number(value):
-        return float(value)
+        number = float(value)
+        return number if math.isfinite(number) else None
     return None
 
 
@@ -560,7 +566,11 @@ def _explicit_float(profile: Mapping[str, Any], key: str) -> float | None:
         The explicit numeric value, including zero, or ``None`` if unspecified.
     """
     value = profile.get(key)
-    return float(value) if value is not None else None
+    if value is None:
+        return None
+    if not _is_real_number(value):
+        raise CommitError(f"profile field {key!r} must be a finite number")
+    return float(value)
 
 
 def _profile_to_hard_caps(profile: Mapping[str, Any]) -> dict[str, Any]:
@@ -578,7 +588,9 @@ def _profile_to_hard_caps(profile: Mapping[str, Any]) -> dict[str, Any]:
         A ``hard_caps`` dict in the persisted mandate schema.
     """
     leverage_raw = profile.get("leverage", "none")
-    max_leverage = 1.0 if leverage_raw in ("none", None) else float(leverage_raw)
+    max_leverage = _normalize_leverage(leverage_raw)
+    if max_leverage is None:
+        raise CommitError('profile leverage must be a finite number or "none"')
     instruments = list(profile.get("instruments") or ["equity"])
 
     funding_val = _explicit_float(profile, "account_funding_usd")
@@ -595,6 +607,11 @@ def _profile_to_hard_caps(profile: Mapping[str, Any]) -> dict[str, Any]:
         max_exposure = max_order
 
     account_funding_usd = funding_val if funding_val is not None else max_exposure
+    daily_cap = profile.get("daily_trade_cap", 0)
+    if daily_cap is None:
+        daily_cap = 0
+    if not _is_real_number(daily_cap):
+        raise CommitError("profile daily_trade_cap must be a finite number")
 
     return {
         "account_funding_usd": account_funding_usd,
@@ -602,7 +619,7 @@ def _profile_to_hard_caps(profile: Mapping[str, Any]) -> dict[str, Any]:
         "max_total_exposure_usd": max_exposure,
         "max_leverage": max_leverage,
         "allowed_instruments": instruments,
-        "max_trades_per_day": int(profile.get("daily_trade_cap", 0) or 0),
+        "max_trades_per_day": int(daily_cap),
     }
 
 

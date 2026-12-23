@@ -71,13 +71,34 @@ _LIVE_CAPABLE = frozenset(
 
 _ORDER_ENTRY_POINTS = ("place_order", "cancel_order")
 
-# A guard is a paper/environment test. Matching on the source segment keeps this
-# readable and independent of how each connector spells its config object.
-_GUARD_MARKERS = ("is_paper", 'environment != "paper"', "environment != 'paper'")
-
 # How many leading statements may precede the guard. One is needed because most
 # connectors must resolve `config or load_config()` before they can inspect it.
 _MAX_STATEMENTS_BEFORE_GUARD = 1
+
+_FORBIDDEN_GUARD_CALLS = frozenset(
+    {
+        "place_order",
+        "cancel_order",
+        "_request",
+        "_call",
+        "_trade_context",
+        "urlopen",
+        "_http",
+        "_http_json",
+        "_api_request",
+    }
+)
+
+_CONFIG_CLASSES = {
+    "longbridge": "LongbridgeConfig",
+    "dhan": "DhanConfig",
+    "shoonya": "ShoonyaConfig",
+    "trading212": "Trading212Config",
+    "zerodha": "ZerodhaConfig",
+    "upbit": "UpbitConfig",
+    "toss": "TossConfig",
+    "mstock": "MStockConfig",
+}
 
 
 def _connector_names() -> list[str]:
@@ -117,6 +138,88 @@ def test_every_connector_is_classified() -> None:
     )
 
 
+def _references_name(node: ast.AST, names: set[str]) -> bool:
+    """Return whether ``node`` reads any of ``names`` as a name or attribute."""
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name) and child.id in names:
+            return True
+        if isinstance(child, ast.Attribute) and child.attr in names:
+            return True
+    return False
+
+
+def _is_non_paper_condition(node: ast.AST) -> bool:
+    """Return whether ``node`` is true for a non-paper config (not inverted)."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        operand = node.operand
+        if _references_name(operand, {"is_paper"}):
+            return True
+        if isinstance(operand, ast.Compare) and _references_name(operand, {"environment"}):
+            return any(
+                isinstance(value, ast.Constant) and value.value == "paper"
+                for value in [operand.left, *operand.comparators]
+            )
+        return False
+    if isinstance(node, ast.Compare):
+        if _references_name(node, {"environment"}):
+            values = [node.left, *node.comparators]
+            has_paper = any(
+                isinstance(value, ast.Constant) and value.value == "paper"
+                for value in values
+            )
+            if has_paper and any(isinstance(op, (ast.NotEq, ast.NotIn)) for op in node.ops):
+                return True
+        if _references_name(node, {"is_paper"}):
+            if any(isinstance(op, (ast.Is, ast.Eq)) for op in node.ops) and any(
+                isinstance(value, ast.Constant) and value.value is False
+                for value in node.comparators
+            ):
+                return True
+        return False
+    if isinstance(node, ast.BoolOp):
+        return any(_is_non_paper_condition(value) for value in node.values)
+    return False
+
+
+def _is_error_return(value: ast.AST | None) -> bool:
+    """Return whether a return value is an error envelope or refusal helper."""
+    if isinstance(value, ast.Dict):
+        for key, item in zip(value.keys, value.values):
+            if (
+                isinstance(key, ast.Constant)
+                and key.value == "status"
+                and isinstance(item, ast.Constant)
+                and item.value == "error"
+            ):
+                return True
+        return False
+    if isinstance(value, ast.Call):
+        func = value.func
+        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+        return "refused" in name.lower() or "error" in name.lower()
+    return False
+
+
+def _guard_body_refuses(body: list[ast.stmt]) -> bool:
+    """Return whether the guard body raises or returns an error refusal."""
+    return any(
+        isinstance(stmt, ast.Raise)
+        or (isinstance(stmt, ast.Return) and _is_error_return(stmt.value))
+        for stmt in body
+    )
+
+
+def _contains_call(node: ast.AST, names: frozenset[str]) -> bool:
+    """Return whether ``node`` calls any function named in ``names``."""
+    for child in ast.walk(node):
+        if isinstance(child, ast.Call):
+            func = child.func
+            name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+            if name in names:
+                return True
+    return False
+
+
 @pytest.mark.parametrize("broker", sorted(_PAPER_CAPPED))
 def test_paper_capped_connector_refuses_non_paper_before_the_sdk(broker: str) -> None:
     """Each capped broker's order entry points guard on paper up front."""
@@ -126,19 +229,20 @@ def test_paper_capped_connector_refuses_non_paper_before_the_sdk(broker: str) ->
     functions = _order_functions(sdk_path)
     assert functions, f"{broker}/sdk.py defines no order entry point"
 
-    for name, (func, source) in sorted(functions.items()):
+    for name, (func, _source) in sorted(functions.items()):
         body = _executable_body(func)
         assert body, f"{broker}.{name} has an empty body"
 
         guard_index = None
+        guard = None
         for index, stmt in enumerate(body):
-            segment = ast.get_source_segment(source, stmt) or ""
-            if any(marker in segment for marker in _GUARD_MARKERS):
+            if isinstance(stmt, ast.If) and _is_non_paper_condition(stmt.test):
                 guard_index = index
+                guard = stmt
                 break
 
-        assert guard_index is not None, (
-            f"{broker}.{name} has no paper/environment guard. This broker is "
+        assert guard is not None, (
+            f"{broker}.{name} has no conditional paper/environment guard. This broker is "
             "capped at paper because it exposes no runtime paper/live "
             "discriminator, so a non-paper config must be refused here."
         )
@@ -147,6 +251,62 @@ def test_paper_capped_connector_refuses_non_paper_before_the_sdk(broker: str) ->
             f"after {guard_index} other statement(s). The guard must come first "
             "so nothing reaches the broker SDK before the refusal."
         )
+        assert _guard_body_refuses(guard.body), (
+            f"{broker}.{name} has a paper/environment condition whose body does not "
+            "raise or return an error refusal."
+        )
+        for stmt in body[:guard_index]:
+            assert not _contains_call(stmt, _FORBIDDEN_GUARD_CALLS), (
+                f"{broker}.{name} calls the broker/network before its paper guard."
+            )
+        for stmt in guard.body:
+            assert not _contains_call(stmt, _FORBIDDEN_GUARD_CALLS), (
+                f"{broker}.{name}'s refusal branch calls the broker/network."
+            )
+
+
+def _live_config(broker: str, sdk):
+    config_cls = getattr(sdk, _CONFIG_CLASSES[broker])
+    if broker == "mstock":
+        return config_cls(environment="live")
+    return config_cls.from_mapping({"profile": "live-readonly"})
+
+
+@pytest.mark.parametrize("broker", sorted(_PAPER_CAPPED))
+def test_paper_capped_connector_runtime_refuses_live_order(broker: str, monkeypatch) -> None:
+    """A live config is refused at runtime without touching the network."""
+    import importlib
+    import urllib.request
+
+    import httpx
+    import requests
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("live order reached the network")
+
+    monkeypatch.setattr(urllib.request, "urlopen", forbidden)
+    monkeypatch.setattr(requests.Session, "request", forbidden)
+    monkeypatch.setattr(httpx.Client, "request", forbidden)
+
+    sdk = importlib.import_module(f"src.trading.connectors.{broker}.sdk")
+    config = _live_config(broker, sdk)
+    if broker == "mstock":
+        for call in (
+            lambda: sdk.place_order(config=config),
+            lambda: sdk.cancel_order(config=config),
+        ):
+            with pytest.raises(sdk.MStockAPIError):
+                call()
+        return
+
+    for call in (
+        lambda: sdk.place_order(config, symbol="AAPL", side="buy", quantity=1),
+        lambda: sdk.cancel_order(config, "order-1"),
+    ):
+        result = call()
+        assert isinstance(result, dict) and result.get("status") == "error", (broker, result)
+        message = str(result.get("error", "")).lower()
+        assert any(word in message for word in ("paper", "live", "disabled")), (broker, message)
 
 
 @pytest.mark.parametrize("broker", sorted(_READONLY_ONLY))
