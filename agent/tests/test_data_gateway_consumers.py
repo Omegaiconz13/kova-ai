@@ -260,3 +260,53 @@ def test_large_analysis_universe_is_chunked_without_losing_errors(gateway):
     assert loader.fetch_errors == {"S3": "unavailable"}
     assert gateway.config.source_timeout == 6
     assert gateway.config.request_timeout == 15
+
+
+def test_short_deadline_waiter_does_not_cancel_shared_flight(tmp_path):
+    from backtest.loaders.acquisition import source_deadline
+
+    gateway = MarketDataGateway(
+        Config(cache_dir=tmp_path / "shared-flight", workers=1, request_timeout=2, source_timeout=1)
+    )
+    entered, release = threading.Event(), threading.Event()
+
+    def blocker():
+        entered.set()
+        assert release.wait(2)
+        return "blocked"
+
+    def short():
+        token = source_deadline.set(time.monotonic() + 0.05)
+        try:
+            return read(gateway, "shared", {}, lambda: "short", cacheable=True)
+        finally:
+            source_deadline.reset(token)
+
+    try:
+        with ThreadPoolExecutor(3) as pool:
+            first = pool.submit(read, gateway, "blocker", {}, blocker, cacheable=True)
+            assert entered.wait(1)
+            second = pool.submit(read, gateway, "shared", {}, lambda: "shared-value", cacheable=True)
+            deadline = time.monotonic() + 1
+            while gateway.coordinators.status()["foreground_queued"] < 1 and time.monotonic() < deadline:
+                time.sleep(0.005)
+            assert gateway.coordinators.status()["foreground_queued"] >= 1
+            third = pool.submit(short)
+            with pytest.raises(TimeoutError):
+                third.result(timeout=1)
+            release.set()
+            assert second.result(timeout=2) == "shared-value"
+            assert first.result(timeout=2) == "blocked"
+    finally:
+        release.set()
+        gateway.close()
+
+
+def test_cancelled_shared_flight_is_reported_as_timeout(gateway, monkeypatch):
+    from concurrent.futures import Future
+
+    future = Future()
+    assert future.cancel()
+    monkeypatch.setattr(gateway.coordinators, "submit", lambda *args, **kwargs: future)
+    with pytest.raises(TimeoutError, match="deadline exceeded"):
+        read(gateway, "cancelled", {}, lambda: "never", cacheable=False)

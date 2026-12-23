@@ -170,8 +170,8 @@ _MODEL_NAMES: tuple[str, ...] = ("dcf", "comps", "three_statement")
 #: scheme in :func:`_flatten` / :func:`_normalize_number` changes in a way
 #: that would make an old and a new hash falsely comparable -- folded into
 #: every input hash via :data:`_HASH_SCHEMA` so such a change is never silent.
-_SCHEMA_VERSION = "artifact-v1"
-_HASH_SCHEMA = "vt-valuation-input-hash-v1"
+_SCHEMA_VERSION = "artifact-v2"
+_HASH_SCHEMA = "vt-valuation-input-hash-v2"
 
 
 # ---------------------------------------------------------------------------
@@ -396,6 +396,16 @@ def _normalize_number(value: float) -> str:
     return f"{numeric:.12e}"
 
 
+def _escape_path_segment(segment: str) -> str:
+    """Escape a mapping key so dotted/bracket paths cannot collide."""
+    return (
+        segment.replace("\\", "\\\\")
+        .replace(".", "\\.")
+        .replace("[", "\\[")
+        .replace("]", "\\]")
+    )
+
+
 def _flatten(
     value: Any,
     path: str,
@@ -465,8 +475,22 @@ def _flatten(
         return
 
     if isinstance(value, Mapping):
+        if not value:
+            hash_leaves[path] = "{}"
+            readable_leaves[path] = "{}"
+            return
         for key in sorted(value.keys(), key=str):
-            _flatten(value[key], f"{path}.{key}", hash_leaves, readable_leaves, assumptions)
+            if isinstance(key, str):
+                segment = _escape_path_segment(key)
+            else:
+                segment = f"[{type(key).__name__}:{key}]"
+            _flatten(
+                value[key],
+                f"{path}.{segment}",
+                hash_leaves,
+                readable_leaves,
+                assumptions,
+            )
         return
 
     if isinstance(value, np.ndarray):
@@ -475,6 +499,10 @@ def _flatten(
         value = value.tolist()
 
     if isinstance(value, (list, tuple)):
+        if not value:
+            hash_leaves[path] = "[]"
+            readable_leaves[path] = "[]"
+            return
         for index, item in enumerate(value):
             _flatten(item, f"{path}[{index}]", hash_leaves, readable_leaves, assumptions)
         return
@@ -600,6 +628,14 @@ def _dcf_gaps(result: DCFResult) -> tuple[str, ...]:
     return tuple(notes)
 
 
+_EXCLUSION_REASON_DETAIL: dict[str, tuple[str, str]] = {
+    "non_positive_denominator": ("denominator", "is not positive"),
+    "non_positive_numerator": ("numerator", "is not positive"),
+    "non_finite_denominator": ("denominator", "is not finite"),
+    "non_finite_numerator": ("numerator", "is not finite"),
+}
+
+
 def _comps_gaps(result: CompsResult, target: TargetCompany) -> tuple[str, ...]:
     """Collect comps-specific notes: excluded multiples and omitted EV-bridge components.
 
@@ -623,9 +659,17 @@ def _comps_gaps(result: CompsResult, target: TargetCompany) -> tuple[str, ...]:
                 "treated as unknown, not zero)."
             )
         for excl in peer.exclusions:
+            if excl.reason in _EXCLUSION_REASON_DETAIL:
+                side, problem = _EXCLUSION_REASON_DETAIL[excl.reason]
+                value = excl.numerator_value if side == "numerator" else excl.denominator_value
+                detail = f"{side} {value!r} {problem}"
+            else:
+                detail = (
+                    f"reason {excl.reason!r} (denominator {excl.denominator_value!r}, "
+                    f"numerator {excl.numerator_value!r})"
+                )
             notes.append(
-                f"peer {peer.name!r}: {excl.multiple_name} excluded -- denominator "
-                f"{excl.denominator_value!r} is not positive."
+                f"peer {peer.name!r}: {excl.multiple_name} excluded -- {detail}."
             )
     target_omitted = tuple(
         name
@@ -926,6 +970,22 @@ def build_three_statement_artifact(
 # ---------------------------------------------------------------------------
 
 
+def _leaves_equal(old: Any, new: Any) -> bool:
+    """Compare two readable leaves the same way the input hash does."""
+    if isinstance(old, bool) or isinstance(new, bool):
+        return isinstance(old, bool) and isinstance(new, bool) and old == new
+    if isinstance(old, (int, float)) and isinstance(new, (int, float)):
+        if (
+            isinstance(old, float)
+            and isinstance(new, float)
+            and math.isnan(old)
+            and math.isnan(new)
+        ):
+            return True
+        return old == new
+    return old == new
+
+
 def _diff_leaves(
     baseline: Mapping[str, Any], updated: Mapping[str, Any]
 ) -> tuple[tuple[FieldChange, ...], tuple[str, ...], tuple[str, ...]]:
@@ -945,7 +1005,7 @@ def _diff_leaves(
     changed: list[FieldChange] = []
     for path in sorted(baseline_keys & updated_keys):
         old, new = baseline[path], updated[path]
-        if old == new:
+        if _leaves_equal(old, new):
             continue
         delta = None
         if (
@@ -1270,10 +1330,18 @@ def _write_multiple_matrix_sheet(wb: Workbook, result: CompsResult) -> None:
             ]
         )
     ws.append([])
-    ws.append(["Excluded detail: peer", "multiple", "denominator_value"])
+    ws.append(["Excluded detail: peer", "multiple", "denominator_value", "numerator_value", "reason"])
     for peer in result.peer_multiples:
         for excl in peer.exclusions:
-            ws.append([excl.peer_name, excl.multiple_name, excl.denominator_value])
+            ws.append(
+                [
+                    excl.peer_name,
+                    excl.multiple_name,
+                    excl.denominator_value,
+                    excl.numerator_value,
+                    excl.reason,
+                ]
+            )
     _bold_row(ws, 1)
 
 

@@ -76,6 +76,18 @@ def test_academic_factor_matches_golden(alpha_id: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "alpha_id",
+    ["academic_carhart_mom", "academic_high52w", "academic_hml"],
+)
+def test_long_horizon_academic_factors_declare_252_day_decay(alpha_id: str) -> None:
+    meta = Registry().get(alpha_id).meta
+
+    assert meta["decay_horizon"] == 252
+    assert "registry schema cap" not in meta["notes"]
+    assert "le=60" not in meta["notes"]
+
+
 def test_carhart_momentum_skips_the_most_recent_month() -> None:
     """The last bar's value must not move with any close inside the skipped month.
 

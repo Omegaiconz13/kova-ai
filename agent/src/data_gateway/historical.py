@@ -3,7 +3,7 @@
 import json
 import math
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from .service import GatewayError, GatewayBusy
 from .scheduling import deadline as request_deadline
 
@@ -24,6 +24,7 @@ def fetch_bars(gateway, *, exact_source=False, **params):
     from .scheduling import background
 
     from src.market_data import data_market
+    from backtest.engines._market_hooks import strip_local_prefix
 
     groups = {}
     for code in params["codes"]:
@@ -69,7 +70,7 @@ def fetch_bars(gateway, *, exact_source=False, **params):
                     if code not in repair["data"]["_unresolved"]:
                         repair["data"].setdefault("_recovery", {})[code] = {
                             "state": "recovered_in_request",
-                            "source": repair["data"]["_provenance"][code]["source"],
+                            "source": repair["data"]["_provenance"][strip_local_prefix(code)]["source"],
                         }
                 for code in codes:
                     original["data"].get("_recovery", {}).pop(code, None)
@@ -79,7 +80,7 @@ def fetch_bars(gateway, *, exact_source=False, **params):
                     elif key != "_unresolved":
                         original["data"][key] = part
                 original["data"]["_unresolved"] = [
-                    c for c in batches[index] if c not in original["data"]["_provenance"]
+                    c for c in batches[index] if strip_local_prefix(c) not in original["data"]["_provenance"]
                 ]
                 original["ok"] = bool(original["data"]["_provenance"])
                 original["complete"] = not original["data"]["_unresolved"] and not any(
@@ -130,6 +131,7 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
     """
     from backtest.loaders import registry
     from backtest.loaders.base import source_interval
+    from backtest.engines._market_hooks import strip_local_prefix
     from src.market_data import data_market, detect_source, fetch_market_data_json
 
     registry._ensure_registered()
@@ -147,15 +149,16 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
             pass
     deadline = request_deadline.get() or (time.monotonic() + gateway.config.request_timeout)
     for code in params["codes"]:
+        alias = strip_local_prefix(code)
         try:
             market = data_market(code)
         except ValueError as exc:
             unresolved.append(code)
             diagnostics[code] = [{"source": "router", "reason": "unsupported_market", "detail": str(exc)}]
             continue
-        if code in provenance:
-            coverage[code] = describe_coverage(
-                combined[code], params, market, provenance.get(code, {}), calendar_schedules
+        if alias in provenance:
+            coverage[alias] = describe_coverage(
+                combined[alias], params, market, provenance.get(alias, {}), calendar_schedules, code=alias
             )
             diagnostics[code] = []
             continue
@@ -327,7 +330,7 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                         "detected_source": first,
                         "fallback_used": stamp.get("fallback_used", False) or source != first,
                     }
-                alias = code.split(":", 1)[1] if code.startswith("local:") else code
+                alias = strip_local_prefix(code)
                 if alias not in result:
                     attempts = result.get("_diagnostics", {}).get(code, {}).get("attempts", [])
                     reason = (
@@ -347,8 +350,8 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                         entry["detail"] = detail
                     diagnostics[code].append(entry)
                     continue
-                coverage[code] = describe_coverage(
-                    result[alias], params, market, provenance.get(code, {}), calendar_schedules
+                coverage[alias] = describe_coverage(
+                    result[alias], params, market, provenance.get(alias, {}), calendar_schedules, code=alias
                 )
                 # Preserve normalization/caliber warnings from the existing layer.
                 for key, value in result.items():
@@ -376,7 +379,7 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
         if not found:
             unresolved.append(code)
     combined["_provenance"] = provenance
-    unresolved = [code for code in params["codes"] if code not in provenance]
+    unresolved = [code for code in params["codes"] if strip_local_prefix(code) not in provenance]
     combined["_unresolved"] = unresolved
     combined["_diagnostics"] = diagnostics
     combined["_coverage"] = coverage
@@ -409,7 +412,7 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
     }
 
 
-def describe_coverage(value, params, market, provenance=None, schedules=None):
+def describe_coverage(value, params, market, provenance=None, schedules=None, code=None):
     """Expose observed bounds without claiming that a nonempty frame is complete.
 
     Settled unsampled exchange bars use the same calendar check as downloads.
@@ -436,36 +439,49 @@ def describe_coverage(value, params, market, provenance=None, schedules=None):
                 result.update(status="partial", reason="Source starts after the requested continuous-market interval")
         except (ValueError, TypeError):
             pass
-    if (
-        market != "crypto"
-        and not result["sampled"]
-        and params["end_date"] < datetime.now(timezone.utc).date().isoformat()
-    ):
-        from .calendars import schedule, validate, CalendarCoverageError
+    from .calendars import CalendarCoverageError, exchange_today, schedule, settled, validate, venue_for
 
+    if market != "crypto" and not result["sampled"]:
+        venue = venue_for(market, code)
         schedules = schedules if schedules is not None else {}
-        key = (market, params["start_date"], params["end_date"])
-        try:
+        key = (market, venue, params["start_date"], params["end_date"])
+        now = datetime.now(timezone.utc)
+        end = date.fromisoformat(params["end_date"])
+        today = exchange_today(market, now=now, venue=venue)
+        settled_now = end < today
+        if end == today:
             if key not in schedules:
-                schedules[key] = schedule(*key)
-            if schedules[key] is not None:
-                kept, meta = validate(
-                    rows,
-                    market,
-                    params["start_date"],
-                    params["end_date"],
-                    interval,
-                    provenance or {},
-                    prepared=schedules[key],
-                )
-                result.update(meta)
-                if meta["coverage_verified"]:
-                    result.update(status="verified", reason="Exact exchange session grid verified")
-                    if len(kept) != len(rows):
-                        result.update(
-                            status="partial",
-                            reason="Source contains non-bar close points; normalized history excludes and reports them",
-                        )
-        except CalendarCoverageError as exc:
-            result.update(status="partial", coverage_verified=False, reason=str(exc))
+                try:
+                    schedules[key] = schedule(market, params["start_date"], params["end_date"], venue=venue)
+                except Exception:
+                    schedules[key] = None
+            settled_now = settled(market, end, now=now, prepared=schedules[key], venue=venue)
+        if settled_now:
+            try:
+                if key not in schedules:
+                    try:
+                        schedules[key] = schedule(market, params["start_date"], params["end_date"], venue=venue)
+                    except Exception:
+                        schedules[key] = None
+                if schedules[key] is not None:
+                    kept, meta = validate(
+                        rows,
+                        market,
+                        params["start_date"],
+                        params["end_date"],
+                        interval,
+                        provenance or {},
+                        prepared=schedules[key],
+                        venue=venue,
+                    )
+                    result.update(meta)
+                    if meta["coverage_verified"]:
+                        result.update(status="verified", reason="Exact exchange session grid verified")
+                        if len(kept) != len(rows):
+                            result.update(
+                                status="partial",
+                                reason="Source contains non-bar close points; normalized history excludes and reports them",
+                            )
+            except CalendarCoverageError as exc:
+                result.update(status="partial", coverage_verified=False, reason=str(exc))
     return result

@@ -890,3 +890,133 @@ def test_missing_market_quotes_never_cross_the_gildata_boundary(symbol, monkeypa
     attempts.clear()
     assert query("gildata")["_unresolved"] == [symbol]
     assert attempts == ["gildata"]
+
+
+def test_canadian_venue_refetch_marks_fallback_used() -> None:
+    out = fetch_market_data(
+        codes=["HIVE.V"],
+        start_date="2026-01-01",
+        end_date="2026-01-02",
+        source="auto",
+        loader_resolver=lambda src: _TorontoOnlyLoader,
+        include_provenance=True,
+    )
+    prov = out["_provenance"]["HIVE.V"]
+    assert prov["venue_fallback"] is True
+    assert prov["resolved_symbol"] == "HIVE.TO"
+    assert prov["fallback_used"] is True
+
+
+def test_canadian_venue_alias_copies_base_provenance_fields() -> None:
+    class _TorontoAttrsLoader:
+        def fetch(self, codes, start_date, end_date, interval="1D"):
+            idx = pd.to_datetime(["2026-01-01", "2026-01-02"])
+            idx.name = "trade_date"
+            out = {}
+            for code in codes:
+                if code.upper().endswith(".TO"):
+                    frame = pd.DataFrame(
+                        {"close": [4.24, 4.30], "volume": [100, 200]}, index=idx
+                    )
+                    frame.attrs["quote_currency"] = "CAD"
+                    frame.attrs["timezone"] = "America/Toronto"
+                    frame.attrs["timestamp_basis"] = "exchange_local"
+                    out[code] = frame
+            return out
+
+    out = fetch_market_data(
+        codes=["HIVE.V", "HIVE.TO"],
+        start_date="2026-01-01",
+        end_date="2026-01-02",
+        source="auto",
+        loader_resolver=lambda src: _TorontoAttrsLoader,
+        include_provenance=True,
+    )
+    prov = out["_provenance"]["HIVE.V"]
+    assert prov["venue_fallback"] is True
+    assert prov["resolved_symbol"] == "HIVE.TO"
+    assert prov["fallback_used"] is True
+    assert prov["quote_currency"] == "CAD"
+    assert prov["quote_currency_basis"] == "source_metadata"
+    assert prov["timezone"] == "America/Toronto"
+    assert prov["timestamp_basis"] == "exchange_local"
+
+
+def test_gateway_diagnostics_are_normalized_to_direct_shape(monkeypatch) -> None:
+    class _FakeGateway:
+        def bars(self, **params):
+            return {
+                "ok": False,
+                "data": {
+                    "_provenance": {},
+                    "_unresolved": ["BOGUS.US"],
+                    "_diagnostics": {
+                        "BOGUS.US": [{"source": "yahoo", "reason": "no_data"}],
+                    },
+                },
+            }
+
+    import src.data_gateway as gateway_mod
+
+    monkeypatch.setattr(gateway_mod, "get_gateway", lambda: _FakeGateway())
+
+    out = fetch_market_data(
+        codes=["BOGUS.US"],
+        start_date="2026-01-01",
+        end_date="2026-01-02",
+        source="auto",
+    )
+    diag = out["_diagnostics"]["BOGUS.US"]
+    assert diag["attempts"] == [{"source": "yahoo", "reason": "no_data"}]
+    assert "search_symbol" in diag["recovery"]
+
+
+def test_gateway_diagnostics_tolerate_non_hashable_unresolved_entries(monkeypatch) -> None:
+    class _FakeGateway:
+        def bars(self, **params):
+            return {
+                "ok": False,
+                "data": {
+                    "_provenance": {},
+                    "_unresolved": ["BOGUS.US", {"weird": 1}, None],
+                    "_diagnostics": {
+                        "BOGUS.US": [{"source": "yahoo", "reason": "no_data"}],
+                    },
+                },
+            }
+
+    import src.data_gateway as gateway_mod
+
+    monkeypatch.setattr(gateway_mod, "get_gateway", lambda: _FakeGateway())
+
+    out = fetch_market_data(
+        codes=["BOGUS.US"],
+        start_date="2026-01-01",
+        end_date="2026-01-02",
+        source="auto",
+    )
+    diag = out["_diagnostics"]["BOGUS.US"]
+    assert diag["attempts"] == [{"source": "yahoo", "reason": "no_data"}]
+    assert "search_symbol" in diag["recovery"]
+
+
+def test_gateway_unavailable_diagnostics_include_recovery(monkeypatch) -> None:
+    class _DownGateway:
+        def bars(self, **params):
+            return {"ok": False, "error": "gateway down"}
+
+    import src.data_gateway as gateway_mod
+
+    monkeypatch.setattr(gateway_mod, "get_gateway", lambda: _DownGateway())
+
+    out = fetch_market_data(
+        codes=["BOGUS.US"],
+        start_date="2026-01-01",
+        end_date="2026-01-02",
+        source="auto",
+    )
+    diag = out["_diagnostics"]["BOGUS.US"]
+    assert diag["attempts"] == [
+        {"source": "gateway", "reason": "gateway_unavailable", "detail": "gateway down"}
+    ]
+    assert "search_symbol" in diag["recovery"]

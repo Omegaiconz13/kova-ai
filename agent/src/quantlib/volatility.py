@@ -174,15 +174,15 @@ def heston_price(
         raise ValueError("integration_limit must be strictly positive")
     if S0 <= 0.0 or K <= 0.0:
         raise ValueError(f"Spot S0 and strike K must be positive, got S0={S0}, K={K}")
-    if T <= 0.0:
-        opt_type = normalise_option_type(option_type)
-        return float(max(0.0, S0 - K) if opt_type == "call" else max(0.0, K - S0))
     if v0 < 0.0 or kappa <= 0.0 or theta <= 0.0 or sigma_v <= 0.0:
         raise ValueError(
             "v0 must be >= 0, and kappa, theta, sigma_v must be strictly positive"
         )
     if not (-1.0 <= rho <= 1.0):
         raise ValueError(f"rho must be in [-1.0, 1.0], got {rho}")
+    if T <= 0.0:
+        opt_type = normalise_option_type(option_type)
+        return float(max(0.0, S0 - K) if opt_type == "call" else max(0.0, K - S0))
 
     opt_type = normalise_option_type(option_type)
     k = math.log(S0 / K) + (r - q) * T
@@ -341,7 +341,8 @@ def implied_volatility_surface(
             expiry/strike pair must be unique. Values must be finite and
             positive, except that zero IV is accepted.
         spot: Positive underlying spot used for log-moneyness coordinates.
-        strikes: Optional strike grid. Defaults to every observed strike.
+        strikes: Optional strike grid. Defaults to the observed strikes covered
+            by every expiry (the intersection of the quoted strike ranges).
         expiries: Optional expiry grid in years. Defaults to observed expiries.
 
     Returns:
@@ -352,7 +353,8 @@ def implied_volatility_surface(
         limited to 400 points so callers can render or serialize it directly.
 
     Raises:
-        ValueError: If observations are empty, malformed, duplicated, or a grid
+        ValueError: If observations are empty, malformed, duplicated, if the
+            default strike grid has no strike quoted by every expiry, or a grid
             point would require extrapolation beyond adjacent quote coverage,
             or its total variance cannot be represented as a finite float
             without rounding a positive value to zero.
@@ -363,7 +365,19 @@ def implied_volatility_surface(
     observed_strikes = sorted(
         {strike for values in groups.values() for strike, _ in values}
     )
-    strike_grid = _surface_grid(strikes, observed_strikes, "strikes")
+    if strikes is None:
+        lower = max(values[0][0] for values in groups.values())
+        upper = min(values[-1][0] for values in groups.values())
+        default_strikes = [
+            strike for strike in observed_strikes if lower <= strike <= upper
+        ]
+        if not default_strikes:
+            raise ValueError(
+                "no strike is quoted by every expiry; pass an explicit strikes grid"
+            )
+        strike_grid = default_strikes
+    else:
+        strike_grid = _surface_grid(strikes, observed_strikes, "strikes")
     expiry_grid = _surface_grid(expiries, observed_expiries, "expiries")
     if len(strike_grid) * len(expiry_grid) > _SURFACE_GRID_LIMIT:
         raise ValueError(

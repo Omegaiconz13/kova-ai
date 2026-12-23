@@ -5,6 +5,20 @@ import { useAnalysisState } from "./useAnalysisState";
 
 export type AlphaJobStatus = "idle" | "submitting" | "streaming" | "done" | "error" | "disconnected";
 
+function newRequestId(): string {
+  try {
+    return crypto.randomUUID().replace(/-/g, "");
+  } catch {
+    const bytes = new Uint8Array(16);
+    try {
+      crypto.getRandomValues(bytes);
+    } catch {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+}
+
 /** Recover a job by reading its snapshot; reconnecting never submits another job. */
 export function useAlphaJob<T extends AlphaBenchResult | AlphaCompareResult>(kind: "bench" | "compare", context = "default") {
   const [state, setState] = useAnalysisState(`alpha-job:${kind}:${context}`, {
@@ -16,6 +30,7 @@ export function useAlphaJob<T extends AlphaBenchResult | AlphaCompareResult>(kin
   const source = useRef<EventSource | null>(null);
   const generation = useRef(0);
   const submitting = useRef(false);
+  const posting = useRef<string | null>(null);
   const connect = useCallback(async (jobId: string) => {
     const gen = ++generation.current;
     source.current?.close();
@@ -64,23 +79,28 @@ export function useAlphaJob<T extends AlphaBenchResult | AlphaCompareResult>(kin
   useEffect(() => {
     // Repeat an unfinished submission with its original identity; the server
     // returns the existing job if it accepted the first POST.
-    if (!state.jobId && state.pendingRequest) {
-      const body = state.pendingRequest;
+    const pending = state.pendingRequest;
+    const requestId = pending?.request_id ?? "";
+    if (!state.jobId && pending && posting.current !== requestId) {
+      const body = pending;
+      posting.current = requestId;
       submitting.current = true;
+      setState((s) => s.pendingRequest?.request_id === body.request_id && s.status !== "submitting" ? ({ ...s, status: "submitting", formError: null }) : s);
       const reply = kind === "bench" ? api.createAlphaBench(body as AlphaBenchRequest) : api.createAlphaCompare(body as AlphaCompareRequest);
       void reply.then((response) => setState((s) => s.pendingRequest?.request_id === body.request_id ? ({ ...s, jobId: response.job_id, pendingRequest: null, status: "streaming" }) : s))
          .catch((error) => {
           const refused = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429;
           setState((s) => s.pendingRequest?.request_id === body.request_id ? ({ ...s, status: refused ? "error" : "disconnected", pendingRequest: refused ? null : s.pendingRequest, formError: error instanceof Error ? error.message : i18n.t("analysis.failed") }) : s);
-        }).finally(() => { submitting.current = false; });
+        }).finally(() => { posting.current = null; submitting.current = false; });
     }
     if (state.jobId && !(state.status === "done" && state.result)) void connect(state.jobId);
     return () => { generation.current += 1; source.current?.close(); };
   }, [connect, state.jobId, state.pendingRequest]);
   const submit = async (body: AlphaBenchRequest | AlphaCompareRequest) => {
     if (submitting.current || ["submitting", "streaming", "disconnected"].includes(state.status)) return;
+    const requestId = newRequestId();
     submitting.current = true;
-    setState((s) => ({ ...s, status: "submitting", jobId: null, request: body, pendingRequest: { ...body, request_id: crypto.randomUUID().replace(/-/g, "") }, formError: null, result: null, progress: null }));
+    setState((s) => ({ ...s, status: "submitting", jobId: null, request: body, pendingRequest: { ...body, request_id: requestId }, formError: null, result: null, progress: null }));
   };
-  return { ...state, submit, reconnect: () => state.jobId ? void connect(state.jobId) : setState((s) => ({ ...s, pendingRequest: s.pendingRequest ? { ...s.pendingRequest } : null })), setFormError: (formError: string | null) => setState((s) => ({ ...s, formError })), busy: ["submitting", "streaming", "disconnected"].includes(state.status) };
+  return { ...state, submit, reconnect: () => state.jobId ? void connect(state.jobId) : setState((s) => s.pendingRequest ? { ...s, status: "submitting", formError: null, pendingRequest: { ...s.pendingRequest } } : s), setFormError: (formError: string | null) => setState((s) => ({ ...s, formError })), busy: ["submitting", "streaming", "disconnected"].includes(state.status) };
 }

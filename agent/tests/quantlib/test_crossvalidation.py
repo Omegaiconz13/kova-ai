@@ -188,6 +188,17 @@ def test_walk_forward_splits_are_leak_free():
         assert detect_boundary_leakage(split, labels, n_samples=n).clean
 
 
+def test_walk_forward_reports_zero_embargoed_for_any_embargo_fraction():
+    n = 200
+    labels = np.arange(n)
+    for fraction in (0.0, 0.05, 0.2):
+        splits = list(
+            purged_walk_forward_splits(n, labels, n_folds=4, embargo_fraction=fraction)
+        )
+        assert splits
+        assert all(split.embargoed == 0 for split in splits)
+
+
 # --- combinatorial ---
 
 

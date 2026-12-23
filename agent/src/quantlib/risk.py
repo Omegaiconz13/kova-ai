@@ -118,10 +118,10 @@ def _validate_horizon(horizon: int) -> None:
         horizon: Holding period in periods (days for a daily return series).
 
     Raises:
-        ValueError: If ``horizon`` is less than 1.
+        ValueError: If ``horizon`` is not a positive integer.
     """
-    if horizon < 1:
-        raise ValueError(f"horizon must be >= 1, got {horizon}")
+    if isinstance(horizon, bool) or not isinstance(horizon, (int, np.integer)) or horizon < 1:
+        raise ValueError(f"horizon must be a positive integer, got {horizon!r}")
 
 
 def _tail_index(n: int, confidence: float) -> int:
@@ -696,7 +696,7 @@ def fit_gpd_tail(
     Args:
         returns: Periodic (usually daily) return series.
         threshold_pct: Percentile defining the left tail, e.g. 5.0 keeps the
-            worst 5% of returns. Must be in (0, 100).
+            worst 5% of returns. Must be in (0, 50].
 
     Returns:
         dict with keys:
@@ -724,12 +724,12 @@ def fit_gpd_tail(
                 rounded into one of the two extremes.
 
     Raises:
-        ValueError: If ``threshold_pct`` is outside (0, 100), ``returns`` has no
+        ValueError: If ``threshold_pct`` is outside (0, 50], ``returns`` has no
             finite observation, or the threshold leaves fewer than 2 exceedances
             to fit.
     """
-    if not 0.0 < threshold_pct < 100.0:
-        raise ValueError(f"threshold_pct must be in (0, 100), got {threshold_pct}")
+    if not 0.0 < threshold_pct <= 50.0:
+        raise ValueError(f"threshold_pct must be in (0, 50], got {threshold_pct}")
     values = _clean_returns(returns)
     threshold = float(np.percentile(values, threshold_pct))
     # Exceedances are loss magnitudes, hence non-negative: a positive number is

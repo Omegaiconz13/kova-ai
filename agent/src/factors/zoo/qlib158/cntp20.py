@@ -13,7 +13,7 @@ import pandas as pd
 __alpha_meta__ = {
     'id': 'qlib158_cntp20',
     'theme': ['reversal'],
-    'formula_latex': '\\\\mathrm{rolling\\\\_mean}(\\\\mathrm{1}[\\\\mathrm{close}>\\\\mathrm{close}_{{-1}}], 20)',
+    'formula_latex': r'\mathrm{rolling\_mean}(\mathrm{1}[\mathrm{close}>\mathrm{close}_{{-1}}], 20)',
     'columns_required': ['close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

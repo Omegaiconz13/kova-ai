@@ -14,7 +14,7 @@ from src.factors.base import safe_div
 __alpha_meta__ = {
     'id': 'qlib158_ksft',
     'theme': ['microstructure'],
-    'formula_latex': '(2\\\\,\\\\mathrm{close} - \\\\mathrm{high} - \\\\mathrm{low}) / \\\\mathrm{open}',
+    'formula_latex': r'(2\,\mathrm{close} - \mathrm{high} - \mathrm{low}) / \mathrm{open}',
     'columns_required': ['open', 'high', 'low', 'close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

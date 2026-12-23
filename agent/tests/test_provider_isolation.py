@@ -308,3 +308,49 @@ def test_copilot_binding_keeps_explicit_token_and_stored_login_ignores_new_env(m
     monkeypatch.setenv("COPILOT_SDK_AUTH_TOKEN", "gho_other_sdk_token")
     options = copilot_auth._client_options("")
     assert not {*copilot_auth.TOKEN_ENV_NAMES, "COPILOT_SDK_AUTH_TOKEN"}.intersection(options["env"])
+
+
+@pytest.mark.parametrize("signature", ["legacy", "observation"])
+def test_openai_retry_wait_guard_accepts_both_sdk_signatures(signature):
+    from types import SimpleNamespace
+    from src.providers.stream_guard import _stream_retry_wait
+
+    slept = []
+    waited = []
+
+    class FakeSDK:
+        def _calculate_retry_timeout(self, remaining_retries, options, response_headers=None):
+            slept.append((remaining_retries, options, response_headers))
+            return 0.25
+
+    sdk = FakeSDK()
+    if signature == "legacy":
+        def original(*, retries_taken, max_retries, options, response):
+            slept.append(("legacy", retries_taken, max_retries, options, response))
+
+        call = dict(
+            retries_taken=1, max_retries=3, options="opts",
+            response=SimpleNamespace(headers={"h": "v"}),
+        )
+    else:
+        def original(*, retries_taken, max_retries, options, headers, observation, reason):
+            slept.append(("observation", retries_taken, max_retries, options, headers, observation, reason))
+
+        call = dict(
+            retries_taken=1, max_retries=3, options="opts", headers={"h": "v"},
+            observation="obs", reason="retry",
+        )
+
+    sdk._sleep_for_retry = original
+    request_guards._guard_openai_retry_wait(sdk)
+
+    sdk._sleep_for_retry(**call)
+    assert slept[-1][0] == signature
+
+    token = _stream_retry_wait.set(waited.append)
+    try:
+        sdk._sleep_for_retry(**call)
+    finally:
+        _stream_retry_wait.reset(token)
+    assert waited == [0.25]
+    assert slept[-1] == (2, "opts", {"h": "v"})

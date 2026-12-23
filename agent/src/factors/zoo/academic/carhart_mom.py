@@ -31,15 +31,15 @@ __alpha_meta__ = {
     'columns_required': ['close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk'],
     'frequency': ['1d'],
-    'decay_horizon': 60,
+    'decay_horizon': 252,
     'min_warmup_bars': 253,
     'notes': (
         'Carhart (1997) UMD momentum factor. Return from 12 months ago to 1 month '
         'ago, so the most recent month is skipped and today\'s price never enters; '
         'cross-sectional z-score per date for long-short ranking. Top z-scores = '
         'winners. Constructed directly from prices, so this matches the original '
-        'definition modulo the z-score wrapper. Canonical 252d window; declared '
-        'decay_horizon=60 due to registry schema cap (le=60); real signal horizon=252.'
+        'definition modulo the z-score wrapper. Canonical 252d window; signal '
+        'horizon=252.'
     ),
 }
 

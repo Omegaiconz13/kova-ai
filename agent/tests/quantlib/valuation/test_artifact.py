@@ -280,6 +280,19 @@ class TestInputHashStability:
     def test_hash_collapses_negative_zero(self):
         assert compute_input_hash({"x": -0.0}) == compute_input_hash({"x": 0.0})
 
+    def test_hash_distinguishes_empty_containers(self):
+        assert compute_input_hash({"a": []}) != compute_input_hash({"a": {}})
+        assert compute_input_hash({"a": []}) != compute_input_hash({})
+        assert compute_input_hash({"a": {}}) != compute_input_hash({})
+        assert compute_input_hash({"a": []}) != compute_input_hash({"a": [1]})
+        assert compute_input_hash({"a": []}) == compute_input_hash({"a": ()})
+
+    def test_hash_distinguishes_dotted_keys_from_nested_mappings(self):
+        assert compute_input_hash({"a.b": 1}) != compute_input_hash({"a": {"b": 1}})
+        assert compute_input_hash({"a[0]": 1}) != compute_input_hash({"a": [1]})
+        assert compute_input_hash({1: "x"}) != compute_input_hash({"1": "x"})
+        assert compute_input_hash({1: "x"}) != compute_input_hash({"int:1": "x"})
+
     @pytest.mark.parametrize(
         ("field", "changed_value"),
         [
@@ -490,6 +503,44 @@ class TestGapExtraction:
         assert "minority_interest" in joined
         assert "target" in joined.lower() or "TARGET" in joined
 
+    def test_comps_artifact_reports_denominator_exclusion_as_denominator(self):
+        _, _, _, art = _build_comps_artifact()
+        notes = [n for n in art.excluded if "PEER_LOSSMAKER" in n and "ev_ebitda" in n]
+        assert len(notes) == 1
+        assert "denominator" in notes[0]
+        assert "numerator" not in notes[0]
+
+    def test_comps_artifact_reports_numerator_exclusion_as_numerator(self):
+        target = _comps_target()
+        peers = _comps_peers(include_excluded_peer=False)
+        peers.append(
+            PeerCompany(
+                name="ZERO_CAP",
+                market_cap=0.0,
+                total_debt=100.0,
+                cash_and_equivalents=20.0,
+                ebitda=_flow(50.0, ytd=25.0, prior_ytd=20.0),
+                ebit=_flow(30.0, ytd=15.0, prior_ytd=12.0),
+                revenue=_flow(400.0, ytd=200.0, prior_ytd=180.0),
+                diluted_eps=_flow(1.0, ytd=0.5, prior_ytd=0.4),
+                price_per_share=0.0,
+                book_value_of_equity=100.0,
+                eps_basis="gaap",
+            )
+        )
+        result = run_comps(target, peers, calendarisation_policy="ltm")
+        art = build_comps_artifact(
+            target=target,
+            peers=peers,
+            calendarisation_policy="ltm",
+            result=result,
+            generated_at=FIXED_TIME,
+        )
+        notes = [n for n in art.excluded if "ZERO_CAP" in n and "pb" in n]
+        assert len(notes) == 1
+        assert "numerator" in notes[0]
+        assert "denominator" not in notes[0]
+
     def test_three_statement_artifact_records_revolver_draw(self):
         _, _, result, art = _build_three_statement_artifact()
         joined = " | ".join(art.excluded)
@@ -571,6 +622,35 @@ class TestDiff:
         assert diff.changed_inputs == ()
         assert diff.changed_outputs == ()
         assert diff.input_hash_changed is False
+
+    def test_diff_treats_bool_and_int_as_different_values(self):
+        baseline_inputs = _dcf_inputs()
+        baseline_inputs["flag"] = False
+        baseline_art = _build_dcf_artifact(baseline_inputs)
+
+        updated_inputs = _dcf_inputs()
+        updated_inputs["flag"] = 0
+        updated_art = _build_dcf_artifact(updated_inputs)
+
+        diff = diff_artifacts(baseline_art, updated_art)
+        assert diff.input_hash_changed is True
+        changed = {c.path: c for c in diff.changed_inputs}
+        assert "$.model_inputs.flag" in changed
+        assert changed["$.model_inputs.flag"].old is False
+        assert changed["$.model_inputs.flag"].new == 0.0
+
+    def test_diff_treats_nan_as_equal_to_nan(self):
+        baseline_inputs = _dcf_inputs()
+        baseline_inputs["extra"] = float("nan")
+        baseline_art = _build_dcf_artifact(baseline_inputs)
+
+        updated_inputs = _dcf_inputs()
+        updated_inputs["extra"] = float("nan")
+        updated_art = _build_dcf_artifact(updated_inputs)
+
+        diff = diff_artifacts(baseline_art, updated_art)
+        assert diff.input_hash_changed is False
+        assert diff.changed_inputs == ()
 
 
 # ---------------------------------------------------------------------------
@@ -717,6 +797,24 @@ class TestCompsWorkbookExport:
         excluded_detail_rows = [r for r in rows if r and r[0] == "PEER_LOSSMAKER"]
         assert excluded_detail_rows, "excluded peer must appear in the Excluded detail block"
         assert any(r[1] == "ev_ebitda" for r in excluded_detail_rows)
+
+    def test_multiple_matrix_excluded_detail_includes_reason_and_numerator(self, workbook_path):
+        out, _target, _peers, result, _art = workbook_path
+        wb = openpyxl.load_workbook(out)
+        ws = wb["Multiple Matrix"]
+        rows = list(ws.iter_rows(values_only=True))
+        header_idx = next(i for i, r in enumerate(rows) if r and r[0] == "Excluded detail: peer")
+        header = rows[header_idx]
+        assert "reason" in header
+        assert "numerator_value" in header
+        detail = [
+            r for r in rows[header_idx + 1 :]
+            if r and r[0] == "PEER_LOSSMAKER" and r[1] == "ev_ebitda"
+        ]
+        assert len(detail) == 1
+        row = detail[0]
+        assert row[header.index("reason")] == "non_positive_denominator"
+        assert row[header.index("numerator_value")] == pytest.approx(680.0)
 
     def test_implied_valuation_cells_match_result(self, workbook_path):
         out, _target, _peers, result, _art = workbook_path

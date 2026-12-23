@@ -48,7 +48,7 @@ _ROLE_AI = "ai"
 # replayed as turns; their payload is folded into the context prefix instead.
 _ROLE_TO_VIBE = {_ROLE_HUMAN: "user", _ROLE_AI: "assistant"}
 
-_TERMINAL_EVENTS = {"run.completed", "run.failed", "run.cancelled"}
+_TERMINAL_EVENTS = {"run.completed", "run.failed", "run.cancelled", "run.waiting_user"}
 
 # Session titles surface in the Vibe-Trading UI; keep them short but identifiable.
 _TITLE_MAX_CHARS = 48
@@ -104,13 +104,18 @@ class OpenBBQueryAdapter:
 
         try:
             result = await self.session_service.send_message(session_id, enriched)
-        except Exception as exc:
-            logger.error("Failed to dispatch message to Vibe-Trading: %s", exc)
+        except Exception:
+            reference = uuid.uuid4().hex[:12]
+            logger.exception(
+                "Failed to dispatch message to Vibe-Trading (reference=%s)", reference
+            )
             yield reasoning_step(
-                message=f"Failed to start the agent: {exc}",
+                message=f"Failed to start the agent (reference: {reference}).",
                 event_type="ERROR",
             )
-            yield message_chunk(text=f"Sorry, the agent could not be started: {exc}")
+            yield message_chunk(
+                text=f"Sorry, the agent could not be started. Reference: {reference}"
+            )
             return
 
         attempt_id = result.get("attempt_id")
@@ -191,6 +196,14 @@ class OpenBBQueryAdapter:
             yield reasoning_step(message="Run cancelled.", event_type="WARNING")
             if not saw_text:
                 yield message_chunk(text="The agent run was cancelled.")
+            return
+
+        if event_type == "run.waiting_user":
+            yield reasoning_step(message="Waiting for user input.", event_type="INFO")
+            if not saw_text:
+                question = data.get("summary") or data.get("prompt") or ""
+                if question:
+                    yield message_chunk(text=question)
             return
 
         # run.completed: only send the summary if nothing was streamed.

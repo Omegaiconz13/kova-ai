@@ -61,5 +61,9 @@ def compute(panel: dict) -> pd.DataFrame:
 
     lhs = rank(delta(vwap, 1))
     rhs = ts_rank(ts_corr(ind_neutralize(close, panel), adv50, 18), 18)
-    out = (lhs * rhs) * -1.0
+    arr_l = lhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr_r = rhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr = np.power(arr_l, arr_r)
+    arr[np.isnan(arr_l) | np.isnan(arr_r)] = np.nan
+    out = pd.DataFrame(arr, index=lhs.index, columns=lhs.columns) * -1.0
     return out

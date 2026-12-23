@@ -468,6 +468,62 @@ def _run_single_zoo_with_progress(
         )
 
 
+def _merge_zoo_meta(meta_by_zoo: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Merge per-zoo bench meta into one all-zoos envelope."""
+    merged: dict[str, Any] = {}
+    availability: dict[str, Any] = {}
+    availability_fields: dict[str, dict[str, Any]] = {}
+    availability_warnings: list[str] = []
+    research: dict[str, Any] = {}
+    factor_ids: list[str] = []
+    lineage: list[Any] = []
+    lineage_seen: set[str] = set()
+    for meta in meta_by_zoo.values():
+        for key, value in meta.items():
+            if key not in ("data_availability", "research"):
+                merged.setdefault(key, value)
+        sub_availability = meta.get("data_availability")
+        if isinstance(sub_availability, dict):
+            if not availability:
+                availability = {
+                    key: value
+                    for key, value in sub_availability.items()
+                    if key not in ("fields", "warnings")
+                }
+            for item in sub_availability.get("fields", []) or []:
+                if isinstance(item, dict) and item.get("field") is not None:
+                    availability_fields.setdefault(str(item["field"]), item)
+            for warning in sub_availability.get("warnings", []) or []:
+                if warning not in availability_warnings:
+                    availability_warnings.append(warning)
+        sub_research = meta.get("research")
+        if isinstance(sub_research, dict):
+            if not research:
+                research = {
+                    key: value
+                    for key, value in sub_research.items()
+                    if key not in ("factor_ids", "factor_count", "lineage")
+                }
+            for factor_id in sub_research.get("factor_ids", []) or []:
+                if factor_id not in factor_ids:
+                    factor_ids.append(factor_id)
+            for item in sub_research.get("lineage", []) or []:
+                marker = json.dumps(item, sort_keys=True, default=str)
+                if marker not in lineage_seen:
+                    lineage_seen.add(marker)
+                    lineage.append(item)
+    if availability:
+        availability["fields"] = list(availability_fields.values())
+        availability["warnings"] = availability_warnings
+        merged["data_availability"] = availability
+    if research:
+        research["factor_ids"] = factor_ids
+        research["factor_count"] = len(factor_ids)
+        research["lineage"] = lineage
+        merged["research"] = research
+    return merged
+
+
 def _run_all_zoos_with_progress(
     *,
     target_ids: list[str],
@@ -485,8 +541,18 @@ def _run_all_zoos_with_progress(
     all_skipped: list[dict[str, Any]] = []
     all_excluded: list[str] = []
     run_config: dict[str, Any] = {}
+    meta_by_zoo: dict[str, dict[str, Any]] = {}
+    strict_counts = {
+        "confirmed_alive": 0,
+        "train_only": 0,
+        "reversed_strict": 0,
+        "noise": 0,
+    }
+    strict_seen = False
+    strict_config: dict[str, Any] = {}
 
     def _run_zoo(z: str, base: int, update: Callable[[int, str], None] | None) -> None:
+        nonlocal strict_seen
         cb: Callable[[int, int, str], None] | None = None
         if update is not None:
             def cb(n_done: int, _n_total: int, aid: str) -> None:
@@ -506,6 +572,16 @@ def _run_all_zoos_with_progress(
         if sub.get("status") == "ok":
             all_rows.extend(sub.get("rows", []) or [])
             all_skipped.extend(sub.get("skipped", []) or [])
+            sub_meta = sub.get("meta")
+            if isinstance(sub_meta, dict) and sub_meta:
+                meta_by_zoo[z] = sub_meta
+            if any(key in sub for key in strict_counts):
+                strict_seen = True
+                for key in strict_counts:
+                    strict_counts[key] += int(sub.get(key, 0) or 0)
+                for key in ("oos_split", "training_cutoff"):
+                    if sub.get(key) is not None and key not in strict_config:
+                        strict_config[key] = sub[key]
         else:
             all_skipped.append({"id": f"<zoo:{z}>", "reason": sub.get("error", "unknown")})
 
@@ -537,6 +613,7 @@ def _run_all_zoos_with_progress(
         for z in zoos:
             _run_zoo(z, 0, None)
 
+    merged_meta = _merge_zoo_meta(meta_by_zoo)
     return {
         "status": "ok" if all_rows else "error",
         "zoo": "all",
@@ -548,6 +625,8 @@ def _run_all_zoos_with_progress(
         "n_skipped": len(all_skipped),
         **run_config,
         **({"universe_excluded": all_excluded} if all_excluded else {}),
+        **({"meta": merged_meta} if merged_meta else {}),
+        **({**strict_counts, **strict_config} if strict_seen else {}),
         "wall_seconds": round(time.monotonic() - start_ts, 2),
         **({"error": "no alphas produced IC across any zoo"} if not all_rows else {}),
     }

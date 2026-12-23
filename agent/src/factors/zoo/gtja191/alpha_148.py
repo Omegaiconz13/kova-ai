@@ -19,6 +19,7 @@ import pandas as pd
 from src.factors.base import (
     decay_linear,
     delta,
+    observed_over,
     rank,
     safe_div,
     scale,
@@ -63,6 +64,7 @@ def compute(panel):
     v = panel["volume"]
     left = rank(ts_corr(o, ts_mean(v, 60).rolling(9).sum(), 6))
     right = rank(o - ts_min(o, 14))
-    # A comparison with a missing side is missing, not False (#1463).
-    out = (left < right).astype("float64").where(left.notna() & right.notna()) * -1.0
-    return out
+    out = (left < right).astype("float64") * -1.0
+    # Reach of each input through the nested windows; a gap inside it is not a verdict (#1463).
+    # volume: mean 60 + sum 9 + corr 6; open: ts_min 14.
+    return out.where(observed_over((v, 73), (o, 14)))

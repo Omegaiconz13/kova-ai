@@ -14,6 +14,13 @@ interface Props {
   drawdownZones?: DrawdownZone[];
 }
 
+function finiteOrNull(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export function EquityChart({ data, height = 300, drawdownZones }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const timeMode = useBarTimeMode();
@@ -24,9 +31,17 @@ export function EquityChart({ data, height = 300, drawdownZones }: Props) {
     const zones = drawdownZones ?? [];
 
     const dates = data.map((d) => d.time);
-    const equity = data.map((d) => Number(d.equity));
-    const drawdown = data.map((d) => (Number(d.drawdown) * 100).toFixed(2));
-    const minDD = Math.min(...drawdown.map(Number));
+    const equity = data.map((d) => finiteOrNull(d.equity));
+    const drawdown = data.map((d) => {
+      const dd = finiteOrNull(d.drawdown);
+      return dd == null ? null : (dd * 100).toFixed(2);
+    });
+    let minDD: number | null = null;
+    for (const value of drawdown) {
+      if (value == null) continue;
+      const parsed = Number(value);
+      if (minDD == null || parsed < minDD) minDD = parsed;
+    }
 
     return {
       backgroundColor: "transparent",
@@ -41,9 +56,11 @@ export function EquityChart({ data, height = 300, drawdownZones }: Props) {
           if (!Array.isArray(params) || !params.length) return "";
           let html = `<b>${escapeHtml(barLabel(params[0].axisValue))}</b>`;
           for (const p of params) {
-            const val = p.seriesName === "Drawdown%"
-              ? `${p.value}%`
-              : Number(p.value).toLocaleString();
+            const val = p.value == null
+              ? "—"
+              : p.seriesName === "Drawdown%"
+                ? `${p.value}%`
+                : Number(p.value).toLocaleString();
             html += `<br/>${p.marker} ${p.seriesName}: <b>${val}</b>`;
           }
           return html;
@@ -106,11 +123,13 @@ export function EquityChart({ data, height = 300, drawdownZones }: Props) {
           data: drawdown, smooth: false, symbol: "none",
           lineStyle: { color: t.downColor, width: 1 },
           areaStyle: { color: t.downColor + "25" },
-          markLine: {
-            silent: true, symbol: "none",
-            data: [{ yAxis: minDD, label: { formatter: `Max DD: ${minDD}%`, position: "insideEndTop", fontSize: 10, color: t.downColor } }],
-            lineStyle: { color: t.downColor, type: "dashed", width: 1 },
-          },
+          ...(minDD != null ? {
+            markLine: {
+              silent: true, symbol: "none",
+              data: [{ yAxis: minDD, label: { formatter: `Max DD: ${minDD}%`, position: "insideEndTop", fontSize: 10, color: t.downColor } }],
+              lineStyle: { color: t.downColor, type: "dashed", width: 1 },
+            },
+          } : {}),
         },
       ],
     };

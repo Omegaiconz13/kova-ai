@@ -43,7 +43,7 @@ function signTone(value: unknown): "normal" | "positive" | "negative" {
 /** Stride-sample long series for rendering, keeping the LAST point pinned. */
 function downsample<T>(rows: T[], maxPoints = MAX_CHART_POINTS): T[] {
   if (rows.length <= maxPoints) return rows;
-  const stride = Math.floor(rows.length / maxPoints);
+  const stride = Math.max(1, Math.ceil(rows.length / maxPoints));
   const sampled: T[] = [];
   for (let i = 0; i < rows.length; i += stride) sampled.push(rows[i]);
   if (sampled[sampled.length - 1] !== rows[rows.length - 1]) {

@@ -214,6 +214,13 @@ def sharpe_ratio(
     return float(excess.mean() / spread)
 
 
+def _sharpe_or_nan(values: np.ndarray, ddof: int) -> float:
+    try:
+        return sharpe_ratio(values, ddof=ddof)
+    except ValueError:
+        return float("nan")
+
+
 def probabilistic_sharpe_ratio(
     observed_sharpe: float,
     n_observations: int,
@@ -301,8 +308,9 @@ def expected_maximum_sharpe(n_trials: int, trial_sharpe_std: float) -> float:
     anything at all.
 
     Args:
-        n_trials: Number of strategies searched over. Must be at least 2 -- with
-            one trial there is no maximum to correct for and the answer is 0.
+        n_trials: Number of strategies searched over. Must be a positive
+            integer; with one trial there is no maximum to correct for and the
+            answer is 0.
         trial_sharpe_std: Standard deviation of the Sharpes across those trials,
             per-observation.
 
@@ -311,14 +319,16 @@ def expected_maximum_sharpe(n_trials: int, trial_sharpe_std: float) -> float:
         ``trial_sharpe_std`` is zero.
 
     Raises:
-        ValueError: If either input is non-finite, if ``n_trials`` is below 1
-            or ``trial_sharpe_std`` is negative.
+        ValueError: If either input is non-finite, if ``n_trials`` is not an
+            integer or is below 1, or if ``trial_sharpe_std`` is negative.
     """
     # NaN fails every comparison below and norm.ppf(1 - 1/inf) is inf: the
     # first surfaces as a NaN bar, the second as an unbeatably infinite one,
     # and deflated_sharpe_ratio reports both as an ordinary pass/fail verdict.
     if not np.isfinite(n_trials):
         raise ValueError(f"n_trials must be finite, got {n_trials}")
+    if isinstance(n_trials, bool) or not isinstance(n_trials, (int, np.integer)):
+        raise ValueError(f"n_trials must be an integer, got {n_trials!r}")
     if not np.isfinite(trial_sharpe_std):
         raise ValueError(f"trial_sharpe_std must be finite, got {trial_sharpe_std}")
     if n_trials < 1:
@@ -328,8 +338,8 @@ def expected_maximum_sharpe(n_trials: int, trial_sharpe_std: float) -> float:
     if n_trials == 1 or trial_sharpe_std == 0.0:
         return 0.0
 
-    quantile_a = norm.ppf(1.0 - 1.0 / n_trials)
-    quantile_b = norm.ppf(1.0 - 1.0 / (n_trials * math.e))
+    quantile_a = norm.isf(1.0 / n_trials)
+    quantile_b = norm.isf(1.0 / (n_trials * math.e))
     return float(
         trial_sharpe_std
         * ((1.0 - EULER_MASCHERONI) * quantile_a + EULER_MASCHERONI * quantile_b)
@@ -484,13 +494,16 @@ def probability_of_backtest_overfitting(
             forwarded to :func:`sharpe_ratio`.
 
     Returns:
-        A :class:`CSCVResult`.
+        A :class:`CSCVResult`. Strategies with fewer than two finite
+        observations in a subset receive a NaN Sharpe for that subset and are
+        skipped when selecting or ranking.
 
     Raises:
         ValueError: If ``n_splits`` is odd or below 4, if fewer than 2
             strategies are supplied (a rank needs competitors), if the sample
             cannot give each subset at least 2 rows, or if every strategy has
-            zero variance so no Sharpe is defined.
+            zero variance or too few finite observations so no Sharpe is
+            defined.
     """
     if n_splits < 4 or n_splits % 2 != 0:
         raise ValueError(f"n_splits must be an even number >= 4, got {n_splits}")
@@ -532,14 +545,14 @@ def probability_of_backtest_overfitting(
         out_sample = np.vstack([subsets[i] for i in rest])
 
         in_scores = np.array(
-            [sharpe_ratio(in_sample[:, j], ddof=ddof) for j in range(n_strategies)]
+            [_sharpe_or_nan(in_sample[:, j], ddof) for j in range(n_strategies)]
         )
         if not np.isfinite(in_scores).any():
             continue
         best = int(np.nanargmax(np.where(np.isfinite(in_scores), in_scores, -np.inf)))
 
         out_scores = np.array(
-            [sharpe_ratio(out_sample[:, j], ddof=ddof) for j in range(n_strategies)]
+            [_sharpe_or_nan(out_sample[:, j], ddof) for j in range(n_strategies)]
         )
         finite_out = np.isfinite(out_scores)
         if not finite_out[best] or finite_out.sum() < 2:

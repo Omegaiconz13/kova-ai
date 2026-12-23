@@ -672,6 +672,96 @@ def test_unknown_preferred_compounding_is_refused():
         preferred_return_amount(series, rate=0.08, compounding="continuous")
 
 
+def test_interim_distributions_stop_the_hurdle_on_returned_capital():
+    """-100 on 2020-01-01, +100 on 2021-01-01, +10 on 2022-01-01 at 8%.
+
+    The 2021 distribution returns all the capital after 366 days, so the 2022
+    profit distribution accrues nothing: compound 100 * (1.08 ** (366/365) - 1)
+    = 8.0228, simple 100 * 0.08 * 366/365 = 8.0219 -- not the 16.6646 a
+    gross-contribution accrual over 731 days would give.
+    """
+    series = make_series(
+        [
+            ("2020-01-01", -100.0, "capital_call"),
+            ("2021-01-01", 100.0, "distribution"),
+            ("2022-01-01", 10.0, "distribution"),
+        ]
+    )
+    compound = preferred_return_amount(series, rate=0.08)
+    simple = preferred_return_amount(series, rate=0.08, compounding="simple")
+    assert compound == pytest.approx(8.022774435024726)
+    assert simple == pytest.approx(8.021917808219179)
+    assert compound < 100.0 * (1.08 ** (731.0 / 365.0) - 1.0)
+
+
+def test_european_waterfall_pays_carry_when_interim_distributions_return_capital():
+    """110 distributed against 100 contributed and 8.0228 of preferred leaves
+    1.9772 of profit, which the 100% catch-up pays to the GP. Under the
+    gross-contribution accrual the hurdle exceeded the profit and carry was 0.
+    """
+    series = make_series(
+        [
+            ("2020-01-01", -100.0, "capital_call"),
+            ("2021-01-01", 100.0, "distribution"),
+            ("2022-01-01", 10.0, "distribution"),
+        ]
+    )
+    result = european_waterfall(series, preferred_rate=0.08, carry_rate=0.20, catch_up_rate=1.0)
+    assert result.preferred_amount == pytest.approx(8.022774435024726)
+    assert result.tier_amount(TIER_CATCH_UP) == pytest.approx(1.9772255649752744)
+    assert result.gp_total == pytest.approx(1.9772255649752744)
+    assert result.gp_total > 0.0
+
+
+def test_partial_return_accrues_only_on_the_unreturned_balance():
+    """100 drawn 2020-01-01, 40 returned 2021-01-01, measured 2022-01-01:
+    40 accrues for 366 days and 60 for 731 days at 8% simple.
+    """
+    series = make_series(
+        [("2020-01-01", -100.0, "capital_call"), ("2021-01-01", 40.0, "distribution")]
+    )
+    expected = 40.0 * 0.08 * (366.0 / 365.0) + 60.0 * 0.08 * (731.0 / 365.0)
+    assert expected == pytest.approx(12.821917808219178)
+    assert preferred_return_amount(
+        series, rate=0.08, as_of="2022-01-01", compounding="simple"
+    ) == pytest.approx(expected)
+
+
+def test_distributions_beyond_unreturned_capital_are_profit():
+    """A 150 distribution on 2021-01-01 returns the 100 of capital and pays 50
+    of profit; the profit neither creates a negative balance nor extra accrual.
+    """
+    series = make_series(
+        [("2020-01-01", -100.0, "capital_call"), ("2021-01-01", 150.0, "distribution")]
+    )
+    assert preferred_return_amount(series, rate=0.08, as_of="2022-01-01") == pytest.approx(
+        8.022774435024726
+    )
+
+
+def test_distributions_after_the_measurement_date_do_not_reduce_the_hurdle():
+    series = make_series(
+        [("2020-01-01", -100.0, "capital_call"), ("2022-01-01", 100.0, "distribution")]
+    )
+    assert preferred_return_amount(series, rate=0.08, as_of="2021-01-01") == pytest.approx(
+        8.022774435024726
+    )
+
+
+def test_custom_distribution_kinds_scope_the_capital_return():
+    series = make_series(
+        [
+            ("2020-01-01", -100.0, "capital_call"),
+            ("2021-01-01", 100.0, "dividend"),
+            ("2022-01-01", 0.0, "distribution"),
+        ]
+    )
+    assert preferred_return_amount(series, rate=0.08) == pytest.approx(8.022774435024726)
+    assert preferred_return_amount(
+        series, rate=0.08, distribution_kinds=("proceeds",)
+    ) == pytest.approx(100.0 * (1.08 ** (731.0 / 365.0) - 1.0))
+
+
 def test_the_series_driven_waterfall_matches_the_hand_computed_split():
     """100 called 2020-01-01, 150 distributed 2022-01-01, 8% simple pref, 20/100.
 
@@ -1094,8 +1184,10 @@ def test_american_waterfall_refuses_a_bare_date_as_of():
 
 
 def test_american_waterfall_honors_as_of_per_deal():
-    """100 contributed on 2020-01-01 at an 8% pref, measured to 2024-01-01
-    (1461 days), owes 100 * (1.08 ** (1461 / 365) - 1) = 36.0776 of preferred.
+    """100 contributed on 2020-01-01 at an 8% pref, returned by the 150
+    distribution on 2021-01-01 (366 days), measured to 2024-01-01: the hurdle
+    stops on the returned capital at the distribution date, so it owes
+    100 * (1.08 ** (366 / 365) - 1) = 8.0228 of preferred, not a 2024 accrual.
     """
     series = make_series(
         [("2020-01-01", -100.0, "capital_call"), ("2021-01-01", 150.0, "distribution")]
@@ -1106,7 +1198,7 @@ def test_american_waterfall_honors_as_of_per_deal():
         carry_rate=0.20,
         as_of={"A": dt.date(2024, 1, 1)},
     )
-    assert result.deals["A"].preferred_amount == pytest.approx(36.07758522909388)
+    assert result.deals["A"].preferred_amount == pytest.approx(8.022774435024726)
 
 
 def test_american_waterfall_refuses_mixed_currencies():
@@ -1255,3 +1347,85 @@ def test_clawback_result_rejects_an_inconsistent_tax_flag():
             tax_adjusted=False,
             gp_tax_rate=0.3,
         )
+
+
+# --------------------------------------------------------------------------
+# regression guards for non-finite paid-in, empty series, PME+ sign and pooling
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("paid_in", [float("nan"), float("inf")])
+def test_require_paid_in_rejects_non_finite_denominators(paid_in):
+    from src.quantlib.fundmath import _require_paid_in
+
+    with pytest.raises(ValueError, match="paid-in capital"):
+        _require_paid_in(paid_in)
+
+
+def test_preferred_return_amount_requires_as_of_for_an_empty_series():
+    empty = CashFlowSeries(())
+    with pytest.raises(ValueError, match="as_of is required"):
+        preferred_return_amount(empty, rate=0.08)
+    assert preferred_return_amount(empty, rate=0.08, as_of="2020-01-01") == 0.0
+
+
+def test_pme_plus_handles_a_negative_scaling_factor():
+    """NAV above the index-grown contributions makes lambda negative.
+
+    FV(contrib) = 1500, FV(dist) = 100, FV(NAV) = 2000 -> lambda = -5.
+    Scaled flows: -1000 @ 2019, -500 + 2000 @ 2020 -> IRR = 0.5.
+    """
+    series = make_series(
+        [
+            ("2019-01-01", -1000.0, "capital_call"),
+            ("2020-01-01", 100.0, "distribution"),
+            ("2020-01-01", 2000.0, "nav"),
+        ]
+    )
+    result = pme_plus(series, INDEX)
+    assert result.scaling_factor == pytest.approx(-5.0, abs=1e-12)
+    assert result.irr == pytest.approx(0.5, abs=1e-9)
+
+
+def test_pool_deals_uses_named_currency_from_empty_first_deal_and_preserves_pre_translated():
+    from src.quantlib.fundmath import _pool_deals
+
+    mixed = CashFlowSeries(
+        (
+            CashFlow("2020-01-01", -100.0, "capital_call", "USD"),
+            CashFlow("2021-01-01", 150.0, "distribution", "EUR"),
+        ),
+        currency="USD",
+        pre_translated=True,
+    )
+    pooled = _pool_deals({"empty": CashFlowSeries(()), "mixed": mixed})
+    assert pooled.currency == "USD"
+    assert pooled.pre_translated is True
+
+
+def test_gp_clawback_accepts_pre_translated_deals_spanning_flow_currencies():
+    usd_deal = CashFlowSeries(
+        (
+            CashFlow("2020-01-01", -100.0, "capital_call", "USD"),
+            CashFlow("2021-01-01", 150.0, "distribution", "USD"),
+        ),
+        currency="USD",
+        pre_translated=True,
+    )
+    eur_deal = CashFlowSeries(
+        (
+            CashFlow("2020-01-01", -100.0, "capital_call", "EUR"),
+            CashFlow("2021-01-01", 80.0, "distribution", "EUR"),
+        ),
+        currency="USD",
+        pre_translated=True,
+    )
+    result = gp_clawback(
+        {"usd": usd_deal, "eur": eur_deal},
+        preferred_rate=0.0,
+        carry_rate=0.20,
+        catch_up_rate=1.0,
+    )
+    assert result.carry_received == pytest.approx(10.0)
+    assert result.carry_entitled == pytest.approx(6.0)
+    assert result.clawback_amount == pytest.approx(4.0)

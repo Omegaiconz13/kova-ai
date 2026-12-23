@@ -467,6 +467,18 @@ def test_terminal_growth_at_or_above_wacc_raises():
         )
 
 
+@pytest.mark.parametrize("growth", [-1.0, -1.5])
+def test_terminal_growth_at_or_below_minus_one_raises(growth):
+    with pytest.raises(ValuationError):
+        terminal_value(
+            final_year_fcff=75.5,
+            terminal_year_ebitda=132.0,
+            wacc_rate=0.0905,
+            terminal_growth=Assumption("terminal_growth", growth, "below -100%"),
+            exit_multiple=Assumption("exit_multiple", 8.0, "median comp"),
+        )
+
+
 def test_terminal_value_blows_up_near_wacc_without_silent_truncation():
     """As g approaches WACC the terminal value must explode, not be capped
     or silently truncated to a merely-large number."""
@@ -703,6 +715,30 @@ def test_sensitivity_grid_monotonic_decreasing_in_wacc_increasing_in_growth():
     for row in range(values.shape[0]):
         line = values[row, :]
         assert np.all(np.diff(line) > 0.0)
+
+
+@pytest.mark.parametrize("growth", [-1.0, -1.5])
+def test_sensitivity_grid_refuses_growth_at_or_below_minus_one(growth):
+    bridge = fcff_bridge(
+        ebit=[100.0, 105.0, 110.0],
+        tax_rate=0.25,
+        depreciation_amortization=[20.0, 21.0, 22.0],
+        capex=[30.0, 28.0, 26.0],
+        delta_nwc=[5.0, 4.0, 3.0],
+    )
+    with pytest.raises(ValuationError):
+        sensitivity_grid(
+            bridge,
+            wacc_values=[0.10],
+            growth_values=[growth],
+            discounting_convention="mid_year",
+            total_debt=200.0,
+            cash_and_equivalents=50.0,
+            minority_interest=10.0,
+            preferred_equity=15.0,
+            associate_investments=5.0,
+            diluted_shares=100.0,
+        )
 
 
 def test_sensitivity_grid_requires_nonempty_axes_and_positive_shares():

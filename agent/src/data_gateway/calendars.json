@@ -4,7 +4,15 @@
     "hk_equity": "XHKG",
     "ca_equity": "XTSE",
     "uk_equity": "XLON",
-    "jp_equity": "XTKS"
+    "jp_equity": "XTKS",
+    "a_share": "XSHG",
+    "india_equity": "XBOM",
+    "kr_equity": "XKRX",
+    "br_equity": "BVMF",
+    "taiwan_equity": "XTAI",
+    "ar_equity": "XBUE",
+    "europe_equity": {"DE": "XETR", "PA": "XPAR", "AS": "XAMS", "MI": "XMIL", "SW": "XSWX", "WA": "XWAR"},
+    "futures": {"CME": "CMES", "CBOT": "CMES", "NYMEX": "CMES", "COMEX": "CMES", "EUREX": "XEUR"}
   },
   "legacy_intraday_sources": {
     "yahoo": {"timezone": "UTC", "timestamp_basis": "bar_open"}

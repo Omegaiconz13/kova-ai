@@ -14,7 +14,7 @@ from src.factors.base import safe_div, ts_min
 __alpha_meta__ = {
     'id': 'qlib158_min30',
     'theme': ['momentum'],
-    'formula_latex': '\\\\mathrm{ts\\\\_min}(\\\\mathrm{low}, 30) / \\\\mathrm{close}',
+    'formula_latex': r'\mathrm{ts\_min}(\mathrm{low}, 30) / \mathrm{close}',
     'columns_required': ['low', 'close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

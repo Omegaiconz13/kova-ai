@@ -31,14 +31,13 @@ __alpha_meta__ = {
     'columns_required': ['close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk'],
     'frequency': ['1d'],
-    'decay_horizon': 60,
+    'decay_horizon': 252,
     'min_warmup_bars': 252,
     'notes': (
         'George & Hwang (2004) 52-week-high momentum. Ratio of current close to the '
         'trailing 252-day maximum close, cross-sectional z-score per date for '
         'long-short ranking. Top z-scores = names trading nearest their 52-week high. '
-        'Canonical 252d window; declared decay_horizon=60 due to registry schema cap '
-        '(le=60); real signal horizon spans months.'
+        'Canonical 252d window; signal horizon spans months.'
     ),
 }
 

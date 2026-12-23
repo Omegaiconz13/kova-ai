@@ -330,3 +330,10 @@ def test_time_varying_var_series_is_compared_day_by_day():
     var = pd.Series([0.02, 0.05, 0.02])
     report = var_backtest(returns, var, confidence=0.95)
     assert report.violations == 2
+
+
+def test_violation_indicator_drops_non_finite_pairs_and_shortens_output():
+    returns = pd.Series([-0.05, np.nan, -0.06, 0.01])
+    var = pd.Series([0.02, 0.02, np.nan, 0.02])
+    breaches = violation_indicator(returns, var)
+    assert breaches.tolist() == [True, False]

@@ -14,7 +14,7 @@ from src.factors.base import safe_div
 __alpha_meta__ = {
     'id': 'qlib158_sumd20',
     'theme': ['reversal'],
-    'formula_latex': '\\\\mathrm{SUMP}_w - \\\\mathrm{SUMN}_w',
+    'formula_latex': r'\mathrm{SUMP}_w - \mathrm{SUMN}_w',
     'columns_required': ['close'],
     'universe': ['equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr'],
     'frequency': ['1d'],

@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { compareBarTimes, formatBarTime, getBarTimeMode, setBarTimeMode } from "../barTime";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { barInstant, compareBarTimes, formatBarTime, getBarTimeMode, setBarTimeMode, useBarTimeMode } from "../barTime";
 
 describe("formatBarTime", () => {
   const aShareOpen = "2026-01-05T09:30:00+08:00";
@@ -27,6 +28,31 @@ describe("formatBarTime", () => {
     expect(formatBarTime("2026-01-05", "local", "America/New_York")).toBe("2026-01-05");
     expect(formatBarTime("2026-01-05 09:30:00", "local", "America/New_York")).toBe("2026-01-05 09:30:00");
   });
+
+  it("converts across a DST transition day", () => {
+    expect(formatBarTime("2026-03-08T06:30:00+00:00", "local", "America/New_York")).toBe("2026-03-08 01:30");
+    expect(formatBarTime("2026-03-08T07:30:00+00:00", "local", "America/New_York")).toBe("2026-03-08 03:30");
+    expect(formatBarTime("2026-11-01T05:30:00+00:00", "local", "America/New_York")).toBe("2026-11-01 01:30");
+    expect(formatBarTime("2026-11-01T06:30:00+00:00", "local", "America/New_York")).toBe("2026-11-01 01:30");
+  });
+
+  it("truncates seconds when formatting", () => {
+    expect(formatBarTime("2026-01-05T09:30:45+08:00", "local", "UTC")).toBe("2026-01-05 01:30");
+    expect(formatBarTime("2026-01-05T09:30:45.123+08:00", "exchange")).toBe("2026-01-05 09:30 UTC+8");
+  });
+});
+
+describe("barInstant", () => {
+  it("parses timestamps carrying an offset into epoch milliseconds", () => {
+    expect(barInstant("2026-01-05T09:30:00+08:00")).toBe(Date.UTC(2026, 0, 5, 1, 30));
+    expect(barInstant("2026-01-05 09:30:00+08:00")).toBe(Date.UTC(2026, 0, 5, 1, 30));
+    expect(barInstant("2026-01-05T09:30:00Z")).toBe(Date.UTC(2026, 0, 5, 9, 30));
+  });
+
+  it("returns null for session dates and times without an offset", () => {
+    expect(barInstant("2026-01-05")).toBeNull();
+    expect(barInstant("2026-01-05 09:30:00")).toBeNull();
+  });
 });
 
 describe("compareBarTimes", () => {
@@ -49,5 +75,22 @@ describe("bar time mode", () => {
     expect(getBarTimeMode()).toBe("local");
     setBarTimeMode("exchange");
     expect(getBarTimeMode()).toBe("exchange");
+  });
+
+  it("defaults to local with empty storage", () => {
+    setBarTimeMode("local");
+    localStorage.removeItem("vibe-trading.barTimeMode");
+    expect(getBarTimeMode()).toBe("local");
+  });
+
+  it("keeps the selected mode in memory when storage is blocked", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    const { result, unmount } = renderHook(() => useBarTimeMode());
+    expect(result.current).toBe("local");
+    act(() => setBarTimeMode("exchange"));
+    expect(result.current).toBe("exchange");
+    expect(getBarTimeMode()).toBe("exchange");
+    unmount();
   });
 });

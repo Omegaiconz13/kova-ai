@@ -144,3 +144,16 @@ class TestHestonModel:
             heston_price(S0=100.0, K=100.0, T=1.0, r=0.05, v0=0.04, kappa=1.0, theta=0.04, sigma_v=0.3, rho=1.5)
         with pytest.raises(ValueError):
             heston_feller_condition(kappa=-1.0, theta=0.04, sigma_v=0.3)
+
+
+def test_heston_validates_parameters_even_at_zero_expiry():
+    with pytest.raises(ValueError, match="rho"):
+        heston_price(
+            S0=100.0, K=100.0, T=0.0, r=0.05, v0=0.04,
+            kappa=1.0, theta=0.04, sigma_v=0.3, rho=5.0,
+        )
+    with pytest.raises(ValueError, match="kappa"):
+        heston_price(
+            S0=100.0, K=100.0, T=0.0, r=0.05, v0=0.04,
+            kappa=-1.0, theta=0.04, sigma_v=0.3, rho=0.0,
+        )

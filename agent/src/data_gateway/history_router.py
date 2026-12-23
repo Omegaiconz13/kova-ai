@@ -123,14 +123,27 @@ def plan(codes, start_date, end_date, interval, source):
     if not isinstance(start_date, str) or not isinstance(end_date, str):
         raise ValueError("start_date and end_date are required ISO dates")
     start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
-    if start > end or end >= datetime.now(timezone.utc).date():
+    if start > end:
         raise ValueError("Request settled dates in an ordered range")
     if interval not in INTERVALS:
         raise ValueError("Unsupported historical interval")
+    from .calendars import exchange_today, schedule, settled, venue_for
+
     parts, routes = [], {}
     upper_rows = 0
+    now = datetime.now(timezone.utc)
+    end_frames = {}
     for code in codes:
         market = market_for(code)
+        venue = venue_for(market, code)
+        frame_key = (market, venue)
+        if end == exchange_today(market, now=now, venue=venue) and frame_key not in end_frames:
+            try:
+                end_frames[frame_key] = schedule(market, str(end), str(end), venue=venue)
+            except Exception:
+                end_frames[frame_key] = None
+        if not settled(market, end, now=now, prepared=end_frames.get(frame_key), venue=venue):
+            raise ValueError("Request settled dates in an ordered range")
         sources = candidates(code, interval, source)
         if not sources:
             raise ValueError(f"No registered compatible route for {code} at {interval}")
@@ -258,8 +271,11 @@ def _normalize(rows, symbol, start, end, interval, provenance, market):
         raise ValueError("Source returned duplicated or unordered timestamps")
     step = INTERVAL_MINUTES.get(interval)
     differences = [(b - a).total_seconds() for a, b in zip(stamps, stamps[1:])]
-    if step and step < 1440 and differences and (min(differences) < step * 60 or min(differences) > step * 60 * 1.5):
-        raise ValueError("Source returned a different bar interval")
+    if step and step < 1440 and differences:
+        if min(differences) < step * 60:
+            raise ValueError("Source returned a different bar interval")
+        if len(differences) >= 3 and sorted(differences)[len(differences) // 2] > step * 60 * 1.5:
+            raise ValueError("Source returned a different bar interval")
     verified = False
     coverage = "source_rows_only_calendar_unverified"
     if market == "crypto" and step:
@@ -302,9 +318,11 @@ def _normalize(rows, symbol, start, end, interval, provenance, market):
         # Every label carries its offset and the loader declared the clock.
         meta.update(timezone=provenance["timezone"], timestamp_basis="bar_open")
     if market != "crypto":
-        from .calendars import validate
+        from .calendars import validate, venue_for
 
-        output, calendar_meta = validate(output, market, start, end, interval, provenance)
+        output, calendar_meta = validate(
+            output, market, start, end, interval, provenance, venue=venue_for(market, symbol)
+        )
         meta.update(calendar_meta)
     return output, meta
 
@@ -318,9 +336,9 @@ def fetch_chunk(symbol, start, end, interval):
     requested, expected = context.get("source", "auto"), context.get("expected")
     market = market_for(symbol)
     if (date.fromisoformat(end) - date.fromisoformat(start)).days < 7:
-        from .calendars import schedule
+        from .calendars import schedule, venue_for
 
-        found = schedule(market, start, end)
+        found = schedule(market, start, end, venue=venue_for(market, symbol))
         if found is not None and found[2].empty:
             import exchange_calendars
 

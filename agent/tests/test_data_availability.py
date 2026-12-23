@@ -173,3 +173,20 @@ def test_long_form_membership_flag_reaches_the_availability_contract() -> None:
     assert membership["pit_safe"] is False
     assert membership["validation"]["pit_membership"] is False
     assert membership["validation"]["survivorship_bias"] is True
+
+
+def test_one_dimensional_panel_value_is_validated_without_crashing() -> None:
+    index = pd.DatetimeIndex(["2026-01-02", "2026-01-03"])
+    panel = {
+        "close": pd.Series([10.0, 10.2], index=index),
+        "_meta": {"price_sources": ["yfinance"]},
+    }
+
+    close = _fields(build_availability_contract(panel, universe="sp500"))["close"]
+
+    assert close["validation"] == {
+        "present": True,
+        "rows": 2,
+        "symbols": 1,
+        "non_null_ratio": 1.0,
+    }

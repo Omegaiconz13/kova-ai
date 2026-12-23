@@ -134,13 +134,14 @@ def evidence_metadata(reg, alpha_ids, panel, universe, period, **research):
         except Exception:  # noqa: BLE001
             universe_meta = {"raw": str(universe_meta_raw)}
 
-    required_fields = sorted(
-        {
-            str(column)
-            for aid in alpha_ids
-            for column in (reg.get(aid).meta or {}).get("columns_required", [])
-        }
-    )
+    required_fields: set[str] = set()
+    for aid in alpha_ids:
+        meta = reg.get(aid).meta or {}
+        required_fields.update(str(column) for column in meta.get("columns_required", []))
+        required_fields.update(str(column) for column in meta.get("extras_required", []))
+        if meta.get("requires_sector"):
+            required_fields.add("sector")
+    required_fields = sorted(required_fields)
     universe_meta["data_availability"] = build_availability_contract(
         panel,
         universe=universe,

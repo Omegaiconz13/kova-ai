@@ -16,6 +16,8 @@ import pytest
 _ALPHAS = (
     "007", "008", "012", "013", "016", "017", "026", "036", "039", "041",
     "044", "045", "061", "064", "073", "074", "077", "087", "090", "092",
+    "101", "108", "114", "119", "120", "121", "124", "125", "130", "131",
+    "138", "154", "156", "163", "170", "179",
 )
 
 
@@ -39,7 +41,7 @@ def _panels(n: int = 120) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFra
 @pytest.mark.parametrize("alpha", _ALPHAS)
 def test_vwap_from_tushare_units_matches_the_traded_price(alpha):
     module = importlib.import_module(f"src.factors.zoo.gtja191.alpha_{alpha}")
-    tushare, explicit = _panels(400 if alpha in {"026", "039", "045", "092"} else 120)
+    tushare, explicit = _panels(400 if alpha in {"026", "039", "045", "092", "108", "125", "138", "154"} else 120)
 
     got = module.compute(tushare)
     expected = module.compute(explicit)

@@ -111,6 +111,23 @@ def test_standardise_rejects_market_caps_that_do_not_cover_the_universe():
         standardise_exposures(values, market_caps=caps)
 
 
+def test_standardise_rejects_an_infinite_characteristic_value():
+    values = pd.Series(np.arange(50.0), index=_assets(50))
+    values.iloc[3] = np.inf
+    with pytest.raises(ValueError, match="infinite"):
+        standardise_exposures(values, winsorise=0.0)
+
+
+def test_standardise_rejects_non_finite_or_non_positive_market_caps():
+    index = _assets(50)
+    values = pd.Series(np.arange(50.0), index=index)
+    for bad in (np.inf, np.nan, 0.0, -1.0):
+        caps = pd.Series(np.full(50, 1e9), index=index)
+        caps.iloc[0] = bad
+        with pytest.raises(ValueError, match="market_caps must be finite and positive"):
+            standardise_exposures(values, market_caps=caps)
+
+
 # --- exposure assembly ---
 
 
@@ -163,6 +180,35 @@ def test_missing_characteristic_cells_become_zero_and_are_counted():
     assert (exposures["value"].iloc[:20] == 0.0).all()
 
 
+def test_multi_input_factor_fills_partial_missing_cells_with_zero_and_counts_them():
+    rng = np.random.default_rng(16)
+    index = _assets(100)
+    characteristics = pd.DataFrame(
+        {
+            "book_to_price": rng.normal(0, 1, 100),
+            "earnings_to_price": rng.normal(0, 1, 100),
+        },
+        index=index,
+    )
+    characteristics.loc[index[:10], "earnings_to_price"] = np.nan
+
+    exposures, filled = build_style_exposures(characteristics)
+
+    assert filled["value"] == 10
+    book_z = standardise_exposures(characteristics["book_to_price"])
+    earnings_z = standardise_exposures(characteristics["earnings_to_price"])
+    np.testing.assert_allclose(
+        exposures.loc[index[:10], "value"].to_numpy(),
+        0.5 * book_z.loc[index[:10]].to_numpy(),
+        atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        exposures.loc[index[10:], "value"].to_numpy(),
+        0.5 * (book_z.loc[index[10:]] + earnings_z.loc[index[10:]]).to_numpy(),
+        atol=1e-12,
+    )
+
+
 def test_factors_with_no_supplied_characteristic_are_skipped_not_faked():
     rng = np.random.default_rng(7)
     frame = pd.DataFrame({"book_to_price": rng.normal(0, 1, 100)}, index=_assets(100))
@@ -175,6 +221,27 @@ def test_factors_with_no_supplied_characteristic_are_skipped_not_faked():
 def test_build_rejects_a_frame_with_no_usable_characteristic():
     frame = pd.DataFrame({"unrelated_column": np.arange(100.0)}, index=_assets(100))
     with pytest.raises(ValueError, match="no factor could be built"):
+        build_style_exposures(frame)
+
+
+def test_build_rejects_invalid_winsorise_instead_of_reporting_no_factor():
+    frame = pd.DataFrame({"book_to_price": np.arange(100.0)}, index=_assets(100))
+    with pytest.raises(ValueError, match="winsorise must be"):
+        build_style_exposures(frame, winsorise=0.6)
+
+
+def test_build_rejects_market_caps_that_do_not_cover_the_universe():
+    rng = np.random.default_rng(17)
+    index = _assets(100)
+    frame = pd.DataFrame({"book_to_price": rng.normal(0, 1, 100)}, index=index)
+    caps = pd.Series(np.arange(1.0, 51.0), index=index[:50])
+    with pytest.raises(ValueError, match="market_caps is missing"):
+        build_style_exposures(frame, market_caps=caps)
+
+
+def test_build_reports_the_underlying_reason_when_no_factor_is_usable():
+    frame = pd.DataFrame({"book_to_price": np.full(100, 3.0)}, index=_assets(100))
+    with pytest.raises(ValueError, match="no cross-sectional variation"):
         build_style_exposures(frame)
 
 
@@ -267,6 +334,35 @@ def test_cap_weighting_changes_the_fit_toward_the_larger_names():
     assert weighted.factor_returns[MARKET_FACTOR] > unweighted.factor_returns[MARKET_FACTOR]
 
 
+def test_weighted_fit_reports_weighted_r_squared():
+    rng = np.random.default_rng(11)
+    index = _assets(200)
+    exposures = pd.DataFrame({"value": rng.normal(0, 1, 200)}, index=index)
+    returns = pd.Series(rng.normal(0, 0.01, 200), index=index)
+    caps = pd.Series(np.r_[np.full(20, 1e12), np.full(180, 1e8)], index=index)
+    returns.iloc[:20] += 0.05
+
+    fit = cross_sectional_factor_returns(returns, exposures, market_caps=caps)
+
+    weights = np.sqrt(caps.to_numpy())
+    y = returns.to_numpy()
+    weighted_mean = float(np.sum(weights * y) / np.sum(weights))
+    weighted_tss = float(np.sum(weights * (y - weighted_mean) ** 2))
+    residuals = fit.residuals.to_numpy()
+    weighted_rss = float(np.sum(weights * residuals**2))
+    assert fit.r_squared == pytest.approx(1.0 - weighted_rss / weighted_tss)
+    assert 0.0 <= fit.r_squared <= 1.0
+    # The unweighted R² of the same residuals is not the fit's R² (it was -5.12).
+    unweighted_tss = float(np.sum((y - y.mean()) ** 2))
+    assert 1.0 - float(residuals @ residuals) / unweighted_tss < 0.0
+
+    unweighted = cross_sectional_factor_returns(returns, exposures)
+    unweighted_residuals = unweighted.residuals.to_numpy()
+    assert unweighted.r_squared == pytest.approx(
+        1.0 - float(unweighted_residuals @ unweighted_residuals) / unweighted_tss
+    )
+
+
 def test_collinear_exposures_are_rejected_not_silently_pseudo_inverted():
     rng = np.random.default_rng(12)
     index = _assets(100)
@@ -305,6 +401,47 @@ def test_non_positive_market_caps_rejected():
 
     with pytest.raises(ValueError, match="must be positive"):
         cross_sectional_factor_returns(returns, exposures, market_caps=caps)
+
+
+def test_factor_returns_reject_infinite_returns_and_exposures():
+    rng = np.random.default_rng(18)
+    index = _assets(100)
+    exposures = pd.DataFrame({"value": rng.normal(0, 1, 100)}, index=index)
+    returns = pd.Series(rng.normal(0, 0.01, 100), index=index)
+
+    bad_returns = returns.copy()
+    bad_returns.iloc[0] = np.inf
+    with pytest.raises(ValueError, match="returns contains an infinite"):
+        cross_sectional_factor_returns(bad_returns, exposures)
+
+    bad_exposures = exposures.copy()
+    bad_exposures.iloc[0, 0] = np.inf
+    with pytest.raises(ValueError, match="exposures contains an infinite"):
+        cross_sectional_factor_returns(returns, bad_exposures)
+
+
+def test_factor_returns_reject_infinite_market_caps():
+    rng = np.random.default_rng(19)
+    index = _assets(100)
+    exposures = pd.DataFrame({"value": rng.normal(0, 1, 100)}, index=index)
+    returns = pd.Series(rng.normal(0, 0.01, 100), index=index)
+    caps = pd.Series(np.full(100, 1e9), index=index)
+    caps.iloc[0] = np.inf
+    with pytest.raises(ValueError, match="must be positive and finite"):
+        cross_sectional_factor_returns(returns, exposures, market_caps=caps)
+
+
+def test_exactly_determined_regression_is_rejected():
+    rng = np.random.default_rng(20)
+    index = _assets(MIN_CROSS_SECTION)
+    exposures = pd.DataFrame(
+        rng.normal(0, 1, (MIN_CROSS_SECTION, MIN_CROSS_SECTION - 1)),
+        index=index,
+        columns=[f"f{i}" for i in range(MIN_CROSS_SECTION - 1)],
+    )
+    returns = pd.Series(rng.normal(0, 0.01, MIN_CROSS_SECTION), index=index)
+    with pytest.raises(ValueError, match="exactly determined"):
+        cross_sectional_factor_returns(returns, exposures)
 
 
 # --- portfolio exposure ---
@@ -575,6 +712,28 @@ def test_factor_risk_decomposition_reports_unmatched_weight():
     decomp = factor_risk_decomposition(weights, exposures, factor_cov)
     assert decomp.unmatched_weight == pytest.approx(0.4)
     assert decomp.total_volatility == pytest.approx(0.6 * 0.20)
+
+
+def test_factor_risk_decomposition_rejects_missing_specific_variances():
+    assets = _assets(2)
+    weights = pd.Series([0.5, 0.5], index=assets)
+    exposures = pd.DataFrame([[1.0], [1.0]], index=assets, columns=["market"])
+    factor_cov = pd.DataFrame([[0.04]], index=["market"], columns=["market"])
+    with pytest.raises(ValueError, match="specific_variances is missing"):
+        factor_risk_decomposition(weights, exposures, factor_cov, {"A000": 0.01})
+
+
+def test_factor_risk_decomposition_rejects_missing_factor_covariance():
+    assets = _assets(2)
+    weights = pd.Series([0.5, 0.5], index=assets)
+    exposures = pd.DataFrame(
+        [[1.0, 0.5], [1.0, -0.5]], index=assets, columns=["market", "value"]
+    )
+    factor_cov = pd.DataFrame([[0.04]], index=["market"], columns=["market"])
+    with pytest.raises(ValueError, match="factor_cov is missing"):
+        factor_risk_decomposition(weights, exposures, factor_cov)
+
+
 # --- factor IC analysis ---
 
 

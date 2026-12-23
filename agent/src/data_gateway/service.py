@@ -376,7 +376,7 @@ class MarketDataGateway:
             k: v for k, v in os.environ.items()
             if k.startswith("MARKET_DATA_ORDER_") or k == "VIBE_TRADING_DISABLED_DATA_SOURCES"
         }
-        local = params.get("source") == "local" or any(c.startswith("local:") for c in params.get("codes", []))
+        local = params.get("source") == "local" or any(c.lower().startswith("local:") for c in params.get("codes", []))
         return self.request("bars", {**params, "routing_policy": policy}, allow_stale=False, cacheable=not local)
 
     def status(self) -> dict:

@@ -5,8 +5,8 @@
    "zh": "Frazzini & Pedersen (2014) 低贝塔策略（BAB）。纯价格代理：市场收益率取每日个股收益率的截面均值（等权，而非原文的市值加权）。贝塔为单一 252 日窗口上的 Cov(r_i, r_m) / Var(r_m)（论文分别使用 1y 波动率窗口与 5y 相关系数窗口）。因子得分为负贝塔，经截面 z 分数标准化，使低贝塔标的排名最高，与原文多空构造中的多头腿一致。"
   },
   "academic_carhart_mom": {
-   "en": "Carhart (1997) UMD momentum factor. Return from 12 months ago to 1 month ago, so the most recent month is skipped and today's price never enters; cross-sectional z-score per date for long-short ranking. Top z-scores = winners. Constructed directly from prices, so this matches the original definition modulo the z-score wrapper. Canonical 252d window; declared decay_horizon=60 due to registry schema cap (le=60); real signal horizon=252.",
-   "zh": "Carhart (1997) UMD 动量因子。从 12 个月前到 1 个月前的收益率，跳过最近一个月，当天价格不参与计算；按日期做截面 z 分数，用于多空排名。z 分数最高 = 赢家。直接由价格构造，因此除外层的 z 分数变换外与原始定义一致。采用标准的 252d 窗口；受注册表 schema 上限（le=60）所限，声明 decay_horizon=60；实际信号周期=252。"
+   "en": "Carhart (1997) UMD momentum factor. Return from 12 months ago to 1 month ago, so the most recent month is skipped and today's price never enters; cross-sectional z-score per date for long-short ranking. Top z-scores = winners. Constructed directly from prices, so this matches the original definition modulo the z-score wrapper. Canonical 252d window; signal horizon=252.",
+   "zh": "Carhart (1997) UMD 动量因子。从 12 个月前到 1 个月前的收益率，跳过最近一个月，当天价格不参与计算；按日期做截面 z 分数，用于多空排名。z 分数最高 = 赢家。直接由价格构造，因此除外层的 z 分数变换外与原始定义一致。采用标准的 252d 窗口；实际信号周期=252。"
   },
   "academic_cma": {
    "en": "[PRICE PROXY] for the Fama-French (2015) CMA (Conservative Minus Aggressive) investment factor. The original definition uses total-asset growth from fundamental data; here we use the negative 60-day change in log average volume as an activity-growth proxy, then cross-sectional z-score per date for long-short ranking. Top z-scores = volume contraction (conservative / low-growth proxy).",
@@ -17,12 +17,12 @@
    "zh": "correlation-regime skill 中 Mode 4（重连排行榜）的因果滚动实现：对每个资产取 |corr(event) - corr(calm)| 的行均值，其中事件窗口为最近 20 根 bar，平静基线为紧邻其前的 120 根 bar；结果取反号后做截面 z 分数，使相关性稳定的标的排名最高。定位为结构性风险 / 拥挤度视角，而非经过验证的 alpha：作者对底层 regime 机制的公开验证仅覆盖历史回放上的 regime 识别与归因，并未对这一截面形式作出任何收益预测主张。缺失数据：各列在窗口内的覆盖率须 >= 90%，否则为 NaN；观测值先去均值，缺失值在相关系数交叉乘积中的贡献为零。"
   },
   "academic_high52w": {
-   "en": "George & Hwang (2004) 52-week-high momentum. Ratio of current close to the trailing 252-day maximum close, cross-sectional z-score per date for long-short ranking. Top z-scores = names trading nearest their 52-week high. Canonical 252d window; declared decay_horizon=60 due to registry schema cap (le=60); real signal horizon spans months.",
-   "zh": "George & Hwang (2004) 52 周高点动量。当前收盘价与过去 252 日最高收盘价之比，按日期做截面 z 分数，用于多空排名。z 分数最高 = 价格最接近其 52 周高点的标的。采用标准的 252d 窗口；受注册表 schema 上限（le=60）所限，声明 decay_horizon=60；实际信号周期跨越数月。"
+   "en": "George & Hwang (2004) 52-week-high momentum. Ratio of current close to the trailing 252-day maximum close, cross-sectional z-score per date for long-short ranking. Top z-scores = names trading nearest their 52-week high. Canonical 252d window; signal horizon spans months.",
+   "zh": "George & Hwang (2004) 52 周高点动量。当前收盘价与过去 252 日最高收盘价之比，按日期做截面 z 分数，用于多空排名。z 分数最高 = 价格最接近其 52 周高点的标的。采用标准的 252d 窗口；实际信号周期跨越数月。"
   },
   "academic_hml": {
-   "en": "[PRICE PROXY] for the Fama-French (1993) HML (High Minus Low) value factor. The original definition uses book-to-market ratio from fundamental data; here we use the negative 252-day total return as a long-term reversal proxy, then cross-sectional z-score per date for long-short ranking. Top z-scores = long-term underperformers (deeper value). Canonical 252d window; declared decay_horizon=60 due to registry schema cap (le=60); real signal horizon=252.",
-   "zh": "[价格代理] 对应 Fama-French (1993) HML（High Minus Low，高减低）价值因子。原始定义使用基本面数据中的账面市值比；此处改用 252 日总收益率的负值作为长期反转代理，再按日期做截面 z 分数，用于多空排名。z 分数最高 = 长期表现落后者（价值更深）。采用标准的 252d 窗口；受注册表 schema 上限（le=60）所限，声明 decay_horizon=60；实际信号周期=252。"
+   "en": "[PRICE PROXY] for the Fama-French (1993) HML (High Minus Low) value factor. The original definition uses book-to-market ratio from fundamental data; here we use the negative 252-day total return as a long-term reversal proxy, then cross-sectional z-score per date for long-short ranking. Top z-scores = long-term underperformers (deeper value). Canonical 252d window; signal horizon=252.",
+   "zh": "[价格代理] 对应 Fama-French (1993) HML（High Minus Low，高减低）价值因子。原始定义使用基本面数据中的账面市值比；此处改用 252 日总收益率的负值作为长期反转代理，再按日期做截面 z 分数，用于多空排名。z 分数最高 = 长期表现落后者（价值更深）。采用标准的 252d 窗口；实际信号周期=252。"
   },
   "academic_illiq": {
    "en": "Amihud (2002) ILLIQ. Daily |simple return| divided by dollar volume (close * volume), averaged over a trailing 21-day window, then cross-sectional z-score per date for long-short ranking. Top z-scores = least liquid names, which carry the illiquidity premium. Uses a 1-day return (one extra warmup bar over the 21-day average window).",

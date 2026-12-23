@@ -192,6 +192,12 @@ def run_bench(
         entry["wall_seconds"] = round(time.monotonic() - start, 2)
         return entry
 
+    if isinstance(top, bool) or not isinstance(top, int) or top < 0:
+        entry["status"] = "error"
+        entry["error"] = f"top must be a non-negative integer, got {top!r}"
+        entry["wall_seconds"] = round(time.monotonic() - start, 2)
+        return entry
+
     reg = registry if registry is not None else get_default_registry()
     alpha_ids = reg.list(zoo=zoo)
     if not alpha_ids:
@@ -382,7 +388,7 @@ def run_bench(
             "dead": counts["dead"],
             "by_theme": theme_breakdown(rows),
             "top5_by_ir": [_slim(r) for r in rows_by_ir[: min(5, top)]],
-            "dead_examples": [_slim(r) for r in rows_by_ic[:5]],
+            "dead_examples": [_slim(r) for r in rows_by_ic[: min(5, top)]],
             "rows": rows,
             "skipped": skipped,
             "meta": universe_meta,

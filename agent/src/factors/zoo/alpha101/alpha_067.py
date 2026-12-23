@@ -61,6 +61,9 @@ def compute(panel: dict) -> pd.DataFrame:
 
     lhs = rank(high - ts_min(high, 2))
     rhs = rank(ts_corr(ind_neutralize(vwap, panel), ind_neutralize(adv20, panel), 6))
-    out = signed_power(lhs, 1.0) * signed_power(rhs, 1.0) * -1.0  # power = rank-rank (use signed_power for stability); paper uses '^' as power but with rank result use product as common impl
-    out = (lhs * rhs) * -1.0
+    arr_l = lhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr_r = rhs.to_numpy(dtype=np.float64, na_value=np.nan)
+    arr = np.power(arr_l, arr_r)
+    arr[np.isnan(arr_l) | np.isnan(arr_r)] = np.nan
+    out = pd.DataFrame(arr, index=lhs.index, columns=lhs.columns) * -1.0
     return out

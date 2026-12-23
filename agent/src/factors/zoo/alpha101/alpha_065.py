@@ -18,6 +18,7 @@ import pandas as pd
 from src.factors.base import (
     decay_linear,
     delta,
+    observed_over,
     rank,
     rolling_sum,
     safe_div,
@@ -62,6 +63,7 @@ def compute(panel: dict) -> pd.DataFrame:
     mix = open_ * 0.00817205 + vwap * (1.0 - 0.00817205)
     lhs = rank(ts_corr(mix, rolling_sum(adv60, 9), 6))
     rhs = rank(open_ - ts_min(open_, 14))
-    # A comparison with a missing side is missing, not False (#1463).
-    out = (lhs < rhs).astype(float).where(lhs.notna() & rhs.notna()) * -1.0
-    return out
+    out = (lhs < rhs).astype(float) * -1.0
+    # Reach of each input through the nested windows; a gap inside it is not a verdict (#1463).
+    # volume: adv60 + sum 9 + corr 6; open_: ts_min 14; vwap: corr 6.
+    return out.where(observed_over((volume, 73), (open_, 14), (vwap, 6)))
