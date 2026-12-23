@@ -4,6 +4,8 @@ import asyncio
 import json
 import logging
 import mimetypes
+import os
+import tempfile
 import time
 from contextlib import suppress
 from dataclasses import dataclass
@@ -60,6 +62,7 @@ from src.channels.utils import safe_filename
 TYPING_NOTICE_TIMEOUT_MS = 30_000
 # Must stay below TYPING_NOTICE_TIMEOUT_MS so the indicator doesn't expire mid-processing.
 TYPING_KEEPALIVE_INTERVAL_MS = 20_000
+MATRIX_MEDIA_DOWNLOAD_TIMEOUT_S = 30
 MATRIX_HTML_FORMAT = "org.matrix.custom.html"
 _ATTACH_MARKER = "[attachment: {}]"
 _ATTACH_TOO_LARGE = "[attachment: {} - too large]"
@@ -171,14 +174,19 @@ def _build_matrix_text_content(
     :rtype: dict[str, object]
     """
     content: dict[str, object] = {"msgtype": "m.text", "body": text, "m.mentions": {}}
-    if html := _render_markdown_html(text):
+    html = _render_markdown_html(text)
+    if html:
         content["format"] = MATRIX_HTML_FORMAT
         content["formatted_body"] = html
     if event_id:
-        content["m.new_content"] = {
+        new_content: dict[str, object] = {
             "body": text,
             "msgtype": "m.text",
         }
+        if html:
+            new_content["format"] = MATRIX_HTML_FORMAT
+            new_content["formatted_body"] = html
+        content["m.new_content"] = new_content
         content["m.relates_to"] = {
             "rel_type": "m.replace",
             "event_id": event_id,
@@ -202,6 +210,7 @@ class MatrixConfig(BaseModel):
     device_id: str = ""
     e2ee_enabled: bool = Field(default=True, alias="e2eeEnabled")
     sas_verification: bool = Field(default=False, alias="sasVerification")
+    sas_auto_confirm: bool = Field(default=False, alias="sasAutoConfirm")
     sync_stop_grace_seconds: int = 2
     max_media_bytes: int = 20 * 1024 * 1024
     max_concurrent_media_downloads: int = 2
@@ -254,7 +263,6 @@ class MatrixChannel(BaseChannel):
 
     async def start(self) -> None:
         """Start Matrix client and begin sync loop."""
-        self._running = True
         self._started_at_ms = int(time.time() * 1000)
         # Keep the chatty nio SDK loggers at WARNING+ during the sync loop.
         logging.getLogger("nio").setLevel(logging.WARNING)
@@ -337,7 +345,12 @@ class MatrixChannel(BaseChannel):
             self.logger.warning("Unable to load a session due to missing password, access_token, or device_id; encryption may not work")
             return
 
-        self._sync_task = asyncio.create_task(self._sync_loop())
+        self._running = True
+        try:
+            self._sync_task = asyncio.create_task(self._sync_loop())
+        except BaseException:
+            self._running = False
+            raise
 
     async def stop(self) -> None:
         """Stop the Matrix channel with graceful sync shutdown."""
@@ -363,12 +376,31 @@ class MatrixChannel(BaseChannel):
             "access_token": resp.access_token,
             "device_id": resp.device_id,
         }
+        tmp_path: Path | None = None
         try:
-            with open(self.session_path, "w", encoding="utf-8") as f:
-                json.dump(session, f, indent=2)
+            self.session_path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(
+                dir=self.session_path.parent,
+                prefix=f".{self.session_path.name}.",
+                suffix=".tmp",
+            )
+            tmp_path = Path(tmp_name)
+            try:
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(session, f, indent=2)
+            except BaseException:
+                with suppress(OSError):
+                    os.close(fd)
+                raise
+            os.replace(tmp_path, self.session_path)
             self.logger.info("Session saved to %s", self.session_path)
         except Exception as e:
             self.logger.warning("Failed to save session: %s", e)
+        finally:
+            if tmp_path is not None:
+                with suppress(OSError):
+                    tmp_path.unlink()
 
     def _is_workspace_path_allowed(self, path: Path) -> bool:
         """Check path is inside workspace (when restriction enabled)."""
@@ -425,7 +457,7 @@ class MatrixChannel(BaseChannel):
         kwargs: dict[str, Any] = {"room_id": room_id, "message_type": "m.room.message", "content": content}
 
         if self.config.e2ee_enabled:
-            kwargs["ignore_unverified_devices"] = True
+            kwargs["ignore_unverified_devices"] = not self.config.sas_verification
         response = await self.client.room_send(**kwargs)
         return response
 
@@ -512,7 +544,7 @@ class MatrixChannel(BaseChannel):
     async def send(self, msg: OutboundMessage) -> None:
         """Send outbound content; clear typing for non-progress messages."""
         if not self.client:
-            return
+            raise RuntimeError("Matrix client not connected")
         text = msg.content or ""
         candidates = self._collect_outbound_media_candidates(msg.media)
         relates_to = self._build_thread_relates_to(msg.metadata)
@@ -545,8 +577,11 @@ class MatrixChannel(BaseChannel):
         relates_to = self._build_thread_relates_to(metadata)
 
         if meta.get("_stream_end"):
-            buf = self._stream_bufs.pop(chat_id, None)
-            if not buf or not buf.text:
+            buf = self._stream_bufs.get(chat_id)
+            if not buf:
+                return
+            if not buf.text:
+                self._stream_bufs.pop(chat_id, None)
                 return
 
             await self._stop_typing_keepalive(chat_id, clear_typing=True)
@@ -563,6 +598,7 @@ class MatrixChannel(BaseChannel):
                 thread_relates_to=relates_to,
             )
             await self._send_room_content(chat_id, content)
+            self._stream_bufs.pop(chat_id, None)
             return
 
         buf = self._stream_bufs.get(chat_id)
@@ -630,6 +666,14 @@ class MatrixChannel(BaseChannel):
         sender = str(getattr(event, "sender", "") or "")
         transaction_id = str(getattr(event, "transaction_id", "") or "")
         if not transaction_id or not self._is_sas_sender_allowed(sender):
+            return
+
+        if not self.config.sas_auto_confirm:
+            self.logger.warning(
+                "Matrix SAS verification from %s requires user confirmation; "
+                "auto-accept/confirm is disabled (set sas_auto_confirm=true to opt in)",
+                sender,
+            )
             return
 
         if isinstance(event, KeyVerificationStart):
@@ -777,7 +821,7 @@ class MatrixChannel(BaseChannel):
     def _should_process_message(self, room: MatrixRoom, event: RoomMessage) -> bool:
         """Apply sender and room policy checks."""
         if not self.is_allowed(event.sender):
-            return False
+            return self._is_direct_room(room)
         if self._is_direct_room(room):
             return True
         policy = self.config.group_policy
@@ -885,7 +929,7 @@ class MatrixChannel(BaseChannel):
         )
         token = getattr(self.client, "access_token", None) or self.config.access_token
         headers = {"Authorization": f"Bearer {token}"} if token else None
-        timeout = aiohttp.ClientTimeout(total=None)
+        timeout = aiohttp.ClientTimeout(total=MATRIX_MEDIA_DOWNLOAD_TIMEOUT_S)
 
         try:
             async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
@@ -940,7 +984,7 @@ class MatrixChannel(BaseChannel):
 
         limit_bytes = await self._effective_media_limit_bytes()
         declared = self._event_declared_size_bytes(event)
-        if declared is None or declared > limit_bytes:
+        if declared is not None and declared > limit_bytes:
             return None, _ATTACH_TOO_LARGE.format(filename)
 
         try:
@@ -1007,6 +1051,15 @@ class MatrixChannel(BaseChannel):
             or self._is_pre_startup_event(event)
             or not self._should_process_message(room, event)
         ):
+            return
+        if not self.is_allowed(event.sender):
+            await self._handle_message(
+                sender_id=event.sender,
+                chat_id=room.room_id,
+                content="",
+                metadata=self._base_metadata(room, event),
+                is_dm=True,
+            )
             return
         attachment, marker = await self._fetch_media_attachment(room, event)
         parts: list[str] = []
