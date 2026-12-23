@@ -519,6 +519,43 @@ def _email_pdf_password_configured() -> bool:
     return email_pdf_password_configured()
 
 
+def _reject_pdf_password(config: Any) -> None:
+    """Reject a config carrying the private PDF password."""
+    if contains_pdf_password(config):
+        raise HTTPException(status_code=422, detail="config must not include pdf_password")
+
+
+_RUNTIME_JOB_FIELDS = (
+    "status",
+    "last_run_at",
+    "consecutive_failures",
+    "last_error",
+    "failure_kind",
+    "delivery",
+    "last_verdict",
+    "project_note_id",
+    "paused",
+    "execution_result",
+    "run_history",
+)
+
+
+def _apply_existing_runtime(store, job: "ScheduledResearchJob") -> None:
+    """Guard a create-or-replace POST and keep the existing job's runtime state."""
+    from src.scheduled_research.models import DeliveryStatus, JobStatus
+
+    existing = store.get(job.id)
+    if existing is None:
+        return
+    if existing.status == JobStatus.RUNNING or existing.delivery.status == DeliveryStatus.SENDING:
+        raise HTTPException(
+            status_code=409,
+            detail="a running scheduled run or active delivery cannot be edited; retry after it finishes",
+        )
+    for field in _RUNTIME_JOB_FIELDS:
+        setattr(job, field, getattr(existing, field))
+
+
 # ---------------------------------------------------------------------------
 # Registration
 # ---------------------------------------------------------------------------
@@ -580,8 +617,7 @@ def register_scheduled_routes(
         )
 
         ensure_authorable_job_id(request.id)
-        if contains_pdf_password(request.config):
-            raise HTTPException(status_code=422, detail="config must not include pdf_password")
+        _reject_pdf_password(request.config)
 
         try:
             validate_schedule(request.schedule)
@@ -677,7 +713,9 @@ def register_scheduled_routes(
             protect_pdf=request.protect_pdf,
             project_id=_checked_project_target(request.project_id),
         )
-        _get_scheduled_research_store().upsert(job)
+        store = _get_scheduled_research_store()
+        _apply_existing_runtime(store, job)
+        store.upsert(job)
         return _job_to_response(job)
 
     @app.get(
@@ -792,8 +830,7 @@ def register_scheduled_routes(
 
         timezone = job.timezone if "timezone" not in fields else request.timezone
         config = job.config if "config" not in fields else (request.config or {})
-        if contains_pdf_password(config):
-            raise HTTPException(status_code=422, detail="config must not include pdf_password")
+        _reject_pdf_password(config)
         end_at = job.end_at if "end_at" not in fields else request.end_at
 
         try:
@@ -824,7 +861,7 @@ def register_scheduled_routes(
                     next_run_at = next_due(schedule, now_ms, timezone)
                 except ValueError as exc:
                     raise HTTPException(status_code=422, detail=str(exc)) from exc
-        if end_at is not None and next_run_at > end_at:
+        if end_at is not None and end_at > now_ms and next_run_at > end_at:
             raise HTTPException(
                 status_code=422, detail="the next scheduled run occurs after end_at"
             )
@@ -854,20 +891,23 @@ def register_scheduled_routes(
                 delivery_target_ref = resolved.ref
                 delivery_target_label = resolved.label
             else:
+                raw_edit = False
                 if "delivery_channel" in fields:
                     new_channel = (request.delivery_channel or "").strip()
-                    if (
-                        new_channel != (job.delivery_channel or "")
-                        and "delivery_target" not in fields
-                    ):
-                        delivery_target = None
+                    if new_channel != (job.delivery_channel or ""):
+                        raw_edit = True
+                        if "delivery_target" not in fields:
+                            delivery_target = None
                     delivery_channel = new_channel or None
                 if "delivery_target" in fields:
                     new_target = (request.delivery_target or "").strip()
+                    if new_target != (job.delivery_target or ""):
+                        raw_edit = True
                     delivery_target = new_target or None
                 # A raw channel/target edit supersedes any prior opaque ref.
-                delivery_target_ref = None
-                delivery_target_label = None
+                if "delivery_target_ref" in fields or raw_edit:
+                    delivery_target_ref = None
+                    delivery_target_label = None
                 if delivery_channel is None:
                     delivery_target = None
                 elif delivery_target is None:
@@ -1043,6 +1083,8 @@ def register_scheduled_routes(
         except (PlaybookError, OSError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+        _reject_pdf_password(request.config)
+
         kwargs: Dict[str, Any] = {}
         # An omitted timezone keeps the template's suggestion; an explicit null
         # means UTC. Pydantic collapses both to ``None``, so the distinction has
@@ -1085,7 +1127,9 @@ def register_scheduled_routes(
         job.title = request.title or playbook.name
         job.source_type = "playbook"
         job.playbook_slug = playbook.slug
-        _get_scheduled_research_store().upsert(job)
+        store = _get_scheduled_research_store()
+        _apply_existing_runtime(store, job)
+        store.upsert(job)
         return _job_to_response(job)
 
     # Registered after the static /playbooks routes so "playbooks" is never
