@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime
 import json
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,7 +11,7 @@ import pandas as pd
 import pytest
 
 
-def test_journal_tolerates_blank_fee_cells_and_skipped_corporate_actions(tmp_path):
+def test_journal_tolerates_blank_fee_cells_and_skipped_corporate_actions(tmp_path, caplog):
     from src.personal.study import journal
 
     ths = tmp_path / "ths.csv"
@@ -21,9 +22,11 @@ def test_journal_tolerates_blank_fee_cells_and_skipped_corporate_actions(tmp_pat
         "2026-01-10 09:00:00,600519,贵州茅台,红股入账,10,,,0,0,0\n",
         encoding="utf-8",
     )
-    records = journal(ths)
+    with caplog.at_level(logging.WARNING, logger="src.personal.study"):
+        records = journal(ths)
     assert [r["side"] for r in records] == ["buy", "sell"]
     assert [r["fee"] for r in records] == ["5.1", "185.0"]
+    assert any("1 unmapped" in record.message for record in caplog.records)
 
     em = tmp_path / "em.csv"
     em.write_text(

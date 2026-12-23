@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import gc
 import json
 import os
 import threading
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 import src.run_store.store as store_mod
+import src.run_store.task_store as task_store_mod
 import src.utils.media_decode as media_decode
 from src.entities.ingest import (
     CashFlowIngestError,
@@ -523,3 +525,21 @@ def test_save_base64_data_url_enforces_exact_limit(tmp_path):
         media_decode.save_base64_data_url(
             f"data:image/png;base64,{over}", tmp_path, max_bytes=16
         )
+
+
+def test_task_store_locks_are_shared_while_alive_and_reclaimed_when_idle(tmp_path):
+    first = TaskStore(tmp_path / "run-a")
+    second = TaskStore(tmp_path / "run-a")
+    assert first._lock is second._lock
+    del first
+    third = TaskStore(tmp_path / "run-a")
+    assert third._lock is second._lock
+
+    keys = []
+    for index in range(25):
+        TaskStore(tmp_path / f"run-{index}")
+        keys.append((tmp_path / f"run-{index}" / "tasks").resolve())
+    del second, third
+    gc.collect()
+
+    assert not any(key in task_store_mod._LOCKS for key in keys)

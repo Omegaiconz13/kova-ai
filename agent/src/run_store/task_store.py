@@ -4,23 +4,41 @@ from __future__ import annotations
 
 import threading
 import uuid
+import weakref
 from collections import Counter, defaultdict, deque
 from pathlib import Path
 
 from src.run_store.models import SwarmTask, TaskStatus
 
 
+class _TaskDirLock:
+    """Weak-referenceable RLock so idle task directories can be reclaimed."""
+
+    __slots__ = ("_lock", "__weakref__")
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+
+    def __enter__(self) -> "_TaskDirLock":
+        self._lock.acquire()
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._lock.release()
+
+
 _LOCKS_GUARD = threading.Lock()
-_LOCKS: dict[Path, threading.RLock] = {}
+_LOCKS: weakref.WeakValueDictionary[Path, _TaskDirLock] = weakref.WeakValueDictionary()
 
 
-def _lock_for(tasks_dir: Path) -> threading.RLock:
+def _lock_for(tasks_dir: Path) -> _TaskDirLock:
     """Return the shared lock for one tasks directory."""
     key = tasks_dir.resolve()
     with _LOCKS_GUARD:
         lock = _LOCKS.get(key)
         if lock is None:
-            lock = _LOCKS[key] = threading.RLock()
+            lock = _TaskDirLock()
+            _LOCKS[key] = lock
         return lock
 
 
