@@ -23,6 +23,7 @@ from src.providers.stream_guard import threaded_stream
 COPILOT_TOKEN_ENV = "COPILOT_GITHUB_TOKEN"
 TOKEN_ENV_NAMES = (COPILOT_TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN")
 _SUPPORTED_TOKEN_PREFIXES = ("gho_", "ghu_", "github_pat_")
+_AUTH_STATUS_TIMEOUT_S = 10.0
 
 
 def is_supported_token(token: str) -> bool:
@@ -142,8 +143,13 @@ def get_copilot_auth_status() -> tuple[bool, str]:
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
-    thread.join()
-    return result.get()
+    thread.join(timeout=_AUTH_STATUS_TIMEOUT_S)
+    if thread.is_alive():
+        return False, "Copilot auth status check timed out"
+    try:
+        return result.get_nowait()
+    except queue.Empty:
+        return False, "Copilot auth status check returned no result"
 
 
 @dataclass

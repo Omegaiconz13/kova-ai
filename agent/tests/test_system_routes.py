@@ -129,6 +129,48 @@ def test_readiness_helper_missing_provider(monkeypatch: pytest.MonkeyPatch):
     assert "provider" in reason.lower()
 
 
+def test_ready_runs_provider_readiness_off_the_event_loop(
+    local_client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    seen: list[bool] = []
+
+    def fake_readiness():
+        seen.append(threading.current_thread() is threading.main_thread())
+        return True, "ready"
+
+    monkeypatch.setattr(system_routes, "_provider_readiness", fake_readiness)
+    response = local_client.get("/ready")
+
+    assert response.status_code == 200
+    assert seen == [False]
+
+
+def test_ready_caches_readiness_result_for_a_few_seconds(
+    local_client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    from src.config.accessor import reset_env_config
+    from src.providers import registry, settings
+
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "ollama")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "llama3")
+    reset_env_config()
+    real_capabilities = registry.get_provider_capabilities
+    calls: list[tuple[str, str]] = []
+
+    def counting_capabilities(provider: str, model: str):
+        calls.append((provider, model))
+        return real_capabilities(provider, model)
+
+    monkeypatch.setattr(registry, "get_provider_capabilities", counting_capabilities)
+    try:
+        assert local_client.get("/ready").status_code == 200
+        assert local_client.get("/ready").status_code == 200
+        assert len(calls) == 1
+    finally:
+        reset_env_config()
+
+
 # ---------------------------------------------------------------------------
 # VT-005 — /correlation auth + rate limit + error masking
 # ---------------------------------------------------------------------------

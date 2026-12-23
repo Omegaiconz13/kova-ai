@@ -6,7 +6,9 @@ import asyncio
 import ipaddress
 import os
 import re
+import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -495,3 +497,34 @@ def test_desktop_credential_allowlist_covers_secret_names() -> None:
         if item.get("api_key_env")
     }
     assert secret_names() <= explicit | catalog_keys
+
+
+def test_copilot_auth_status_times_out_instead_of_hanging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from src.providers import copilot_auth
+
+    class SlowCopilotClient:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> "SlowCopilotClient":
+            return self
+
+        async def __aexit__(self, *args: Any) -> bool:
+            return False
+
+        async def get_auth_status(self) -> Any:
+            await asyncio.sleep(1.0)
+            return SimpleNamespace(isAuthenticated=True, statusMessage="ok", login="octocat")
+
+    monkeypatch.setitem(sys.modules, "copilot", SimpleNamespace(CopilotClient=SlowCopilotClient))
+    monkeypatch.setattr(copilot_auth, "_AUTH_STATUS_TIMEOUT_S", 0.05)
+    started = time.monotonic()
+    authenticated, status = copilot_auth.get_copilot_auth_status()
+
+    assert authenticated is False
+    assert "timed out" in status
+    assert time.monotonic() - started < 2.0

@@ -13,7 +13,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
-from typing import Deque, Dict, Optional, Tuple
+from typing import Any, Deque, Dict, Optional, Tuple
 
 from fastapi import (
     BackgroundTasks,
@@ -31,6 +31,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
+_READINESS_CACHE_TTL_S = 5.0
 
 
 # ---------------------------------------------------------------------------
@@ -296,6 +297,20 @@ def register_system_routes(
         """Backward-compatible alias for ``/live`` (legacy monitors)."""
         return _health_payload()
 
+    original_readiness = _provider_readiness
+    readiness_cache: Dict[str, Any] = {"expires_at": 0.0, "result": None}
+
+    async def _readiness_result() -> Tuple[bool, str]:
+        if _provider_readiness is not original_readiness:
+            return await asyncio.to_thread(_provider_readiness)
+        cached = readiness_cache["result"]
+        if cached is not None and time.monotonic() < readiness_cache["expires_at"]:
+            return cached
+        result = await asyncio.to_thread(_provider_readiness)
+        readiness_cache["result"] = result
+        readiness_cache["expires_at"] = time.monotonic() + _READINESS_CACHE_TTL_S
+        return result
+
     @app.get("/ready")
     async def readiness_probe():
         """Readiness: the configured LLM provider looks usable.
@@ -304,7 +319,7 @@ def register_system_routes(
         provider/model/credential is not configured, so orchestrators can hold
         traffic until the agent can actually serve requests.
         """
-        ready, reason = _provider_readiness()
+        ready, reason = await _readiness_result()
         if not ready:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=reason)
         return {
