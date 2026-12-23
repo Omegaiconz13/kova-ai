@@ -161,10 +161,118 @@ class TestRefreshAllSkippedPreservesCache:
         )
 
         assert result["status"] == "ok"
+        assert result["applied"] is False
         assert result["rows"] == 0
         assert result["skipped"]
         assert store.row_count() == 1
         assert [row.strategy_id for row in store.get_rows()] == ["alpha_zoo:prior"]
+
+
+class TestRefreshEmptyOptIn:
+    def test_successful_refresh_reports_applied(self, tmp_path):
+        roots = _file_roots(tmp_path)
+        run_dir = _write_run_fixture(tmp_path / "runs")
+        store = EvidenceStore(tmp_path / "evidence.db")
+
+        result = refresh_evidence(
+            roots=roots,
+            runs=[{"strategy_id": "alpha_zoo:ok", "run_dir": str(run_dir)}],
+            scope="all",
+            evidence_store=store,
+        )
+
+        assert result["status"] == "ok"
+        assert result["applied"] is True
+        assert result["rows"] > 0
+
+    def test_empty_refresh_defaults_to_no_clear(self, tmp_path):
+        roots = _file_roots(tmp_path)
+        store = EvidenceStore(tmp_path / "evidence.db")
+        store.upsert_rows([_valid_row(strategy_id="alpha_zoo:prior")])
+
+        result = refresh_evidence(
+            roots=roots,
+            runs=[],
+            scope="all",
+            evidence_store=store,
+        )
+
+        assert result["status"] == "ok"
+        assert result["applied"] is False
+        assert result["rows"] == 0
+        assert result["skipped"] == []
+        assert store.row_count() == 1
+
+    def test_allow_empty_clears_the_cache(self, tmp_path):
+        roots = _file_roots(tmp_path)
+        store = EvidenceStore(tmp_path / "evidence.db")
+        store.upsert_rows([_valid_row(strategy_id="alpha_zoo:prior")])
+
+        result = refresh_evidence(
+            roots=roots,
+            runs=[],
+            scope="all",
+            allow_empty=True,
+            evidence_store=store,
+        )
+
+        assert result["status"] == "ok"
+        assert result["applied"] is True
+        assert result["runs"] == 0
+        assert result["rows"] == 0
+        assert store.row_count() == 0
+
+    def test_allow_empty_with_all_invalid_entries_clears_and_reports_skips(
+        self, tmp_path
+    ):
+        roots = _file_roots(tmp_path)
+        store = EvidenceStore(tmp_path / "evidence.db")
+        store.upsert_rows([_valid_row(strategy_id="alpha_zoo:prior")])
+
+        result = refresh_evidence(
+            roots=roots,
+            runs=[{"strategy_id": "", "run_dir": str(tmp_path / "runs" / "gone")}],
+            scope="all",
+            allow_empty=True,
+            evidence_store=store,
+        )
+
+        assert result["status"] == "ok"
+        assert result["applied"] is True
+        assert result["runs"] == 1
+        assert result["rows"] == 0
+        assert result["skipped"]
+        assert store.row_count() == 0
+
+    def test_allow_empty_scope_strategies_leaves_other_rows_intact(self, tmp_path):
+        roots = _file_roots(tmp_path)
+        store = EvidenceStore(tmp_path / "evidence.db")
+        store.upsert_rows([_valid_row(strategy_id="alpha_zoo:prior")])
+
+        result = refresh_evidence(
+            roots=roots,
+            runs=[],
+            scope="strategies",
+            allow_empty=True,
+            evidence_store=store,
+        )
+
+        assert result["status"] == "ok"
+        assert result["applied"] is False
+        assert result["rows"] == 0
+        assert store.row_count() == 1
+
+    def test_allow_empty_rejects_non_boolean(self, tmp_path):
+        roots = _file_roots(tmp_path)
+        store = EvidenceStore(tmp_path / "evidence.db")
+
+        with pytest.raises(ValueError, match="allow_empty must be a boolean"):
+            refresh_evidence(
+                roots=roots,
+                runs=[],
+                allow_empty="yes",  # type: ignore[arg-type]
+                evidence_store=store,
+            )
 
 
 class TestCatalogQualityValidation:

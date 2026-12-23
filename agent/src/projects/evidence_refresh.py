@@ -240,6 +240,7 @@ def refresh_evidence(
     manifest_path: str | None = None,
     runs: list | None = None,
     scope: str = "all",
+    allow_empty: bool = False,
     evidence_store=None,
 ) -> dict:
     """Rebuild regime evidence from run artifacts (the agent tool and MCP share it).
@@ -256,17 +257,24 @@ def refresh_evidence(
         runs: Inline run-spec entries; exclusive with *manifest_path*.
         scope: ``"all"`` rebuilds the whole store; ``"strategies"`` replaces only the regime sets
             of strategies that produced rows.
+        allow_empty: Destructive opt-in. When ``False`` (the default), a refresh
+            that produces no rows leaves existing evidence intact. When ``True``
+            with ``scope="all"``, an empty or all-skipped refresh clears the
+            evidence cache. ``scope="strategies"`` still only replaces named
+            strategies, so an empty result clears nothing.
         evidence_store: Store to rebuild; ``None`` uses the default ``EvidenceStore()``.
 
     Returns:
-        The strict envelope ``{status, runs, strategies, rows, skipped}``
-        where ``runs`` counts every supplied entry (processed + skipped) and
-        ``skipped`` merges entry-level skips with harness skips.
+        The strict envelope ``{status, applied, runs, strategies, rows, skipped}``
+        where ``applied`` says whether the store was replaced at all, ``runs``
+        counts every supplied entry (processed + skipped), and ``skipped``
+        merges entry-level skips with harness skips.
 
     Raises:
         ValueError: Operator-facing usage errors (exactly-one rule violated,
             manifest missing/invalid/wrong shape, ``runs`` not an array,
-            ``scope`` other than ``all`` or ``strategies``).
+            ``scope`` other than ``all`` or ``strategies``, ``allow_empty`` not
+            a boolean).
     """
     if manifest_path is not None and runs is not None:
         raise ValueError("provide exactly one of manifest_path or runs, not both")
@@ -286,6 +294,8 @@ def refresh_evidence(
 
     if scope not in {"all", "strategies"}:
         raise ValueError("scope must be all or strategies")
+    if not isinstance(allow_empty, bool):
+        raise ValueError("allow_empty must be a boolean")
     specs, skipped = validate_refresh_entries(entries, roots=roots)
     from .adaptation_workflow import validate_adapted_run
 
@@ -298,12 +308,13 @@ def refresh_evidence(
         else:
             validated.append(spec)
     specs = validated
-    if not specs:
+    if not specs and not allow_empty:
         # Nothing admissible to rebuild from. Do NOT call rebuild_evidence:
         # an empty rebuild clears the store, and wiping the cache because
         # every input entry was invalid would be a destructive surprise.
         return {
             "status": "ok",
+            "applied": False,
             "runs": len(entries),
             "strategies": 0,
             "rows": 0,
@@ -318,7 +329,7 @@ def refresh_evidence(
             specs,
             evidence_store if evidence_store is not None else EvidenceStore(),
             scope=scope,
-            allow_empty=False,
+            allow_empty=allow_empty,
         )
     )
     result["runs"] = len(entries)

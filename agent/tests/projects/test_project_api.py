@@ -79,6 +79,37 @@ def test_errors_map_to_status_codes(client) -> None:
     assert client.get("/api/projects/linked?run_id=../etc").status_code == 422
 
 
+def test_evidence_refresh_requires_allow_empty_to_clear_cache(client) -> None:
+    from src.projects.evidence_models import EvidenceRow
+    from src.projects.evidence_store import EvidenceStore
+
+    store = EvidenceStore(shared.get_store().root / "_evidence" / "evidence.db")
+    store.upsert_rows(
+        [
+            EvidenceRow(
+                strategy_id="alpha_zoo:seed",
+                regime="bear_market",
+                trades_in_regime=3,
+                date_ranges=("2020-01 to 2021-12",),
+                evidence_stage="backtest",
+                provenance="/runs/seed",
+            )
+        ]
+    )
+
+    preserved = client.post("/api/projects/evidence/refresh", json={"runs": []})
+    assert preserved.status_code == 200, preserved.text
+    assert preserved.json()["applied"] is False
+    assert store.row_count() == 1
+
+    cleared = client.post(
+        "/api/projects/evidence/refresh", json={"runs": [], "allow_empty": True}
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["applied"] is True
+    assert store.row_count() == 0
+
+
 def test_writes_reject_cross_site_browsers(client) -> None:
     reply = client.post("/api/projects", json={"name": "x"},
                         headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"})

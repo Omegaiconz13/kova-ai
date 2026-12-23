@@ -669,9 +669,9 @@ def rebuild_evidence(
         allow_empty: Whether an empty row set may replace (clear) the store.
 
     Returns:
-        ``{"status": "ok", "runs", "strategies", "rows", "skipped"}``: number of specs given,
-        number of strategies with rows, rows written, and one ``{"run_dir", "reason"}`` entry per
-        skipped run.
+        ``{"status": "ok", "applied", "runs", "strategies", "rows", "skipped"}``: whether the
+        store was replaced, number of specs given, number of strategies with rows, rows written,
+        and one ``{"run_dir", "reason"}`` entry per skipped run.
 
     Raises:
         ValueError: if *scope* is not ``"all"`` or ``"strategies"``; also propagated from
@@ -742,14 +742,18 @@ def rebuild_evidence(
 
     if not all_rows and not allow_empty:
         written = 0
+        applied = False
     elif scope == "strategies":
         # Replace complete regime sets for successful named runs only. A bad
         # retry cannot erase earlier valid evidence or another strategy's rows.
         written = store.replace_rows(all_rows, strategy_ids=sorted(ok_strategies))
+        applied = bool(ok_strategies)
     else:
         written = store.replace_rows(all_rows)
+        applied = True
     return {
         "status": "ok",
+        "applied": applied,
         "runs": len(runs),
         "strategies": len(ok_strategies),
         "rows": written,
