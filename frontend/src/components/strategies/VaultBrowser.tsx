@@ -58,7 +58,6 @@ export function VaultBrowser({
     language,
     setLanguage,
     status,
-    setStatus,
     reasonCode,
     setReasonCode,
     indicator,
