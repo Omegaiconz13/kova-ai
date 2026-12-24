@@ -10,7 +10,7 @@
 
 import { DataUnavailableError, type BarRange, type DataProvider, type OHLCV, type SymbolDescriptor, type SymbolInfo } from "@luxalgo/vela";
 import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
-import { SYMBOL_CATALOG, symbolMeta } from "@/lib/velaKovaMarket";
+import { SYMBOL_CATALOG, bareSymbol, symbolMeta } from "@/lib/velaKovaMarket";
 import { symbolIconUrl } from "@/lib/velaKovaIcons";
 
 export const KOVA_STATUS_EVENT = "kova:market-status";
@@ -32,6 +32,14 @@ export type KovaMarketStatus = {
 };
 
 let latestStatus: KovaMarketStatus | null = null;
+const lastPriceBySymbol = new Map<string, number>();
+
+/** Last traded price seen for a symbol (from loaded bars or live ticks). */
+export function getKovaLastPrice(symbol: string): number | null {
+  const bare = bareSymbol(symbol);
+  const price = lastPriceBySymbol.get(bare);
+  return price != null && Number.isFinite(price) && price > 0 ? price : null;
+}
 
 export function getKovaStatus(): KovaMarketStatus | null {
   return latestStatus;
@@ -366,6 +374,10 @@ export class KovaMarketProvider implements DataProvider {
         return [];
       }
       const bars = toVelaBars(payload);
+      if (bars.length) {
+        const lastClose = bars[bars.length - 1]!.close;
+        if (Number.isFinite(lastClose) && lastClose > 0) lastPriceBySymbol.set(bareSymbol(symbol), lastClose);
+      }
       if (!bars.length) {
         notifyKovaStatus({
           symbol,
@@ -416,6 +428,12 @@ export class KovaMarketProvider implements DataProvider {
     let pollTimer: number | null = null;
     let wsTimer: number | null = null;
 
+    const deliver = (bar: VelaBar | null) => {
+      if (!bar) return;
+      if (Number.isFinite(bar.close) && bar.close > 0) lastPriceBySymbol.set(bareSymbol(ticker), bar.close);
+      onBar(bar);
+    };
+
     const startPoll = () => {
       if (stopped || pollTimer != null) return;
       const poll = async () => {
@@ -454,7 +472,7 @@ export class KovaMarketProvider implements DataProvider {
               if (!k) return;
               const closed = typeof k.x === "boolean" ? k.x : undefined;
               const bar = barFromParts(numeric(k.t), numeric(k.o), numeric(k.h), numeric(k.l), numeric(k.c), numeric(k.v), closed);
-              if (bar) onBar(bar);
+              deliver(bar);
             } catch {
               /* ignore malformed frame */
             }
@@ -472,7 +490,7 @@ export class KovaMarketProvider implements DataProvider {
               for (const item of message.data) {
                 const closed = typeof item.confirm === "boolean" ? item.confirm : undefined;
                 const bar = barFromParts(numeric(item.start), numeric(item.open), numeric(item.high), numeric(item.low), numeric(item.close), numeric(item.volume), closed);
-                if (bar) onBar(bar);
+                deliver(bar);
               }
             } catch {
               /* ignore malformed frame */
@@ -492,7 +510,7 @@ export class KovaMarketProvider implements DataProvider {
                 if (!Array.isArray(item) || item.length < 6) continue;
                 const closed = item.length > 8 ? item[8] === "1" : undefined;
                 const bar = barFromParts(numeric(item[0]), numeric(item[1]), numeric(item[2]), numeric(item[3]), numeric(item[4]), numeric(item[5]), closed);
-                if (bar) onBar(bar);
+                deliver(bar);
               }
             } catch {
               /* ignore malformed frame */
@@ -512,7 +530,7 @@ export class KovaMarketProvider implements DataProvider {
               const closeTime = numeric(d.T);
               const closed = closeTime > 0 ? closeTime <= Date.now() : undefined;
               const bar = barFromParts(numeric(d.t), numeric(d.o), numeric(d.h), numeric(d.l), numeric(d.c), numeric(d.v), closed);
-              if (bar) onBar(bar);
+              deliver(bar);
             } catch {
               /* ignore malformed frame */
             }

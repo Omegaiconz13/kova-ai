@@ -1,30 +1,30 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Bookmark,
-  ChevronLeft,
-  FastForward,
+  GripVertical,
   LineChart,
   Loader2,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
-  SkipForward,
-  Square,
+  SlidersHorizontal,
+  StepBack,
+  StepForward,
   Trash2,
+  Wallet,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { symbolIconUrl } from "@/lib/velaKovaIcons";
 import {
-  KOVA_STATUS_EVENT,
   KovaMarketProvider,
   dropFormingBars,
-  getKovaStatus,
-  type KovaMarketStatus,
+  getKovaLastPrice,
 } from "@/lib/velaKovaProvider";
 import {
   ReplayTradingEngine,
@@ -42,8 +42,10 @@ import {
 import {
   getActiveRightPanel,
   getMarketsPanel,
+  openActiveRightPanel,
   resetMarketsPanel,
   setMarketsPanel,
+  setPendingAlertPrice,
   setPineRunner,
   subscribeActiveRightPanel,
   subscribeMarketsPanel,
@@ -55,12 +57,11 @@ import {
   PAPER_EVENT,
   bareSymbol,
   formatPrice,
-  isCryptoSymbol,
+  getCachedQuote,
   loadPaperAccount,
   loadQuote,
   placePaperOrder,
   seedQuoteCache,
-  symbolMeta,
 } from "@/lib/velaKovaMarket";
 
 /* Palette: #000000 page · #0B0B0D surfaces · #141418 editor · #232329 borders
@@ -334,17 +335,6 @@ export function MarketsPage() {
     return () => setPineRunner(null);
   }, []);
 
-  // Unified feed status for the chart header (source, delay, failover).
-  const [kovaStatus, setKovaStatus] = useState<KovaMarketStatus | null>(() => getKovaStatus());
-  useEffect(() => {
-    const onStatus = (event: Event) => {
-      const detail = (event as CustomEvent<KovaMarketStatus>).detail;
-      if (detail && typeof detail === "object") setKovaStatus(detail);
-    };
-    window.addEventListener(KOVA_STATUS_EVENT, onStatus);
-    return () => window.removeEventListener(KOVA_STATUS_EVENT, onStatus);
-  }, []);
-
   // Toolbar overlays share one store with the Vela topbar actions.
   const [panel, setPanel] = useState<MarketsPanel>(() => getMarketsPanel());
   useEffect(() => subscribeMarketsPanel(setPanel), []);
@@ -387,6 +377,23 @@ export function MarketsPage() {
   const [replay, setReplay] = useState<VelaReplayUiState | null>(null);
   const [replayStarting, setReplayStarting] = useState(false);
   const [replayError, setReplayError] = useState<string | null>(null);
+  const [replayPaperOpen, setReplayPaperOpen] = useState(false);
+  const [replayScrubOpen, setReplayScrubOpen] = useState(false);
+  const [replayScrubIndex, setReplayScrubIndex] = useState(0);
+  const [favoritesPos, setFavoritesPos] = useState<{ x: number; y: number }>(() => {
+    try {
+      const raw = window.localStorage.getItem("kova_favorites_panel_pos");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
+        if (typeof parsed?.x === "number" && typeof parsed?.y === "number") {
+          return { x: Math.max(0, parsed.x), y: Math.max(0, parsed.y) };
+        }
+      }
+    } catch {
+      /* storage blocked */
+    }
+    return { x: 16, y: 56 };
+  });
 
   const replayEngineRef = useRef<ReplayTradingEngine | null>(null);
   const replayBarsRef = useRef<ReplayBar[]>([]);
@@ -433,6 +440,8 @@ export function MarketsPage() {
 
     setReplayError(null);
     setReplayStatus(null);
+    setReplayPaperOpen(false);
+    setReplayScrubOpen(false);
     const loadBars = async () => {
       const activeSymbol = bareSymbol(chart.getSymbol()) || "BTCUSDT";
       const activeTf = chart.getTimeframe() || "60";
@@ -570,6 +579,7 @@ export function MarketsPage() {
       }
     };
     sync();
+    const offReplay = chart.subscribeReplay(sync);
     const timer = window.setInterval(sync, 250);
 
     return () => {
@@ -579,6 +589,7 @@ export function MarketsPage() {
         window.clearTimeout(retryTimer);
         retryTimer = null;
       }
+      offReplay();
       window.clearInterval(timer);
       window.removeEventListener(KOVA_MARKET_EVENT, onMarketChange);
       chart.stopReplay();
@@ -590,7 +601,7 @@ export function MarketsPage() {
   // Menus close on outside click or Escape. The topbar button itself is exempt
   // so its own click can toggle the menu shut.
   useEffect(() => {
-    if (panel !== "workspaces" && panel !== "templates" && panel !== "indicators") {
+    if (panel !== "workspaces" && panel !== "templates") {
       return;
     }
     const onPointerDown = (event: MouseEvent) => {
@@ -853,6 +864,8 @@ export function MarketsPage() {
 
   const replayStop = () => {
     chartRef.current?.stopReplay();
+    setReplayPaperOpen(false);
+    setReplayScrubOpen(false);
     refreshReplay();
   };
 
@@ -960,6 +973,81 @@ export function MarketsPage() {
   const replayChangeSpeed = (ms: number) => {
     setReplaySpeed(ms);
     if (replay?.playing) chartRef.current?.playReplay(ms);
+  };
+
+  const replayScrubBars = replayBarsRef.current;
+  const replayScrubMax = Math.max(0, replayScrubBars.length - 1);
+  const replayScrubBar = replayScrubBars[Math.min(replayScrubIndex, replayScrubMax)] ?? null;
+  const replayScrubRemaining = replayScrubBar
+    ? replayScrubBars.filter((bar) => bar.time > replayScrubBar.time).length
+    : 0;
+
+  const openReplayScrubber = () => {
+    if (!replayScrubOpen && replayScrubBars.length) {
+      const cursor = replay?.cursorTime ?? null;
+      let index = replayScrubBars.length - 1;
+      if (cursor != null) {
+        const found = replayScrubBars.findIndex((bar) => bar.time >= cursor);
+        if (found >= 0) index = found;
+      }
+      setReplayScrubIndex(Math.max(0, Math.min(replayScrubBars.length - 1, index)));
+    }
+    setReplayScrubOpen((open) => !open);
+  };
+
+  const replayScrubJump = async () => {
+    const chart = chartRef.current;
+    const bar = replayScrubBars[Math.min(replayScrubIndex, replayScrubMax)];
+    if (!chart || !bar) return;
+    const moved = await chart.seekReplay(bar.time);
+    if (!moved) {
+      setReplayStatus("Could not start replay at that bar.");
+      return;
+    }
+    setReplayScrubOpen(false);
+    refreshReplay();
+  };
+
+  const openAlertAtPrice = () => {
+    const bare = bareSymbol(symbol);
+    const price = getKovaLastPrice(bare) ?? getCachedQuote(bare)?.price ?? null;
+    setPendingAlertPrice(price != null && Number.isFinite(price) && price > 0 ? price : null);
+    openActiveRightPanel("alerts");
+  };
+
+  const startFavoritesDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const handle = event.currentTarget;
+    const shell = handle.closest(".kova-chart-shell") as HTMLElement | null;
+    const bounds = shell?.getBoundingClientRect();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const originX = favoritesPos.x;
+    const originY = favoritesPos.y;
+    let next = favoritesPos;
+    handle.setPointerCapture?.(event.pointerId);
+    const onMove = (moveEvent: PointerEvent) => {
+      const maxX = bounds ? Math.max(0, bounds.width - 280) : 1200;
+      const maxY = bounds ? Math.max(0, bounds.height - 120) : 720;
+      next = {
+        x: Math.max(0, Math.min(maxX, originX + moveEvent.clientX - startX)),
+        y: Math.max(0, Math.min(maxY, originY + moveEvent.clientY - startY)),
+      };
+      setFavoritesPos(next);
+    };
+    const onUp = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onUp);
+      try {
+        window.localStorage.setItem("kova_favorites_panel_pos", JSON.stringify(next));
+      } catch {
+        /* storage blocked */
+      }
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onUp);
   };
 
   const cancelReplayOrder = (id: string) => {
@@ -1121,16 +1209,6 @@ export function MarketsPage() {
     setIndicatorStatus(added ? `Added ${item.name} to the chart.` : `Could not add ${item.name} to the chart.`);
   };
 
-  const activeBare = bareSymbol(symbol);
-  const activeKovaStatus =
-    kovaStatus && (kovaStatus.symbol === symbol || bareSymbol(kovaStatus.symbol) === activeBare)
-      ? kovaStatus
-      : null;
-  const activeSourceLabel = activeKovaStatus?.sourceLabel || "Kova Unified";
-  const showSourceBadge =
-    Boolean(activeKovaStatus) ||
-    (Boolean(activeBare) && !isCryptoSymbol(activeBare) && symbolMeta(activeBare).group !== "forex");
-
   return (
     <div
       className="flex min-h-[560px] flex-1 flex-col bg-black"
@@ -1183,7 +1261,7 @@ export function MarketsPage() {
               +
             </button>
           </div>
-          <div className="relative min-h-0 flex-1 bg-black">
+          <div className="kova-chart-shell relative min-h-0 flex-1 bg-black">
             <VelaPineChart
               ref={chartRef}
               symbol={initialActiveTab.symbol}
@@ -1195,38 +1273,15 @@ export function MarketsPage() {
             />
 
             <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
-            {showSourceBadge && (
-              <div className="pointer-events-none absolute left-1/2 top-14 z-20 -translate-x-1/2">
-                <span
-                  role="status"
-                  data-testid="lse-source-badge"
-                  title={`Chart data source: ${activeSourceLabel}`}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#232329] bg-[#0B0B0D] px-2 py-1 text-[11px] font-medium text-[#F5F5F7]"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`inline-block h-1.5 w-1.5 rounded-full ${
-                      activeKovaStatus
-                        ? activeKovaStatus.ok
-                          ? "bg-[#22C55E]"
-                          : "bg-[#F87171]"
-                        : "bg-[#38BDF8]"
-                    }`}
-                  />
-                  {activeSourceLabel}
-                  {activeKovaStatus?.delayMinutes ? (
-                    <span className="rounded bg-[#141418] px-1 py-0.5 text-[10px] font-semibold text-[#F5F5F7]">
-                      Delayed {activeKovaStatus.delayMinutes}m
-                    </span>
-                  ) : null}
-                  {activeKovaStatus?.failover ? (
-                    <span className="rounded bg-[#38BDF8]/15 px-1 py-0.5 text-[10px] font-semibold text-[#38BDF8]">
-                      Failover
-                    </span>
-                  ) : null}
-                </span>
-              </div>
-            )}
+            <button
+              type="button"
+              aria-label="Add alert at current price"
+              title="Add alert"
+              onClick={openAlertAtPrice}
+              className="kova-scale-add pointer-events-auto absolute right-1 top-1/2 z-20 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md border border-[#232329] bg-[#0B0B0D]/95 text-[#8E8E95] shadow-lg transition-colors hover:border-[#38BDF8]/60 hover:text-[#38BDF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
             {chartError && (
               <p
                 role="alert"
@@ -1268,104 +1323,246 @@ export function MarketsPage() {
                   key="replay-bar"
                   role="group"
                   aria-label="Bar replay controls"
-                  initial={{ opacity: 0, y: 4 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 4 }}
-                  transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-                  className="pointer-events-auto absolute left-3 top-14 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-lg border border-[#232329] bg-[#0B0B0D] px-3 py-2 shadow-lg"
+                  exit={{ opacity: 0, y: 8 }}
+                  transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+                  className="pointer-events-auto absolute bottom-10 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2"
                 >
-                  <span className="text-xs font-semibold text-[#F5F5F7]">
-                    Bar replay
-                  </span>
-
-                  {replayStarting ? (
-                    <span className="flex items-center gap-1.5 text-[11px] text-[#8E8E95]">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      Rewinding history…
-                    </span>
-                  ) : replay?.active ? (
-                    <>
-                      <span className="font-mono text-[11px] tabular-nums text-[#8E8E95]">
-                        {formatReplayTime(replay.cursorTime)} · {replay.remaining} left
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <ToolButton
-                          label={replay.playing ? "Pause replay" : "Play replay"}
-                          onClick={replayPlayPause}
-                        >
-                          {replay.playing ? (
-                            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                        </ToolButton>
-                        <ToolButton label="Step one bar forward" onClick={replayStep}>
-                          <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-                        </ToolButton>
-                        <ToolButton label="Step one bar back" onClick={() => void replayBack()}>
-                          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                        </ToolButton>
-                        <ToolButton label="Stop replay" onClick={replayStop}>
-                          <Square className="h-3 w-3" aria-hidden="true" />
-                        </ToolButton>
+                  {replayScrubOpen && replay?.active && (
+                    <motion.div
+                      key="replay-scrubber"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 6 }}
+                      transition={{ duration: 0.14, ease: [0.2, 0, 0, 1] }}
+                      className="w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-[#232329] bg-[#0B0B0D]/95 p-3 shadow-2xl backdrop-blur"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[#F5F5F7]">Replay start bar</span>
+                        <span className="font-mono text-[10.5px] tabular-nums text-[#8E8E95]">
+                          {replayScrubBar ? formatReplayTime(replayScrubBar.time) : "—"}
+                        </span>
                       </div>
-                      <label className="flex items-center gap-1 text-[10px] text-[#8E8E95]">
-                        <FastForward className="h-3 w-3" aria-hidden="true" />
-                        <select
-                          aria-label="Replay speed"
-                          value={replaySpeed}
-                          onChange={(event) => replayChangeSpeed(Number(event.target.value))}
-                          className="rounded border border-[#232329] bg-[#141418] px-1 py-0.5 text-[10px] text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-[#38BDF8]"
-                        >
-                          <option value={400}>0.5×</option>
-                          <option value={800}>1×</option>
-                          <option value={1600}>2×</option>
-                          <option value={3200}>4×</option>
-                        </select>
-                      </label>
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-[11px] text-[#8E8E95]">
-                        {replayError ?? "Replay ended."}
-                      </span>
-                      <ToolButton label="Restart replay" onClick={() => void replayRestart()}>
-                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                      </ToolButton>
-                    </>
+                      <input
+                        type="range"
+                        aria-label="Replay start bar"
+                        min={0}
+                        max={replayScrubMax}
+                        value={Math.min(replayScrubIndex, replayScrubMax)}
+                        onChange={(event) => setReplayScrubIndex(Number(event.target.value))}
+                        onPointerUp={() => void replayScrubJump()}
+                        className="kova-replay-range mt-2 w-full"
+                      />
+                      <div className="mt-1.5 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] tabular-nums text-[#8E8E95]">
+                          {replayScrubRemaining} bars left
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setReplayScrubOpen(false)}
+                            className="rounded-md border border-[#232329] bg-[#141418] px-2 py-1 text-[10.5px] font-medium text-[#8E8E95] transition-colors hover:text-[#F5F5F7]"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void replayScrubJump()}
+                            className="rounded-md bg-[#38BDF8] px-2 py-1 text-[10.5px] font-semibold text-black transition-colors hover:bg-[#7DD3FC]"
+                          >
+                            Jump here
+                          </button>
+                        </div>
+                      </div>
+                    </motion.div>
                   )}
 
-                  <ToolButton
-                    label="Close replay controls"
-                    onClick={() => setMarketsPanel(null)}
-                    className="ms-auto"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </ToolButton>
+                  <div className="kova-replay-strip flex items-center gap-1 rounded-full border border-[#232329] bg-[#0B0B0D]/95 px-2 py-1.5 shadow-2xl backdrop-blur">
+                    {replayStarting ? (
+                      <span className="flex items-center gap-2 px-2 text-[11px] text-[#8E8E95]">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        Rewinding history…
+                      </span>
+                    ) : replay?.active ? (
+                      <>
+                        <div className="flex items-center gap-2 ps-1.5 pe-1">
+                          <span className="kova-replay-live-dot" aria-hidden="true" />
+                          <span className="font-mono text-[11px] font-semibold tabular-nums text-[#F5F5F7]">
+                            {formatReplayTime(replay.cursorTime)}
+                          </span>
+                          <span
+                            className="font-mono text-[10.5px] font-semibold tabular-nums text-[#38BDF8]"
+                            title="Bars left to reveal"
+                          >
+                            {replay.remaining} left
+                          </span>
+                        </div>
+                        <span className="kova-replay-divider" aria-hidden="true" />
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            aria-label="Step one bar back"
+                            title="Step back one bar"
+                            onClick={() => void replayBack()}
+                            className="kova-replay-btn"
+                          >
+                            <StepBack className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={replay.playing ? "Pause replay" : "Play replay"}
+                            title={replay.playing ? "Pause" : "Play"}
+                            onClick={replayPlayPause}
+                            className="kova-replay-btn is-primary"
+                          >
+                            {replay.playing ? (
+                              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Step one bar forward"
+                            title="Step forward one bar"
+                            onClick={replayStep}
+                            className="kova-replay-btn"
+                          >
+                            <StepForward className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                        <span className="kova-replay-divider" aria-hidden="true" />
+                        <select
+                          aria-label="Replay speed"
+                          title="Playback speed"
+                          value={replaySpeed}
+                          onChange={(event) => replayChangeSpeed(Number(event.target.value))}
+                          className="kova-replay-select"
+                        >
+                          <option value={1600}>0.5×</option>
+                          <option value={800}>1×</option>
+                          <option value={400}>2×</option>
+                          <option value={200}>4×</option>
+                          <option value={100}>8×</option>
+                        </select>
+                        <button
+                          type="button"
+                          aria-label="Choose replay start bar"
+                          title="Choose start bar"
+                          aria-pressed={replayScrubOpen}
+                          onClick={openReplayScrubber}
+                          className={cn("kova-replay-btn", replayScrubOpen && "is-active")}
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Exit replay"
+                          title="Exit replay"
+                          onClick={replayStop}
+                          className="kova-replay-btn"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="ps-1.5 text-[11px] text-[#8E8E95]">{replayError ?? "Replay ended."}</span>
+                        <button
+                          type="button"
+                          aria-label="Restart replay"
+                          title="Restart replay"
+                          onClick={() => void replayRestart()}
+                          className="kova-replay-btn"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Exit replay"
+                          title="Exit replay"
+                          onClick={replayStop}
+                          className="kova-replay-btn"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </motion.div>
               )}
 
               {panel === "replay" && replay?.active && (
-                <motion.div
-                  key="replay-trading-card"
-                  role="region"
-                  aria-label="Replay paper trading"
+                <motion.button
+                  key="replay-paper-toggle"
+                  type="button"
+                  aria-label="Replay paper account"
+                  aria-expanded={replayPaperOpen}
+                  title={replayPaperOpen ? "Hide paper account" : "Show paper account"}
                   initial={{ opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 4 }}
                   transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-                  className="pointer-events-auto absolute left-3 top-28 z-20 max-h-[calc(100%-9rem)] w-[310px] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg border border-[#232329] bg-[#0B0B0D] p-3 shadow-lg"
+                  onClick={() => setReplayPaperOpen((open) => !open)}
+                  className={cn(
+                    "pointer-events-auto absolute bottom-10 right-3 z-20 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10.5px] font-semibold shadow-lg backdrop-blur transition-colors",
+                    replayPaperOpen
+                      ? "border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#38BDF8]"
+                      : "border-[#232329] bg-[#0B0B0D]/95 text-[#8E8E95] hover:border-[#3A3A44] hover:text-[#F5F5F7]",
+                  )}
+                >
+                  <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                  Paper
+                  {replayAccount?.position && (
+                    <span
+                      className={cn(
+                        "font-mono tabular-nums",
+                        replayAccount.unrealizedPnl >= 0 ? "text-[#22C55E]" : "text-[#F87171]",
+                      )}
+                    >
+                      {replayAccount.unrealizedPnl >= 0 ? "+" : ""}
+                      {replayAccount.unrealizedPnl.toFixed(2)}
+                    </span>
+                  )}
+                </motion.button>
+              )}
+
+              {panel === "replay" && replay?.active && replayPaperOpen && (
+                <motion.div
+                  key="replay-trading-card"
+                  role="region"
+                  aria-label="Replay paper trading"
+                  initial={{ opacity: 0, x: 8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 8 }}
+                  transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+                  className="pointer-events-auto absolute right-3 top-14 z-20 max-h-[calc(100%-9rem)] w-[310px] max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl border border-[#232329] bg-[#0B0B0D]/95 p-3 shadow-2xl backdrop-blur"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#F5F5F7]">Replay paper account</span>
-                    <button
-                      type="button"
-                      onClick={replayReset}
-                      className="inline-flex items-center gap-1 rounded border border-[#232329] bg-[#141418] px-1.5 py-0.5 text-[10px] font-medium text-[#8E8E95] transition-colors hover:border-[#38BDF8]/60 hover:text-[#F5F5F7]"
-                    >
-                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                      Reset
-                    </button>
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-[#F5F5F7]">
+                      <Wallet className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
+                      Paper account
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={replayReset}
+                        className="inline-flex items-center gap-1 rounded border border-[#232329] bg-[#141418] px-1.5 py-0.5 text-[10px] font-medium text-[#8E8E95] transition-colors hover:border-[#38BDF8]/60 hover:text-[#F5F5F7]"
+                      >
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        Reset
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Close replay paper account"
+                        title="Close"
+                        onClick={() => setReplayPaperOpen(false)}
+                        className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#141418] hover:text-[#F5F5F7]"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="mt-2 grid grid-cols-3 gap-1.5 text-[10px]">
@@ -1795,22 +1992,29 @@ export function MarketsPage() {
                 <motion.div
                   key="indicators-menu"
                   data-kova-menu
-                  role="menu"
-                  aria-label="Favorite indicators"
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 4 }}
+                  role="dialog"
+                  aria-label="Favorite tools"
+                  initial={{ opacity: 0, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.98 }}
                   transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-                  className="pointer-events-auto absolute left-3 top-14 w-[260px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-lg border border-[#232329] bg-[#0B0B0D] shadow-lg"
+                  style={{ left: favoritesPos.x, top: favoritesPos.y }}
+                  className="pointer-events-auto absolute z-40 w-[268px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-[#232329] bg-[#0B0B0D]/95 shadow-2xl backdrop-blur"
                 >
-                  <div className="flex items-center justify-between border-b border-[#232329] px-3 py-2">
-                    <span className="text-xs font-semibold text-[#F5F5F7]">
-                      Favorite indicators
+                  <div
+                    onPointerDown={startFavoritesDrag}
+                    className="flex cursor-grab touch-none select-none items-center justify-between gap-2 border-b border-[#232329] px-2.5 py-2 active:cursor-grabbing"
+                  >
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-[#F5F5F7]">
+                      <GripVertical className="h-3.5 w-3.5 text-[#5E5E66]" aria-hidden="true" />
+                      Favorite tools
+                      <span className="text-[9.5px] font-medium text-[#5E5E66]">drag to move</span>
                     </span>
                     <button
                       type="button"
+                      onPointerDown={(event) => event.stopPropagation()}
                       onClick={() => setMarketsPanel(null)}
-                      aria-label="Close favorite indicators"
+                      aria-label="Close favorite tools"
                       className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#141418] hover:text-[#F5F5F7]"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />

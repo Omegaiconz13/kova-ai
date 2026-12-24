@@ -154,6 +154,19 @@ export type VelaReplayUiState = {
   intervalMs: number;
 };
 
+function readReplayState(workspace: VelaWorkspace | null): VelaReplayUiState | null {
+  if (!workspace) return null;
+  const state = workspace.replay.state;
+  return {
+    active: state.active,
+    playing: state.playing,
+    cursorTime: state.cursorTime,
+    nextTime: state.nextTime,
+    remaining: state.remaining,
+    intervalMs: state.intervalMs,
+  };
+}
+
 function replayIntervalMs(timeframe: string): number {
   const text = String(timeframe || "").trim().toUpperCase();
   if (/^\d+$/.test(text)) return Number(text) * 60_000;
@@ -189,10 +202,16 @@ export type VelaPineChartHandle = {
   getSymbol: () => string;
   /** Active cell requested timeframe code (e.g. `60`, `240`, `D`). */
   getTimeframe: () => string;
-  /** Rewind the active workspace to about 30% of its loaded history. */
-  startReplay: () => Promise<boolean>;
+  /** Enter replay at `from` (epoch ms), or about 70% into loaded history when omitted. */
+  startReplay: (from?: number) => Promise<boolean>;
   /** Current replay state of the active workspace, or null before boot. */
   getReplayState: () => VelaReplayUiState | null;
+  /** Subscribe to replay state changes (start/step/play/pause/end). Returns the unsubscribe. */
+  subscribeReplay: (listener: (state: VelaReplayUiState | null) => void) => () => void;
+  /** Replayable history bounds of the active cell, or null before bars load. */
+  getReplayBounds: () => { first: number; last: number } | null;
+  /** Seek replay to a bar open time (pauses playback). */
+  seekReplay: (from: number) => Promise<boolean>;
   /** Play or pause bar replay; resumes at `intervalMs` ms per bar (default 800). */
   toggleReplayPlay: (intervalMs?: number) => void;
   /** Play replay at a chosen pace in milliseconds per bar. */
@@ -1271,29 +1290,52 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             return "";
           }
         },
-        async startReplay(): Promise<boolean> {
+        async startReplay(from?: number): Promise<boolean> {
           const workspace = workspaceRef.current;
           if (!workspace) return false;
           const bounds = workspace.replay.bounds;
           if (!bounds) return false;
-          // Rewind to roughly 70% of the loaded history so the replay has a
-          // useful run of bars left to reveal.
-          const from = bounds.first + (bounds.last - bounds.first) * 0.7;
-          await workspace.replay.start({ from });
+          // Default to roughly 70% of the loaded history so the replay opens
+          // with a useful run of bars left to reveal; callers can pass an
+          // explicit bar open time (the scrubber does).
+          const startAt = from != null && Number.isFinite(from) ? from : bounds.first + (bounds.last - bounds.first) * 0.7;
+          await workspace.replay.start({ from: startAt });
           return workspace.replay.state.active;
         },
         getReplayState(): VelaReplayUiState | null {
+          return readReplayState(workspaceRef.current);
+        },
+        subscribeReplay(listener: (state: VelaReplayUiState | null) => void): () => void {
           const workspace = workspaceRef.current;
-          if (!workspace) return null;
-          const state = workspace.replay.state;
-          return {
-            active: state.active,
-            playing: state.playing,
-            cursorTime: state.cursorTime,
-            nextTime: state.nextTime,
-            remaining: state.remaining,
-            intervalMs: state.intervalMs,
+          if (!workspace) return () => {};
+          const emit = () => listener(readReplayState(workspace));
+          const offs = [
+            workspace.replay.on("replay:start", emit),
+            workspace.replay.on("replay:step", emit),
+            workspace.replay.on("replay:tick", emit),
+            workspace.replay.on("replay:play", emit),
+            workspace.replay.on("replay:pause", emit),
+            workspace.replay.on("replay:end", emit),
+          ];
+          return () => {
+            for (const off of offs) {
+              try {
+                off();
+              } catch {
+                /* workspace already torn down */
+              }
+            }
           };
+        },
+        getReplayBounds(): { first: number; last: number } | null {
+          const bounds = workspaceRef.current?.replay.bounds;
+          return bounds ? { first: bounds.first, last: bounds.last } : null;
+        },
+        async seekReplay(from: number): Promise<boolean> {
+          const workspace = workspaceRef.current;
+          if (!workspace) return false;
+          await workspace.replay.start({ from });
+          return workspace.replay.state.active;
         },
         toggleReplayPlay(intervalMs = 800): void {
           const replay = workspaceRef.current?.replay;
