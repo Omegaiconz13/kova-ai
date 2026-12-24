@@ -24,7 +24,8 @@ function contrast(a: number[], b: number[]) {
 }
 
 function block(selector: string) {
-  const start = css.indexOf(`  ${selector} {`);
+  const needle = selector === ":root" ? "  :root,\n  .dark {" : `  ${selector} {`;
+  const start = css.indexOf(needle);
   if (start === -1) throw new Error(`missing ${selector} block`);
   return css.slice(start).split("}")[0];
 }

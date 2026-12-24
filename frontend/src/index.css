@@ -5,7 +5,8 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  :root,
+  .dark {
     color-scheme: dark;
 
     /* Kova AI palette — single source of truth (HSL triplets so Tailwind
