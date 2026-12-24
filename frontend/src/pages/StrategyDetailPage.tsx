@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Loader2, Play, RefreshCw, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Loader2, Play, RefreshCw, Sliders, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import {
@@ -327,32 +327,44 @@ export function StrategyDetailPage() {
         </Link>
 
         <header className="mt-4 border-b border-border pb-5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 text-[10px] font-medium text-[#38BDF8]">
-              {t("strategies.optionsOnly")}
-            </span>
-            {platform ? (
-              <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
-                {t(platform.labelKey as never)}
-              </span>
-            ) : null}
-            <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
-              {t(item.riskKey as never)}
-            </span>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 text-[10px] font-medium text-[#38BDF8]">
+                  {t("strategies.optionsOnly")}
+                </span>
+                {platform ? (
+                  <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
+                    {t(platform.labelKey as never)}
+                  </span>
+                ) : null}
+                <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
+                  {t(item.riskKey as never)}
+                </span>
+              </div>
+              <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">
+                {t(item.nameKey as never)}
+              </h1>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t(item.outlookKey as never)} · {t("strategies.legsCount", { count: legs.length })}
+              </p>
+            </div>
+            <Link
+              to="/options"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs transition-colors hover:border-[#38BDF8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <Sliders className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
+              {t("strategies.openInOptionsLab")}
+              <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+            </Link>
           </div>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">
-            {t(item.nameKey as never)}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t(item.outlookKey as never)} · {t("strategies.legsCount", { count: legs.length })}
-          </p>
           <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted-foreground">
             {t(item.descriptionKey as never)}
           </p>
         </header>
 
         <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(19rem,23rem)_minmax(0,1fr)]">
-          <section className="h-fit rounded-xl border border-border bg-card p-4">
+          <section className="h-fit rounded-xl border border-border bg-card p-4 xl:sticky xl:top-4">
             <h2 className="text-sm font-semibold">{t("strategies.configureTitle")}</h2>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               {t("strategies.configureHint")}
@@ -400,7 +412,7 @@ export function StrategyDetailPage() {
                   type="button"
                   onClick={() => void loadLatestPrice()}
                   disabled={priceBusy}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs hover:border-[#38BDF8]/60 disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs transition-colors hover:border-[#38BDF8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
                 >
                   {priceBusy ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -525,7 +537,7 @@ export function StrategyDetailPage() {
                 type="button"
                 onClick={() => void runBacktest()}
                 disabled={!request || loading}
-                className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-40"
+                className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
               >
                 {loading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -538,7 +550,7 @@ export function StrategyDetailPage() {
                 type="button"
                 onClick={() => void startPaperRun()}
                 disabled={!request || paperBusy}
-                className="inline-flex items-center justify-center gap-2 rounded-md border border-border px-4 py-2 text-sm hover:border-[#38BDF8]/60 disabled:opacity-40"
+                className="inline-flex items-center justify-center gap-2 rounded-md border border-border px-4 py-2 text-sm transition-colors hover:border-[#38BDF8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
               >
                 {paperBusy ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
