@@ -756,6 +756,33 @@ def test_build_client_uses_stdio_transport(monkeypatch) -> None:
     assert captured["transport_kwargs"]["args"] == ["demo-server"]
 
 
+def test_build_client_stdio_passes_runtime_env_and_not_backend_secrets(monkeypatch) -> None:
+    captured: dict[str, Any] = {}
+
+    class _DummyClient:
+        pass
+
+    def _fake_stdio_transport(**kwargs: Any) -> object:
+        captured["transport_kwargs"] = kwargs
+        return object()
+
+    monkeypatch.setenv("GEMINI_API_KEY", "backend-secret")
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setattr("src.tools.mcp.StdioTransport", _fake_stdio_transport)
+    monkeypatch.setattr("src.tools.mcp.Client", lambda transport, **kwargs: _DummyClient())
+
+    adapter = MCPServerAdapter(
+        "demo",
+        _make_config(command="uvx", args=["demo-server"], env={"BROKERS_ALPACA_API_KEY": "configured"}),
+    )
+    adapter._build_client()
+
+    env = captured["transport_kwargs"]["env"]
+    assert env["PATH"] == "/usr/bin"
+    assert env["BROKERS_ALPACA_API_KEY"] == "configured"
+    assert "GEMINI_API_KEY" not in env
+
+
 def test_build_client_uses_sse_transport(monkeypatch) -> None:
     captured: dict[str, Any] = {}
 

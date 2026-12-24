@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpRight, ChevronDown, TrendingUp, Globe, Sparkles, Users, UserCircle2, NotebookPen, Landmark, Gem, Search, WalletCards } from "lucide-react";
+import { ChevronDown, ChevronRight, TrendingUp, Globe, BarChart3, Users, UserCircle2, NotebookPen, Landmark, Gem, Search, WalletCards } from "lucide-react";
 import { BrandMark } from "@/components/common/BrandMark";
 
 interface Example {
@@ -44,7 +44,7 @@ const CATEGORIES: Category[] = [
   },
   {
     labelKey: "welcome.categories.researchAnalysis",
-    icon: <Sparkles className="h-4 w-4" />,
+    icon: <BarChart3 className="h-4 w-4" strokeWidth={1.75} />,
     examples: [
       {
         titleKey: "welcome.examples.multiFactorAlpha",
@@ -85,7 +85,7 @@ const CATEGORIES: Category[] = [
     ],
   },
   {
-    labelKey: "welcome.categories.swarmTeams",
+    labelKey: "welcome.categories.deskTeams",
     icon: <Users className="h-4 w-4" />,
     examples: [
       {
@@ -261,18 +261,18 @@ export function WelcomeScreen({ onExample }: Props) {
   const examplesTriggerRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <div className="w-full px-4 pb-14 pt-6 text-start">
-      <BrandMark className="mb-8 h-6 w-6" />
+    <div className="w-full pb-10 pt-2 text-start">
+      <BrandMark className="mb-6 h-5 w-5" />
 
-      <h1 className="font-serif text-[38px] font-normal leading-[1.08] tracking-[-0.025em] sm:text-[52px]">
+      <h1 className="font-serif text-[36px] font-normal leading-[1.08] tracking-[-0.02em] sm:text-[46px]">
         {t(greetingKey as any)}
       </h1>
-      <p className="mt-4 text-base leading-7 text-muted-foreground sm:text-lg">
+      <p className="mt-3 max-w-2xl text-[15px] leading-7 text-muted-foreground">
         {t("welcome.taskSubtitle" as any)}
       </p>
 
-      <div className="mt-10 border-y border-border/70 py-5">
-        <span className="mb-3 block text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <div className="mt-8 border-y border-border/70 py-4">
+        <span className="mb-2 block text-[11px] font-medium text-muted-foreground">
           {t("welcome.quickActions" as any)}
         </span>
         <div
@@ -293,30 +293,30 @@ export function WelcomeScreen({ onExample }: Props) {
                 }}
                 className={
                   isActive
-                    ? "group flex min-h-24 items-center justify-between rounded-xl border border-primary/35 bg-primary/[0.08] px-4 py-3 text-start text-primary shadow-sm transition-all hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                    : "group flex min-h-24 items-center justify-between rounded-xl border border-border/70 bg-card/70 px-4 py-3 text-start transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    ? "group flex h-11 items-center justify-between gap-2 rounded-lg border border-info/40 bg-info/[0.08] px-3 text-start text-[13px] font-medium text-primary !text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:!ring-info/40"
+                    : "group flex h-11 items-center justify-between gap-2 rounded-lg border border-border/80 bg-card px-3 text-start text-[13px] text-foreground/90 transition-colors hover:border-border hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
                 }
               >
-                <span className="flex items-center gap-2 text-sm font-medium">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted/70 text-muted-foreground transition-colors group-hover:text-primary">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span className={isActive ? "text-info" : "text-muted-foreground group-hover:text-foreground"}>
                     {action.icon}
                   </span>
-                  {t(action.titleKey as any)}
+                  <span className="truncate">{t(action.titleKey as any)}</span>
                 </span>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" aria-hidden="true" />
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180" strokeWidth={1.75} aria-hidden="true" />
               </button>
             );
           })}
         </div>
-        <p className="mt-3 text-xs leading-5 text-muted-foreground">
+        <p className="mt-2.5 text-[11px] leading-5 text-muted-foreground">
           {t("welcome.tasks.hint")}
         </p>
       </div>
 
-      <section aria-labelledby="welcome-featured-heading" className="mt-8">
+      <section aria-labelledby="welcome-featured-heading" className="mt-6">
         <h2
           id="welcome-featured-heading"
-          className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground"
+          className="mb-2 text-[11px] font-medium text-muted-foreground"
         >
           {t("welcome.featured" as any)}
         </h2>
@@ -326,10 +326,10 @@ export function WelcomeScreen({ onExample }: Props) {
               <button
                 type="button"
                 onClick={() => onExample(t(example.promptKey as any))}
-                className="group flex w-full flex-col rounded-xl border border-border/70 bg-card/50 p-4 text-start transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="group flex w-full flex-col rounded-lg border border-border/80 bg-card p-3.5 text-start transition-colors hover:border-border hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
               >
-                <span className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground/70">{t(category.labelKey as any)}</span>
-                <span className="mt-1.5 text-sm font-medium leading-6 transition-colors group-hover:text-primary">{t(example.titleKey as any)}</span>
+                <span className="text-[11px] text-muted-foreground">{t(category.labelKey as any)}</span>
+                <span className="mt-1 text-[13px] font-medium leading-5 text-foreground">{t(example.titleKey as any)}</span>
                 <span className="mt-1 text-xs leading-5 text-muted-foreground">{t(example.descKey as any)}</span>
               </button>
             </li>
@@ -337,14 +337,14 @@ export function WelcomeScreen({ onExample }: Props) {
         </ul>
       </section>
 
-      <div className="mt-8">
+      <div className="mt-6">
         <button
           ref={examplesTriggerRef}
           type="button"
           aria-expanded={isExamplesOpen}
           aria-controls="welcome-example-library"
           onClick={() => setIsExamplesOpen((open) => !open)}
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+          className="inline-flex h-8 items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
         >
           <span>{t("welcome.browseAllExamples" as any)}</span>
           <ChevronDown
@@ -363,16 +363,16 @@ export function WelcomeScreen({ onExample }: Props) {
             setIsExamplesOpen(false);
             examplesTriggerRef.current?.focus();
           }}
-          className={`grid text-start transition-[grid-template-rows,opacity] duration-300 ease-out ${
+          className={`grid text-start transition-opacity duration-150 ${
             isExamplesOpen
-              ? "mt-5 grid-rows-[1fr] opacity-100"
+              ? "mt-4 grid-rows-[1fr] opacity-100"
               : "grid-rows-[0fr] opacity-0"
           }`}
         >
           <div className="min-h-0 overflow-hidden">
-            <div className="border-t border-border/70 pt-5">
+            <div className="border-t border-border/70 pt-4">
               <div
-                className="flex flex-wrap gap-1.5"
+                className="flex flex-wrap gap-1"
                 role="tablist"
                 aria-label={t("welcome.browseAllExamples" as any)}
               >
@@ -386,8 +386,8 @@ export function WelcomeScreen({ onExample }: Props) {
                     onClick={() => setActiveCategory(index)}
                     className={
                       index === activeCategory
-                        ? "inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary"
-                        : "inline-flex items-center gap-1.5 rounded-full border border-transparent px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border/60 hover:text-foreground"
+                        ? "inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2.5 text-xs font-medium text-foreground"
+                        : "inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
                     }
                   >
                     {cat.icon}
@@ -395,16 +395,16 @@ export function WelcomeScreen({ onExample }: Props) {
                   </button>
                 ))}
               </div>
-              <div role="tabpanel" className="mt-4 grid gap-2 text-start sm:grid-cols-2">
+              <div role="tabpanel" className="mt-3 grid gap-2 text-start sm:grid-cols-2">
                 {CATEGORIES[activeCategory].examples.map((ex) => (
                   <button
                     key={ex.titleKey}
                     type="button"
                     tabIndex={isExamplesOpen ? 0 : -1}
                     onClick={() => onExample(t(ex.promptKey as any))}
-                    className="block w-full rounded-xl border border-border/60 px-3 py-2.5 text-start transition-colors hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    className="block w-full rounded-lg border border-border/70 px-3 py-2.5 text-start transition-colors hover:border-border hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:!ring-info/40"
                   >
-                    <span className="text-sm font-medium leading-snug text-foreground">{t(ex.titleKey as any)}</span>
+                    <span className="text-[13px] font-medium leading-snug text-foreground">{t(ex.titleKey as any)}</span>
                     <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{t(ex.descKey as any)}</span>
                   </button>
                 ))}

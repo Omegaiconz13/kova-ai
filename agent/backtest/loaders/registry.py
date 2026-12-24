@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import re
 from threading import Lock
-from typing import Any, Type
+from typing import Any, Iterable, Mapping, Type
 
 from backtest.loaders.base import NoAvailableSourceError
 
@@ -58,6 +58,7 @@ VALID_SOURCES: set[str] = {
     "longbridge",
     "mt5",
     "b3_cotahist",
+    "lse",
     "local",
     "auto",
 }
@@ -121,6 +122,7 @@ def _ensure_registered() -> None:
             "backtest.loaders.longbridge",
             "backtest.loaders.mt5_loader",
             "backtest.loaders.b3_cotahist_loader",
+            "backtest.loaders.lse_loader",
             "backtest.loaders.local_loader",
         ]
         import importlib
@@ -149,8 +151,12 @@ def _ensure_registered() -> None:
 # ``BTCIRT`` request into the crypto chain would hand a USDT-quoted series back
 # as if it were Toman — a caliber error of about six orders of magnitude, not a
 # missing-data error. An unreachable Iranian endpoint must be visible.
+# ``lse`` joins for the same reason as ``fmp``: it is an optional key-gated
+# source that no chain names, so an explicit ``source="lse"`` with no
+# ``LSE_API_KEY`` must report the missing key instead of quietly serving Yahoo
+# bars under the LSE provenance the caller asked for.
 _NO_NETWORK_FALLBACK_SOURCES: frozenset[str] = frozenset(
-    {"local", "gildata", "fmp", "nobitex", "wallex", "b3_cotahist"}
+    {"local", "gildata", "fmp", "nobitex", "wallex", "b3_cotahist", "lse"}
 )
 
 
@@ -468,6 +474,7 @@ def additive_caliber_warning(stamps: dict[str, tuple[str, str]]) -> str | None:
 # warn and keep the default chain, so a typo can never silently strip a
 # market of its sources.
 _SOURCE_ORDER_ENV_PREFIX = "MARKET_DATA_ORDER_"
+DISABLED_SOURCES_ENV = "VIBE_TRADING_DISABLED_DATA_SOURCES"
 
 # Snapshot of the chains as written above. refresh_source_order_overrides()
 # restores from here; entries must never leak into FALLBACK_CHAINS by
@@ -492,6 +499,33 @@ def source_order_env_var(market: str) -> str:
     ``"a_share"`` -> ``"MARKET_DATA_ORDER_A_SHARE"``.
     """
     return _SOURCE_ORDER_ENV_PREFIX + market.upper()
+
+
+def parse_disabled_sources(raw: str) -> set[str]:
+    """Parse a comma-separated list of disabled data-source names."""
+    return {
+        token.strip().lower()
+        for token in str(raw or "").split(",")
+        if token.strip()
+    }
+
+
+def disabled_data_sources() -> set[str]:
+    """Return the data sources currently switched off in Settings."""
+    from src.config.accessor import get_env_value
+
+    return parse_disabled_sources(get_env_value(DISABLED_SOURCES_ENV, ""))
+
+
+def is_source_enabled(source: str) -> bool:
+    """Return whether ``source`` is allowed to serve data."""
+    return str(source or "").strip().lower() not in disabled_data_sources()
+
+
+def filter_enabled_sources(sources: Iterable[str]) -> list[str]:
+    """Drop disabled sources while preserving the given priority order."""
+    disabled = disabled_data_sources()
+    return [source for source in sources if str(source).strip().lower() not in disabled]
 
 
 def parse_source_order(raw: str) -> list[str]:
@@ -529,8 +563,12 @@ def get_source_order_override(market: str) -> list[str] | None:
     return override[:] if override is not None else None
 
 
-def refresh_source_order_overrides() -> None:
-    """Apply ``MARKET_DATA_ORDER_*`` env values onto :data:`FALLBACK_CHAINS`.
+def refresh_source_order_overrides(env_values: Mapping[str, str] | None = None) -> None:
+    """Apply source-order overrides and disabled providers to :data:`FALLBACK_CHAINS`.
+
+    ``MARKET_DATA_ORDER_*`` remains a legacy override input; disabled sources
+    (``VIBE_TRADING_DISABLED_DATA_SOURCES``) are removed from every effective
+    chain so automatic routing only considers providers the user enabled.
 
     Snapshot-gated: when the relevant env vars are unchanged since the last
     call, return immediately — an environment with no overrides costs
@@ -547,13 +585,20 @@ def refresh_source_order_overrides() -> None:
     # not at module top, matching the other loaders' accessor usage.
     from src.config.accessor import get_env_value
 
+    def value(key: str) -> str:
+        if env_values is not None:
+            return env_values.get(key, "")
+        return get_env_value(key, "")
+
     snapshot = {
-        source_order_env_var(market): get_env_value(source_order_env_var(market), "")
+        source_order_env_var(market): value(source_order_env_var(market))
         for market in _DEFAULT_CHAINS
     }
+    snapshot[DISABLED_SOURCES_ENV] = value(DISABLED_SOURCES_ENV)
     if snapshot == _LAST_ORDER_ENV_SNAPSHOT:
         return
     _LAST_ORDER_ENV_SNAPSHOT = snapshot
+    disabled = parse_disabled_sources(snapshot[DISABLED_SOURCES_ENV])
 
     for market, default in _DEFAULT_CHAINS.items():
         raw = snapshot[source_order_env_var(market)]
@@ -567,8 +612,9 @@ def refresh_source_order_overrides() -> None:
         if market == "a_share" and sorted(order) == sorted(s for s in default if s != "yahoo"):
             order.insert(order.index("local"), "yahoo")
         if order and is_valid_source_order(market, order):
-            FALLBACK_CHAINS[market] = order[:]
-            _ACTIVE_SOURCE_ORDER_OVERRIDES[market] = order[:]
+            effective = [source for source in order if source not in disabled]
+            FALLBACK_CHAINS[market] = effective
+            _ACTIVE_SOURCE_ORDER_OVERRIDES[market] = effective
             continue
         if order:  # non-empty but invalid — warn, keep default order
             logger.warning(
@@ -578,7 +624,7 @@ def refresh_source_order_overrides() -> None:
                 raw,
                 default,
             )
-        FALLBACK_CHAINS[market] = default[:]
+        FALLBACK_CHAINS[market] = [source for source in default if source not in disabled]
         _ACTIVE_SOURCE_ORDER_OVERRIDES.pop(market, None)
 
 
@@ -604,9 +650,10 @@ def resolve_loader(market: str) -> Any:
     """
     _ensure_registered()
     chain = FALLBACK_CHAINS.get(market, [])
+    disabled = disabled_data_sources()
     tried: list[str] = []
     for name in chain:
-        if name not in LOADER_REGISTRY:
+        if name in disabled or name not in LOADER_REGISTRY:
             continue
         tried.append(name)
         # Issue #50 — some loaders (e.g. Tushare) call into the SDK during
@@ -623,6 +670,36 @@ def resolve_loader(market: str) -> Any:
         f"No available data source for market '{market}'. "
         f"Tried: {tried or chain}. Check network and API token config."
     )
+
+
+#: Next step for an unavailable source that must not degrade to another one.
+_UNAVAILABLE_SOURCE_HINTS: dict[str, str] = {
+    "local": "Check your Data Bridge config "
+    "(~/.vibe-trading/data-bridge/config.yaml) — it must exist and "
+    "list at least one source.",
+    "fmp": "Set FMP_API_KEY.",
+    "gildata": "Enable Gildata market quotes in Settings and configure GILDATA_TOKEN.",
+    "nobitex": "Nobitex's public endpoint was unreachable. It quotes in "
+    "Toman (IRT) and has no substitute — check network access "
+    "to apiv2.nobitex.ir.",
+    "wallex": "Wallex's public endpoint was unreachable. It quotes in "
+    "Toman (TMN) and has no substitute — check network access "
+    "to api.wallex.ir.",
+    "lse": "Set LSE_API_KEY (London Strategic Edge Data 3.0) in "
+    "agent/.env or ~/.vibe-trading/.env, then restart the backend.",
+}
+
+
+def unavailable_source_hint(source: str) -> str:
+    """Return the next step for an unavailable source, or an empty string.
+
+    Args:
+        source: Registered loader name.
+
+    Returns:
+        A sentence naming the setting or package the user must fix.
+    """
+    return _UNAVAILABLE_SOURCE_HINTS.get(source, "")
 
 
 def get_loader_cls_with_fallback(source: str) -> Type[Any]:
@@ -656,19 +733,7 @@ def get_loader_cls_with_fallback(source: str) -> Type[Any]:
     # auto-resolver, so falling back through it would fetch network data the
     # user never asked for and mask a Data Bridge config problem. Fail loudly.
     if source in _NO_NETWORK_FALLBACK_SOURCES:
-        hint = {
-            "local": "Check your Data Bridge config "
-            "(~/.vibe-trading/data-bridge/config.yaml) — it must exist and "
-            "list at least one source.",
-            "fmp": "Set FMP_API_KEY.",
-            "gildata": "Enable Gildata market quotes in Settings and configure GILDATA_TOKEN.",
-            "nobitex": "Nobitex's public endpoint was unreachable. It quotes in "
-            "Toman (IRT) and has no substitute — check network access "
-            "to apiv2.nobitex.ir.",
-            "wallex": "Wallex's public endpoint was unreachable. It quotes in "
-            "Toman (TMN) and has no substitute — check network access "
-            "to api.wallex.ir.",
-        }.get(source, "")
+        hint = unavailable_source_hint(source)
         raise NoAvailableSourceError(
             f"Data source '{source}' is unavailable and does not fall back to a "
             f"network source. {hint}".rstrip()

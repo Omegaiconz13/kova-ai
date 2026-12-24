@@ -609,7 +609,7 @@ def test_save_config_is_owner_only(monkeypatch, tmp_path, module, config) -> Non
     create_calls = [
         (flags, mode)
         for flags, mode in opened
-        if flags & os.O_CREAT and flags & os.O_TRUNC
+        if flags & os.O_CREAT
     ]
     assert create_calls, "save_config must create the file with os.open"
     assert all(mode & 0o777 == 0o600 for _, mode in create_calls)
@@ -624,7 +624,7 @@ def test_save_config_is_owner_only(monkeypatch, tmp_path, module, config) -> Non
     create_calls = [
         (flags, mode)
         for flags, mode in opened
-        if flags & os.O_CREAT and flags & os.O_TRUNC
+        if flags & os.O_CREAT
     ]
     assert create_calls
     assert all(mode & 0o777 == 0o600 for _, mode in create_calls)

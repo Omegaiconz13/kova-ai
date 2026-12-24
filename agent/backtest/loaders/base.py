@@ -195,6 +195,14 @@ class NoAvailableSourceError(Exception):
     """Raised when no data source is available for a given market."""
 
 
+class SourceRefusal(RuntimeError):
+    """A source refused the request with a message written for the user.
+
+    Only these messages may travel into ``_diagnostics``: a raw exception text
+    can carry a path or a credential, so anything else stays in the log.
+    """
+
+
 #: Cache identity of an unadjusted series. The #1541 raw companions of the
 #: tencent / eastmoney / akshare loaders have always been cached under it, so a
 #: raw request reuses those entries and never reads an adjusted one.

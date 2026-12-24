@@ -17,6 +17,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { PortfolioSourceEditor } from "@/components/portfolio/PortfolioSourceEditor";
+import { BrokerAccountsPanel } from "@/components/portfolio/BrokerAccountsPanel";
 import { PortfolioCompatibilityBadge } from "@/components/portfolio/PortfolioCompatibilityBadge";
 import {
   api,
@@ -419,6 +420,7 @@ export function Portfolio() {
         </header>
 
         {error ? <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 p-4 text-sm text-danger"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div> : null}
+        <BrokerAccountsPanel />
         {refreshing && refreshState ? <RefreshProgress state={refreshState} settings={portfolioSettings} /> : null}
         {loading ? <div className="flex h-56 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : null}
 
@@ -538,12 +540,10 @@ function Metric({ label, value, note, warningNote, icon, tone }: { label: string
 /**
  * Coerce a refresh payload into the shape the progress panel renders.
  *
- * Older backends reported per-source progress under `brokers`, and a source
- * entry can arrive as null; both are normalized here so a malformed payload
- * cannot take the page down mid-refresh.
+ * A malformed source must not take the progress panel down mid-refresh.
  */
 function normalizeRefreshState(state: PortfolioRefreshState | null | undefined): PortfolioRefreshState {
-  const candidate = state?.sources ?? state?.brokers;
+  const candidate = state?.sources;
   const sources = candidate && typeof candidate === "object" && !Array.isArray(candidate)
     ? Object.fromEntries(Object.entries(candidate).map(([sourceId, item]) => [
         sourceId,
@@ -554,7 +554,6 @@ function normalizeRefreshState(state: PortfolioRefreshState | null | undefined):
     running: Boolean(state?.running),
     current: typeof state?.current === "string" ? state.current : null,
     sources,
-    brokers: sources,
   };
 }
 

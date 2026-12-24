@@ -32,9 +32,9 @@ from src.product.identity.ledger import IdentityLedger
 from src.product.tool_policy import ToolPolicy
 from src.providers.settings import ModelOptions, ProviderConfig
 from src.session.thread import ThreadLog
-from src.swarm.models import RunStatus
-from src.swarm.store import SwarmStore
-from src.tools import swarm_tool
+from src.run_store.models import RunStatus
+from src.run_store.store import SwarmStore
+from src.tools import desk_tool
 from src.tools.market_data_tool import MarketDataTool
 from src.tools.read_file_tool import ReadFileTool
 
@@ -252,7 +252,7 @@ def test_parallel_blind_batch_capture_ledger_verification_and_session_isolation(
             assert "close\":42" not in payload
             return _call("read_evidence", ids=results[0]["evidence_ids"], fields=["close"])
         assert "delegate" not in names
-        assert not names & {"spawn_agent", "run_swarm", "bash", "remember"}
+        assert not names & {"spawn_agent", "run_desk", "bash", "remember"}
         assert result is None or result.startswith("[E")
         if result is None:
             child_prompts.append(messages[-1]["content"])
@@ -303,7 +303,7 @@ def test_start_returns_before_model_and_cross_store_cancel_wins(sandbox, monkeyp
         assert started.wait(4)
         assert lead.read_desk_run(run_id).status == "running"
         if via_session:
-            from src.swarm.runtime import cancel_runs_for_session
+            from src.run_store.runtime import cancel_runs_for_session
 
             assert cancel_runs_for_session("owner") == 1
             assert cancel_runs_for_session("owner") == 0
@@ -409,7 +409,7 @@ def test_desk_seats_inherit_user_identity_but_cannot_seed_symbols_from_assignmen
     assert replayed == ["AAPL.US"]
 
 
-@pytest.mark.parametrize("tool_type", [swarm_tool.RunDeskTool, swarm_tool.SwarmTool])
+@pytest.mark.parametrize("tool_type", [desk_tool.RunDeskTool])
 def test_chat_desk_inherits_same_batch_identity(sandbox, monkeypatch, tmp_path, tool_type):
     class Resolver(BaseTool):
         name = "search_symbol"
@@ -483,7 +483,7 @@ def test_chat_desk_inherits_same_batch_identity(sandbox, monkeypatch, tmp_path, 
     registry.register(Resolver())
     registry.register(tool_type())
     host = AgentRuntime(registry=registry, llm=SimpleNamespace(stream_chat=host_chat), system_prompt="Chat host")
-    launch = swarm_tool.start_desk_from_request
+    launch = desk_tool.start_desk_from_request
     received = []
 
     def capture_launch(*args, identity_snapshot, **kwargs):
@@ -498,7 +498,7 @@ def test_chat_desk_inherits_same_batch_identity(sandbox, monkeypatch, tmp_path, 
         identity_snapshot["records"][0]["candidates"][0]["source"] = "fixture"
         return launch(*args, identity_snapshot=identity_snapshot, **kwargs)
 
-    monkeypatch.setattr(swarm_tool, "start_desk_from_request", capture_launch)
+    monkeypatch.setattr(desk_tool, "start_desk_from_request", capture_launch)
     result = host.run("Research Apple", session_id="chat-desk")
     assert result["status"] == "success", result
     assert receipt["status"] == "pending", receipt
@@ -1277,7 +1277,7 @@ def test_primary_conversation_can_answer_while_desk_is_blocked(sandbox, monkeypa
     from src.config.accessor import get_env_config
     from src.product.resources.memory import WorkspaceMemory
     from src.product.tool_policy import ToolPolicy
-    from src.swarm.runtime import cancel_runs_for_session
+    from src.run_store.runtime import cancel_runs_for_session
 
     started, release = Event(), Event()
 
@@ -1688,7 +1688,7 @@ def test_report_can_use_child_observation_that_survived_request_compaction(
 def test_failed_request_presentation_is_never_committed(sandbox):
     from src.product.tool_policy import ToolPolicy
     from src.config.accessor import get_env_config
-    from src.swarm.node import NodeStop
+    from src.run_store.node import NodeStop
 
     class Broken(ScriptedWire):
         def _reply(self, *args, **kwargs):
@@ -1819,8 +1819,8 @@ from pathlib import Path
 from src.desk import lead
 from src.desk.lead_budget import RunAccounting, RunBudget
 from src.desk.model_client import _InputCalibration
-from src.swarm.models import RunStatus, SwarmRun
-from src.swarm.store import SwarmStore
+from src.run_store.models import RunStatus, SwarmRun
+from src.run_store.store import SwarmStore
 
 root, state = sys.argv[1:]
 store = SwarmStore(Path(root))
@@ -1911,7 +1911,7 @@ def test_desk_sse_drains_finished_event_before_publishing_done(sandbox, monkeypa
     import api_server
     from fastapi.testclient import TestClient
 
-    from src.api import swarm_routes
+    from src.api import desk_run_routes
 
     before_commit, release_commit = Event(), Event()
     atomic_write = SwarmStore._atomic_write
@@ -1923,14 +1923,14 @@ def test_desk_sse_drains_finished_event_before_publishing_done(sandbox, monkeypa
         atomic_write(store, path, text)
 
     monkeypatch.setattr(SwarmStore, "_atomic_write", write)
-    monkeypatch.setattr(swarm_routes, "_get_swarm_store", lambda: sandbox)
+    monkeypatch.setattr(desk_run_routes, "_get_run_store", lambda: sandbox)
     monkeypatch.setattr(api_server, "_API_KEY", "")
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
     _provider(monkeypatch, lambda *_: _answer("Report body."))
     run_id = lead.start_desk_run(_playbook(), as_of=None, budget=lead.RunBudget())
 
     def get_events():
-        return TestClient(api_server.app, client=("127.0.0.1", 50000)).get(f"/swarm/runs/{run_id}/events")
+        return TestClient(api_server.app, client=("127.0.0.1", 50000)).get(f"/api/desk/runs/{run_id}/events")
 
     with ThreadPoolExecutor(1) as worker:
         reply = worker.submit(get_events)
@@ -2022,9 +2022,9 @@ def test_api_lifespan_recovers_orphaned_lead_before_the_first_request(sandbox, m
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from src.api.swarm_routes import register_swarm_routes
-    from src.swarm.models import SwarmRun
-    from src.swarm import store as swarm_store
+    from src.api.desk_run_routes import register_desk_run_routes
+    from src.run_store.models import SwarmRun
+    from src.run_store import store as swarm_store
 
     run = SwarmRun(id="startup-orphan", kind="desk", created_at=lead._now(), preset_name="fixture")
     with ExitStack() as lease:
@@ -2032,7 +2032,7 @@ def test_api_lifespan_recovers_orphaned_lead_before_the_first_request(sandbox, m
     monkeypatch.setattr(swarm_store, "swarm_runs_root", lambda: sandbox.base_dir)
     monkeypatch.setitem(sys.modules, "api_server", sys.modules[__name__])
     app = FastAPI()
-    register_swarm_routes(app, require_auth=lambda: None, require_event_stream_auth=lambda: None)
+    register_desk_run_routes(app, require_auth=lambda: None, require_event_stream_auth=lambda: None)
     assert sandbox.load_run(run.id).status is RunStatus.pending
     with TestClient(app):
         assert sandbox.load_run(run.id).status is RunStatus.failed
@@ -2127,7 +2127,7 @@ def test_read_projection_exposes_verified_fields_and_quality_independently(sandb
 def test_r6_recovery_requires_atomic_staging_and_honors_cancel(sandbox, cancelled):
     from contextlib import ExitStack
 
-    from src.swarm.models import SwarmRun
+    from src.run_store.models import SwarmRun
 
     run = SwarmRun(id="report-window", kind="desk", created_at=lead._now(), preset_name="builtin/fixture")
     with ExitStack() as lease:
@@ -2233,7 +2233,7 @@ def test_hard_bound_rejects_second_child_in_the_r5_120_over_100_scenario():
 
 def test_r6_attempt_projection_ignores_an_old_worker_finishing_after_retry():
     from src.desk.lead_attempts import latest_attempts
-    from src.swarm.models import SwarmEvent
+    from src.run_store.models import SwarmEvent
 
     def event(attempt, generation, status):
         return SwarmEvent(
@@ -2609,3 +2609,23 @@ def test_user_graph_batches_before_and_after_a_sealed_group(sandbox, monkeypatch
     view = _await_finish(sandbox, run_id)
     assert view.status == "complete", view.error
     assert not batches and not view.missing_steps
+
+
+@pytest.mark.parametrize("tokens, expected_calls", [(10, 0), (100_000, 1)])
+def test_node_override_controls_transport(sandbox, monkeypatch, tokens, expected_calls):
+    calls = []
+
+    def script(messages, tools):
+        if not messages[0]["content"].startswith("You are the lead"):
+            calls.append(messages)
+            return _answer("Reviewed the supplied evidence.")
+        if not _tool_message(messages):
+            return _call("delegate", steps=["review"], blind=False)
+        return _answer("Review complete.")
+
+    _provider(monkeypatch, script)
+    seat = replace(_step("review"), budget_override=Allocation(tokens=tokens), budget_node="review")
+    run_id = lead.start_desk_run(_playbook(seat), as_of=None, budget=lead.RunBudget())
+    view = _await_finish(sandbox, run_id)
+    assert view.subtasks
+    assert len(calls) == expected_calls

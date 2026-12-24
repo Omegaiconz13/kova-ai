@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, MemoryRouter, Route, Routes, RouterProvider } from "react-router";
 import i18n from "@/i18n";
 import { Projects } from "@/pages/Projects";
@@ -201,7 +201,7 @@ describe("S3 frontend B regressions", () => {
     expect(screen.getByText("Recovered content")).toBeInTheDocument();
   });
 
-  it("L78: repositions the sessions drawer beside the expanded sidebar", async () => {
+  it("L78: keeps the sessions drawer beside the rail and shows history inline once the sidebar expands", async () => {
     window.localStorage.setItem("qa-sidebar", "collapsed");
     apiMock.listSessions.mockResolvedValue([{ session_id: "session-1", title: "Session one" }]);
 
@@ -218,12 +218,15 @@ describe("S3 frontend B regressions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sessions" }));
     expect(await screen.findByText("Session one")).toBeInTheDocument();
     const drawer = document.getElementById("sidebar-sessions")!;
-    expect(drawer).toHaveClass("start-12");
-    expect(drawer).not.toHaveClass("md:start-64");
+    expect(drawer).toHaveClass("start-[60px]");
+    expect(drawer).not.toHaveClass("md:start-[260px]");
 
-    fireEvent.click(screen.getByTitle("Expand"));
-    expect(screen.getByRole("complementary", { name: "Vibe-Trading sidebar" })).toHaveClass("w-64");
-    expect(drawer).toHaveClass("md:start-64");
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    const sidebar = screen.getByRole("complementary", { name: "Kova AI sidebar" });
+    expect(sidebar).toHaveClass("w-64");
+    expect(sidebar).toHaveAttribute("data-nav-mode", "pinned");
+    expect(sidebar.querySelector("#sidebar-sessions")).not.toBeNull();
+    expect(within(sidebar).getByText("Session one")).toBeInTheDocument();
   }, 60_000);
 
   it("L79: keeps each in-flight archive button disabled while another project's request finishes", async () => {

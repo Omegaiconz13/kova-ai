@@ -531,13 +531,16 @@
     "menu": "기능 둘러보기",
     "close": "기능 메뉴 닫기",
     "groups": {
+      "trade": "Trade",
       "research": "일상 리서치",
-      "analysis": "전문 분석",
-      "automation": "자동화 및 설정"
+      "system": "System"
     },
     "howTo": "{{feature}} 사용 방법",
     "startResearch": "리서치 도우미로 시작하기",
     "descriptions": {
+      "journal": "모든 거래를 기록하고 우위를 점검하며 행동 습관을 찾습니다.",
+      "edgeLab": "셋업을 확률로 검증하고 그 수치로 프롭펌 챌린지를 평가합니다.",
+      "markets": "암호화폐, 미국 주식, FX의 TradingView 실시간 차트.",
       "agent": "리서치 질문이나 검증할 전략을 자연어로 설명하세요.",
       "reports": "완료된 백테스트를 확인하고 비교합니다.",
       "portfolio": "연결된 계좌의 잔고와 보유 자산을 모아 봅니다.",
@@ -549,9 +552,16 @@
       "settings": "모델, 데이터 소스, 브로커 연결을 설정합니다.",
       "paperTrading": "가상 자금으로 일별 거래를 테스트합니다. 증권사에 주문을 보내지 않습니다.",
       "projects": "가설, 전략, 팩터, 노트를 근거가 되는 실행 결과와 함께 보관합니다.",
-      "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다."
+      "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다.",
+      "desk": "Run a multi-step research playbook and follow its progress.",
+      "accounts": "Holdings, paper trades, personal strategy and trading runtime status.",
+      "quantLab": "Edge statistics, prop-firm simulation, robustness tests, factors and correlations.",
+      "strategies": "Prebuilt strategies, backtests and paper runs by market and platform."
     },
     "instructions": {
+      "journal": "거래를 기록하거나 CSV를 가져온 뒤 달력에서 날짜를 골라 메모를 쓰고 Kova AI에 회고를 요청하세요.",
+      "edgeLab": "질문을 고르고 조건을 설정한 뒤 모든 수치에서 표본 크기를 확인하세요. 여기서 미래를 예측하지 않습니다.",
+      "markets": "종목 칩을 선택하면 차트가 바뀝니다. 티커 테이프는 관심 목록입니다. 차트는 시장 데이터일 뿐 투자 조언이 아닙니다.",
       "reports": "먼저 도우미에게 전략 백테스트를 요청한 후 여기에서 결과를 엽니다. 대화에서 생성한 PDF 등은 원래 대화에서 다운로드하세요.",
       "portfolio": "계좌 소스를 추가하고 활성화한 후 보유 자산을 새로 고칩니다. 이 페이지는 계좌 정보를 읽기 전용으로 요약합니다.",
       "alphaZoo": "팩터 정의를 읽고 시장과 날짜 범위를 선택하여 평가하거나 비교하세요. 후보 신호는 백테스트로 검증하세요.",
@@ -562,10 +572,17 @@
       "settings": "먼저 모델을 설정하세요. 필요에 따라 데이터 소스나 브로커 연결을 추가하면 됩니다. 공개 시장 리서치에는 브로커 계좌가 필요하지 않습니다.",
       "paperTrading": "활성화하면 매일 마감 약 30분 후 정산하며 이상 시에만 AI가 진단합니다.",
       "projects": "프로젝트를 만들거나, 리서치 어시스턴트가 연구를 저장할 때 만들도록 두세요. 프로젝트를 열면 아이디어와 노트를 추가하고 노트 수정본을 비교·내보낼 수 있습니다. 대화 위 막대에서 대화에 프로젝트를 연결합니다.",
-      "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다."
+      "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다.",
+      "desk": "Describe the research goal and start a playbook. Open a run to follow each step and read its report.",
+      "accounts": "Use the tabs to move between connected holdings, simulated paper accounts, your learned strategy and live runtime status.",
+      "quantLab": "Use the tabs to test a setup, simulate a challenge, check robustness, browse factors and compare correlations.",
+      "strategies": "Pick a platform, open a prebuilt strategy, set the underlying and model inputs, then run a backtest or start a paper run. Options presets work on options markets only."
     }
   },
   "layout": {
+    "journal": "거래 일지",
+    "edgeLab": "엣지 랩",
+    "markets": "실시간 시장",
     "home": "홈",
     "agent": "리서치 도우미",
     "runtime": "거래 상태",
@@ -589,13 +606,17 @@
     "collapse": "접기",
     "expand": "펼치기",
     "skipToMain": "본문으로 건너뛰기",
-    "sidebar": "Vibe-Trading 사이드바",
+    "sidebar": "Kova AI 사이드바",
     "mainNavigation": "주 내비게이션",
     "about": "소개",
     "sessionsLoadFailed": "대화를 불러올 수 없습니다.",
     "paperTrading": "모의 거래",
     "projects": "리서치 프로젝트",
-    "researchLab": "리서치 실험실"
+    "researchLab": "리서치 실험실",
+    "desk": "Desk",
+    "accounts": "Accounts",
+    "quantLab": "Quant Lab",
+    "strategies": "Strategies"
   },
   "projects": {
     "title": "리서치 프로젝트",
@@ -1094,7 +1115,7 @@
     "categories": {
       "multiMarketBacktest": "A주 백테스트",
       "researchAnalysis": "리서치 & 분석",
-      "swarmTeams": "리서치 데스크",
+      "deskTeams": "리서치 데스크",
       "docWebResearch": "문서 & 웹 리서치",
       "tradeJournal": "매매 일지",
       "tradingConnectors": "트레이딩 커넥터",
@@ -1114,7 +1135,7 @@
       "optionsGreeksDesc": "옵션 가격을 계산하고 주가·시간·변동성 변화에 얼마나 민감한지(Greeks) 확인",
       "valueCommittee": "가치투자 위원회",
       "valueCommitteeDesc": "Buffett / Munger / Duan Yongping / Li Lu 네 관점으로 한 종목 토론",
-      "valueCommitteePrompt": "run_swarm으로 value_investing_committee 프리셋을 사용해 Tencent (00700.HK)를 분석하세요: Buffett은 moat와 가격, Munger는 역발상, Duan Yongping은 사업과 경영진, Li Lu는 10년 확실성을 평가하고 의장이 합의점과 모순을 종합하세요",
+      "valueCommitteePrompt": "run_desk으로 value_investing_committee 프리셋을 사용해 Tencent (00700.HK)를 분석하세요: Buffett은 moat와 가격, Munger는 역발상, Duan Yongping은 사업과 경영진, Li Lu는 10년 확실성을 평가하고 의장이 합의점과 모순을 종합하세요",
       "bottleneckHunter": "공급망 병목 헌터",
       "bottleneckHunterDesc": "큰 흐름에 꼭 필요한 소규모 공급업체를 찾고 아직 저평가되어 있는지 확인",
       "bottleneckHunterPrompt": "bottleneck-hunter 스킬을 사용해 AI 인프라(광통신 / 레이저 / InP 기판)의 Layer 2/3 공급망 병목 기회를 찾고, 각 병목을 점수화한 뒤 밸류에이션 게이트를 통과하는 후보 기업을 나열하세요",
@@ -1262,7 +1283,7 @@
     "clearApiKey": "저장된 API 키 삭제",
     "channels": {
       "title": "IM 채널",
-      "description": "채팅 어댑터를 Web UI와 CLI가 사용하는 동일한 Vibe-Trading 세션 런타임에 연결합니다.",
+      "description": "채팅 어댑터를 Web UI와 CLI가 사용하는 동일한 Kova AI 세션 런타임에 연결합니다.",
       "runtime": "런타임",
       "running": "실행 중",
       "stopped": "중지됨",
@@ -1324,7 +1345,10 @@
         "sdkMissing": "런타임 SDK가 설치되지 않음 — {{hint}}",
         "sdkMissingNoHint": "런타임 SDK가 설치되어 있지 않습니다. 설정은 가능하지만 시작하지 못할 수 있습니다.",
         "noFields": "이 채널에는 구성할 수 있는 필드가 없습니다.",
-        "loadFailed": "채널 설정을 불러오지 못했습니다."
+        "loadFailed": "채널 설정을 불러오지 못했습니다.",
+        "behavior": "동작",
+        "advanced": "고급",
+        "close": "닫기"
       },
       "fields": {
         "dingtalk": {
@@ -1775,7 +1799,7 @@
           "step3": "위의 IMAP/SMTP 자격 증명을 입력하고 보낸 사람 주소를 설정한 뒤, 본인 주소를 ‘허용 발신자’에 추가합니다.",
           "step4": "‘연결 테스트’를 클릭합니다. IMAP 로그인, 메일함 폴더, SMTP 로그인을 차례로 점검합니다.",
           "step5": "‘동의 승인’을 체크하고 채널을 활성화하면 DKIM/SPF 검증을 통과한 발신자에게 자동 답장이 전달됩니다.",
-          "docsLabel": "Vibe-Trading 문서 열기"
+          "docsLabel": "Kova AI 문서 열기"
         },
         "websocket": {
           "title": "WebSocket 설정 가이드",
@@ -1785,7 +1809,7 @@
           "step3": "클라이언트는 ws://host:port/path?client_id=...&token=... 으로 연결합니다.",
           "step4": "채널 실행 중에 저장하면 서버가 핫 스왑됩니다. 연결된 클라이언트(이 웹 UI 채팅 포함)는 잠시 끊겼다가 자동으로 다시 연결됩니다.",
           "step5": "‘연결 테스트’를 클릭하면 SSL 인증서/키 자료와 주소 사용 가능 여부를 로컬에서 검증합니다.",
-          "docsLabel": "Vibe-Trading 문서 열기"
+          "docsLabel": "Kova AI 문서 열기"
         },
         "feishu": {
           "title": "Feishu / Lark 봇 설정 가이드",
@@ -1807,7 +1831,13 @@
           "step5": "여기에 토큰을 붙여넣고 '연결 테스트'를 클릭한 다음 채널을 사용 설정하세요.",
           "docsLabel": "Discord 개발자 문서 열기"
         }
-      }
+      },
+      "searchPlaceholder": "Search channels",
+      "activeOnly": "Active only",
+      "allChannels": "All channels",
+      "visibleCount": "{{visible}} of {{total}} channels",
+      "noMatches": "No channels match this filter.",
+      "configure": "구성"
     },
     "generation": "생성 설정",
     "dataSourceSettings": "데이터 소스 설정",
@@ -1886,11 +1916,38 @@
     "apiKey": "API 키",
     "tushareTokenDesc": "중국 A주·선물·펀드·거시 데이터에 사용됩니다. 설정하지 않으면 가능한 경우 AKShare로 대체됩니다.",
     "gildataTokenDesc": "선택적 Gildata 데이터: A주 수정 일봉, 홍콩 주식·지수의 원시 시세, 장외 펀드 순자산가치, 중국 거시경제·공시·리서치 도구.",
+    "lseApiKey": "London Strategic Edge API 키",
+    "clearLseApiKey": "저장된 LSE API 키 삭제",
+    "lseApiKeyDesc": "선택 사항: London Strategic Edge Data(lse-data)로 OHLCV 캔들, 거시 시계열, 옵션 체인을 가져옵니다. 유료 피드(CME Globex, Nasdaq TotalView)는 상위 요금제가 필요합니다.",
+    "lseSdkMissing": "lse-data 패키지가 설치되지 않았습니다. 실행: pip install \"lse-data[frames]\"",
     "timeDisplay": {
       "title": "시간 표시",
       "description": "분봉 시간에는 거래소의 시간대가 포함됩니다. 내 시간대 또는 거래소 시간으로 표시할 수 있습니다. 일봉은 항상 거래일 날짜를 표시합니다.",
       "local": "내 시간대({{zone}})",
       "exchange": "거래소 시간"
+    },
+    "tabs": {
+      "label": "Settings sections",
+      "models": "Models & AI",
+      "data": "Data & Markets",
+      "channels": "Channels",
+      "system": "System & Storage"
+    },
+    "chartsDataTag": "For Charts",
+    "dataProviders": {
+      "title": "데이터 공급자",
+      "description": "공급자를 켜거나 끕니다. 활성화된 공급자는 자동으로 순서대로 시도되며, 사용할 수 없거나 실패하면 다음 작동하는 공급자로 넘어갑니다.",
+      "keysHint": "아래에 API 키 또는 토큰을 입력하고 저장을 클릭하세요. 저장된 키는 이 기기에 보관되며 다시 표시되지 않습니다.",
+      "keyedGroup": "키가 필요한 공급자",
+      "builtInGroup": "기본 제공 공급자",
+      "toggle": "{{name}} 켜기 또는 끄기",
+      "statusReady": "준비됨",
+      "statusNeedsKey": "API 키 필요",
+      "statusNotConfigured": "구성되지 않음",
+      "automaticDescription": "우선순위는 활성화된 공급자와 최근 상태를 기준으로 자동 계산됩니다. 비활성화된 공급자는 사용되지 않으며 명시적 소스 요청은 고정됩니다.",
+      "showOrder": "시장별 대체 순서 보기",
+      "hideOrder": "대체 순서 숨기기",
+      "noEnabledProviders": "이 시장에 활성화된 공급자가 없습니다."
     }
   },
   "agent": {
@@ -1973,9 +2030,9 @@
     "haltConnector": "커넥터 중지",
     "moreOptions": "추가 옵션",
     "researchGoal": "리서치 목표",
-    "agentSwarm": "리서치 데스크",
+    "agentDesk": "리서치 데스크",
     "attachmentChip": "첨부 파일",
-    "swarmModeChip": "리서치 데스크 모드",
+    "deskModeChip": "리서치 데스크 모드",
     "goalModeChip": "리서치 목표",
     "continueGoalMessage": "리서치 목표 계속: {{goal}}",
     "loadEarlier": "이전 메시지 불러오기",
@@ -2549,6 +2606,13 @@
     "sourceCode": "소스 코드",
     "viewSource": "소스 보기 ({{lines}}줄)",
     "noSource": "(소스 없음)",
+    "simulateCosts": "거래 비용 모의 계산",
+    "costCapital": "초기 자금(현지 통화)",
+    "costBorrow": "연간 대차 수수료율(%)",
+    "costReplay": "IR이 가장 높은 팩터의 표본 내 일별 재현",
+    "costGross": "총수익률",
+    "costNet": "순수익률",
+    "costCapped": "거래량 제한 주문 수",
     "benchRunner": "벤치마크 러너",
     "scoreZoo": "유니버스에서 Zoo 스코어링",
     "scoreDesc": "선택한 Zoo의 모든 Alpha에 대해 선택한 유니버스와 기간에 걸쳐 IC / IR을 계산하고, 생존 / 반전 / 죽음으로 분류합니다.",
@@ -2691,12 +2755,6 @@
     "windowReturns": "구간별 수익률",
     "tradeNumber": "거래 번호"
   },
-  "thinking": {
-    "processing": "처리 중",
-    "running": "실행 중",
-    "done": "완료",
-    "steps": "{{count}}단계"
-  },
   "runnerStatus": {
     "connectorRuntime": "커넥터 운영 상태",
     "configuredProfiles": "구성된 커넥터 프로필",
@@ -2742,7 +2800,7 @@
     "stopRunnerTitle": "상주 러너 중지",
     "expiresAt": "{{time}} 만료"
   },
-  "swarmStatus": {
+  "deskStatus": {
     "partialResults": "부분 결과",
     "report": "보고서",
     "continueWork": "미완료 작업 계속",
@@ -2861,7 +2919,7 @@
     "etaSeconds": "약 {{seconds}}초 남음",
     "earlier": "이전 {{count}}개"
   },
-  "swarm": {
+  "deskRun": {
     "assemblingTeam": "리서치 데스크 준비 중…",
     "preparingLayers": "먼저 진행할 순서를 정하는 중…",
     "agentProgress": "리서치 데스크 진행 상황",
@@ -2966,7 +3024,6 @@
     "run_swarm": "리서치 데스크 시작",
     "desk_runs": "리서치 실행 읽기",
     "save_skill": "사용자 스킬 저장",
-    "scan_shadow_signals": "섀도우 신호 스캔",
     "screen_market": "시장 종목 선별",
     "search_symbol": "종목 코드 검색",
     "session_search": "과거 세션 검색",
@@ -3177,9 +3234,15 @@
       "loading": "계좌 설정을 불러오는 중…",
       "loadError": "계좌 설정을 불러오지 못했습니다.",
       "retry": "다시 시도",
-      "addTitle": "로컬 읽기 전용 연결 추가",
-      "addHint": "이 컴퓨터에 이미 만들어진 연결 중에서 고릅니다.",
+      "addTitle": "계정 추가",
+      "addHint": "이 컴퓨터에서 읽기 전용 브로커 계정을 연결합니다.",
       "openConnections": "연결 센터 열기",
+      "profile": "브로커",
+      "chooseProfile": "브로커 선택…",
+      "connect": "계정 연결",
+      "connecting": "연결 중…",
+      "connected": "{{label}}을(를) 추가했습니다. 저장 후 새로 고치면 읽습니다.",
+      "missingCredentials": "* 표시된 필수 항목을 입력하세요.",
       "chooseConnection": "연결 선택…",
       "noConnections": "추가할 수 있는 연결이 없습니다",
       "add": "추가",
@@ -3339,12 +3402,19 @@
     "test": "연결 테스트",
     "saving": "저장 중…",
     "save": "테스트한 공급자 저장",
-    "saveHint": "테스트 성공 후 저장할 수 있습니다. 활성화는 별도로 확인합니다.",
+    "saveHint": "연결을 테스트하고 키를 OS 자격 증명 보관소에 저장한 뒤 이 공급자를 활성화합니다.",
     "confirm": "이후 에이전트 요청에 {{label}}을 사용하시겠습니까?",
     "activated": "{{label}}이 활성화되었습니다",
     "preview": "테스트 통과: {{preview}}",
     "error": "공급자 테스트 실패: {{error}}",
-    "waiting": "공급자 응답이 평소보다 느립니다({{seconds}}초). 서버 시간 초과까지 요청을 계속 기다립니다."
+    "waiting": "공급자 응답이 평소보다 느립니다({{seconds}}초). 서버 시간 초과까지 요청을 계속 기다립니다.",
+    "optionAdd": "사용자 지정 OpenAI 호환…",
+    "optionGroup": "사용자 지정 공급자",
+    "builtInGroup": "공급자",
+    "use": "이 공급자 사용",
+    "using": "전환 중…",
+    "testAndUse": "공급자 테스트 및 사용",
+    "activating": "활성화 중…"
   },
   "runnerBudget": {
     "unavailable": "모델 비용 상태를 불러올 수 없습니다.",
@@ -3482,7 +3552,8 @@
     "dayReturn": "일일 수익률",
     "fx": "모의 환전",
     "convert": "환전",
-    "lots": "홍콩 주식 거래 단위"
+    "lots": "홍콩 주식 거래 단위",
+    "manageAutomations": "Manage in Automations ↗"
   },
   "shannon": {
     "regionLabel": "Shannon 포트폴리오 진단",
@@ -3650,7 +3721,10 @@
     "autoSource": "자동 라우팅 및 전환",
     "credentialsRequired": "인증 정보 필요",
     "downloaded": "다운로드됨 · 범위 미검증",
-    "coverageHint": "가용 행은 샘플링 없이 저장합니다. 거래 달력이나 시간 간격 검증을 통과한 데이터만 완전으로 표시하며 누락된 과거 데이터를 최근 데이터로 대체하지 않습니다."
+    "coverageHint": "가용 행은 샘플링 없이 저장합니다. 거래 달력이나 시간 간격 검증을 통과한 데이터만 완전으로 표시하며 누락된 과거 데이터를 최근 데이터로 대체하지 않습니다.",
+    "downloadTitle": "과거 바 다운로드",
+    "scanTitle": "백그라운드 수집",
+    "jobsTitle": "최근 다운로드"
   },
   "updates": {
     "title": "소프트웨어 업데이트",
@@ -3671,5 +3745,243 @@
     "installing": "업데이트를 다운로드하고 검증하고 있습니다. 설치 후 앱이 다시 시작됩니다.",
     "checkFailed": "업데이트를 확인할 수 없습니다. 연결이나 서버 접근 권한을 확인하고 다시 시도하세요.",
     "installFailed": "설치 프로그램으로 넘기지 못했습니다. 데이터는 유지되었습니다. 로그를 확인하고 업데이트를 다시 확인하세요."
+  },
+  "workspaces": {
+    "accountsSubtitle": "Holdings, paper trades, personal strategy and trading runtime in one place.",
+    "deskSubtitle": "Playbooks, backtests, comparisons and research projects in one place.",
+    "quantLabSubtitle": "Edge stats, prop-firm odds, robustness, factors and correlations in one place.",
+    "playbooks": "Playbooks",
+    "edgeStats": "Edge Stats",
+    "propSim": "Prop-Firm Sim",
+    "robustness": "Robustness",
+    "tabPortfolio": "Portfolio",
+    "tabPaper": "Paper Trade",
+    "tabPersonal": "Personal Strategy",
+    "tabStatus": "Trading Status",
+    "tabCompare": "Compare",
+    "strategiesSubtitle": "Prebuilt strategy library, backtests and paper runs in one place."
+  },
+  "strategies": {
+    "tabStudio": "Strategy Studio",
+    "tabPaper": "Paper runs",
+    "newStrategy": "New Strategy",
+    "platformLabel": "Platforms",
+    "allPlatforms": "All platforms",
+    "soonShort": "Soon",
+    "comingSoon": "Coming soon",
+    "platformNote": "Options presets work on options markets only. More strategies for MT5, MT4, Vela Charts, PineTS and Python are added over time. NinjaTrader is coming soon.",
+    "optionsOnly": "Options only",
+    "heroTitle": "Turn Ideas Into Quant Strategies",
+    "stepDescribe": "Describe",
+    "stepAi": "AI Coding",
+    "stepBacktest": "Backtest",
+    "stepPaper": "Paper Run",
+    "trustTitle": "Private by default",
+    "trustBody": "Strategy settings and paper runs stay in this browser. Market data is read-only and no orders are sent.",
+    "promptPlaceholder": "Describe your trading idea in plain language, or paste a Pine Script, MT4/MT5 EA or Python strategy. Example: SPY 30-day bull call spread with 30% implied volatility.",
+    "modeOptions": "Options",
+    "modePlatformsSoon": "MT5 · MT4 · Vela · PineTS · soon",
+    "sendPrompt": "Send to Kova AI",
+    "promptHint": "The prompt opens in Chat with Kova AI. Dedicated AI strategy creation, Pine Script, MT4 and MT5 import are coming next.",
+    "shortcutsTitle": "Other ways to start",
+    "shortcutFormTitle": "Build with a Form",
+    "shortcutFormBody": "Pick a preset, pin factors if you want, then set the instrument and risk settings in the options form.",
+    "shortcutCodeTitle": "Code to Strategy",
+    "shortcutCodeBody": "Paste TradingView Pine Script, MetaTrader 5 EA, MetaTrader 4 EA, or Python code from any platform.",
+    "shortcutMediaTitle": "Video to Strategy",
+    "shortcutMediaBody": "Upload a strategy walkthrough or chart recording.",
+    "quickQuestionsTitle": "Quick questions",
+    "quickQuestion1": "SPY 30-day bull call spread: backtest the payoff, breakevens and maximum loss.",
+    "quickQuestion2": "QQQ 30-day iron condor with 25% implied volatility: show the risk and Greeks.",
+    "quickQuestion3": "NVDA long straddle before earnings: model expiry P&L across spot moves.",
+    "templatesTitle": "Start from a proven strategy",
+    "templatesSubtitle": "Twelve prebuilt options structures. Open one to backtest it or start a paper run.",
+    "searchLabel": "Search strategies",
+    "searchPlaceholder": "Search strategies",
+    "strategiesCount": "{{count}} strategies",
+    "noStrategiesTitle": "No strategies here yet",
+    "noStrategiesBody": "New strategies are added over time. Pick another platform or show all strategies.",
+    "showAll": "Show all strategies",
+    "legsCount": "Legs: {{count}}",
+    "outlook": "Outlook",
+    "risk": "Risk",
+    "openDetail": "Open strategy",
+    "backtestTitle": "Backtest results",
+    "backtestHint": "Modelled payoff at expiry with Black-Scholes option prices. No live option chain is used.",
+    "staleBacktest": "Inputs changed — run backtest again",
+    "backtestEmpty": "Set the inputs, then run a backtest to see the payoff, risk and Greeks.",
+    "backtestError": "Could not run the backtest.",
+    "runningBacktest": "Running backtest…",
+    "runBacktest": "Run backtest",
+    "startPaperRun": "Start paper run",
+    "startingPaperRun": "Starting paper run…",
+    "paperStarted": "Paper run started.",
+    "paperStartError": "Could not start the paper run.",
+    "paperTitle": "Paper runs",
+    "paperHint": "Paper runs are saved in this browser and marked with modelled option prices. No orders are sent.",
+    "paperEmptyTitle": "No paper runs yet",
+    "paperEmpty": "Open a strategy, set the inputs and start a paper run.",
+    "open": "Open",
+    "closed": "Closed",
+    "contractsLabel": "{{count}} contracts",
+    "opened": "Opened",
+    "expires": "Expires",
+    "deleteRun": "Delete run",
+    "entry": "Entry",
+    "mark": "Mark",
+    "unrealizedPnl": "Unrealized P&L",
+    "realizedPnl": "Realized P&L",
+    "closedAt": "Closed at spot {{spot}}",
+    "markedAt": "Marked {{time}}",
+    "notMarked": "Not marked yet",
+    "markSpot": "Current spot",
+    "updateMark": "Update mark",
+    "useLivePrice": "Use live price",
+    "closeRun": "Close run",
+    "runError": "Could not update this paper run.",
+    "quoteError": "Could not load a live quote.",
+    "backToLibrary": "Back to Strategy Studio",
+    "notFoundTitle": "Strategy not found",
+    "notFoundBody": "This strategy is not in the library. It may have moved.",
+    "configureTitle": "Backtest and paper run",
+    "configureHint": "Options presets apply to options markets only. Choose an underlying instrument and the model inputs.",
+    "instrument": "Underlying instrument",
+    "instrumentPlaceholder": "e.g. SPY",
+    "useLatestPrice": "Use latest price",
+    "priceError": "Could not load a live price. Enter the spot price by hand.",
+    "priceFetched": "Latest price: {{price}}",
+    "entrySpot": "Entry spot price",
+    "expiryDays": "Days to expiry",
+    "volatility": "Implied volatility (%)",
+    "riskFree": "Risk-free rate (%)",
+    "commission": "Commission (%)",
+    "contracts": "Contracts for paper run",
+    "legsTitle": "Strategy legs",
+    "invalidInputs": "Enter valid positive numbers to run the model.",
+    "riskDefined": "Defined risk",
+    "riskUndefined": "Undefined risk",
+    "platforms": {
+      "mt5": "MetaTrader 5",
+      "mt4": "MetaTrader 4",
+      "vela": "Vela Charts",
+      "pinets": "PineTS",
+      "python": "Python",
+      "ninjatrader": "NinjaTrader"
+    },
+    "platformDescriptions": {
+      "mt5": "MetaTrader 5 Expert Advisors for forex, indices and CFDs.",
+      "mt4": "MetaTrader 4 Expert Advisors for forex and CFDs.",
+      "vela": "Vela Charts scripts and indicators.",
+      "pinets": "PineTS strategies for the Vela Pine runtime.",
+      "python": "Built-in Kova Python engine. The 12 options presets run here.",
+      "ninjatrader": "NinjaTrader strategies — coming soon."
+    },
+    "items": {
+      "long_call": {
+        "outlook": "Bullish",
+        "description": "Buy one call. Profit when the underlying rises above the strike plus the premium paid, and loss is limited to that premium."
+      },
+      "long_put": {
+        "outlook": "Bearish",
+        "description": "Buy one put. Profit when the underlying falls below the strike minus the premium paid, and loss is limited to that premium."
+      },
+      "bull_call_spread": {
+        "outlook": "Bullish",
+        "description": "Buy a lower-strike call and sell a higher-strike call. Profit is capped at the strike difference minus the net debit."
+      },
+      "bear_put_spread": {
+        "outlook": "Bearish",
+        "description": "Buy a higher-strike put and sell a lower-strike put. Profit is capped at the strike difference minus the net debit."
+      },
+      "bull_put_spread": {
+        "outlook": "Neutral to bullish",
+        "description": "Sell a higher-strike put and buy a lower-strike put. Keep the credit if the underlying stays above the short put."
+      },
+      "bear_call_spread": {
+        "outlook": "Neutral to bearish",
+        "description": "Sell a lower-strike call and buy a higher-strike call. Keep the credit if the underlying stays below the short call."
+      },
+      "long_straddle": {
+        "outlook": "Big move either way",
+        "description": "Buy a call and a put at the same strike. Profit when the underlying moves far enough in either direction to cover the debit."
+      },
+      "long_strangle": {
+        "outlook": "Big move either way",
+        "description": "Buy an out-of-the-money put and call. Profit when the underlying moves sharply in either direction."
+      },
+      "iron_condor": {
+        "outlook": "Range-bound",
+        "description": "Sell a put spread and a call spread around the current price. Profit when the underlying stays between the short strikes."
+      },
+      "iron_butterfly": {
+        "outlook": "Low volatility",
+        "description": "Sell an at-the-money call and put, and buy protective wings. Profit when the underlying stays near the short strikes."
+      },
+      "call_butterfly": {
+        "outlook": "Pinned to the middle strike",
+        "description": "Buy a lower-strike call, sell two middle calls and buy a higher-strike call. Profit when the underlying finishes near the middle strike."
+      },
+      "ratio_call_spread": {
+        "outlook": "Moderately bullish",
+        "description": "Buy one at-the-money call and sell two higher-strike calls. The extra short call leaves unlimited risk above the upper strike."
+      }
+    },
+    "tourTitle": "Quick tour Strategy Studio",
+    "tourLabel1": "Describe idea",
+    "tourLabel2": "Generate rules",
+    "tourLabel3": "Strategy ready",
+    "tourStepLabel": "{{current}}/{{total}}",
+    "tourPrev": "Previous",
+    "tourNext": "Next",
+    "tourStep1Title": "Generate a trading strategy from one description.",
+    "tourStep1Body": "Describe the entry and exit rules, and Kova creates a runnable strategy without code.",
+    "tourStep2Title": "Backtest first to understand the strategy's performance.",
+    "tourStep2Body": "Use model inputs to review payoff, breakevens, maximum risk and Greeks, and see how the strategy behaves across spot moves.",
+    "tourStep3Title": "Simulate first, then decide whether to go live.",
+    "tourStep3Body": "Start a paper run to validate the results in this browser. No orders are sent.",
+    "autoMode": "Auto mode",
+    "autoModeHint": "Kova will choose sensible defaults when AI strategy creation opens.",
+    "balanced": "Balanced",
+    "balancedHint": "Default risk setting for new strategies.",
+    "factorPromoKicker": "Backtest returns",
+    "factorPromoTitle": "{{count}} alpha factors, one click away",
+    "factorPromoFallback": "Alpha factors, one click away",
+    "factorPromoBody": "Pull from a library of proven alpha factors instantly. Open them in Quant Lab to test and compare signals.",
+    "legsLabel": "Legs",
+    "platform": "Platform",
+    "factorLibrary": "Factor library",
+    "composerLabel": "Describe a strategy idea",
+    "attachmentPrompt": "Build a strategy from the attached file.",
+    "attachFiles": "Attach files",
+    "uploading": "Uploading…",
+    "uploadFailed": "Upload failed: {{error}}",
+    "attachmentLimit": "You can attach up to {{count}} files.",
+    "fileSizeExceeds": "Each file must be 50 MB or smaller.",
+    "removeAttachment": "Remove {{filename}}",
+    "permissionLabel": "Permission mode",
+    "permissionAsk": "Ask each time",
+    "permissionAskDesc": "Confirm each action.",
+    "permissionApprove": "Approve for me",
+    "permissionApproveDesc": "Agent-reviewed; confirm money moves.",
+    "permissionAuto": "Auto mode",
+    "permissionAutoDesc": "Auto-run; confirm money moves and startup items.",
+    "permissionHandsOff": "Hands-off",
+    "permissionHandsOffDesc": "Auto-run all; system and credential wipes stay blocked.",
+    "style": "Style",
+    "styleConcise": "Concise",
+    "styleBalanced": "Balanced",
+    "styleDetailed": "Detailed",
+    "reasoning": "Reasoning",
+    "reasoningDefault": "Default",
+    "providerDefault": "Provider default",
+    "model": "Model",
+    "modelLoading": "Loading model…",
+    "changeModel": "Change model",
+    "provider": "Provider",
+    "modelSettings": "Model settings",
+    "voiceInput": "Voice input",
+    "voiceListening": "Listening…",
+    "voiceError": "음성 입력에 실패했습니다. 마이크 접근 권한을 확인한 후 다시 시도하세요.",
+    "voiceNotSupported": "Voice input is not supported in this browser."
   }
 }

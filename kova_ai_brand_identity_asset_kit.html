@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kova AI — Brand Identity &amp; Asset Kit</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --ink: #0a0e17;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --emerald: #10b981;
+      --cyan: #06b6d4;
+      --dark: #0a0e17;
+      --dark-card: #111827;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+      padding: 32px 24px 64px;
+    }
+    .container { max-width: 1120px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      padding-bottom: 20px;
+      margin-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+    }
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--emerald);
+      margin-bottom: 4px;
+    }
+    h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.025em; }
+    .subtitle { font-size: 14px; color: var(--muted); margin-top: 4px; }
+    section { margin-bottom: 36px; }
+    h2 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .stage {
+      height: 180px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .stage.light { background: #ffffff; }
+    .stage.dark { background: var(--dark); }
+    .panel-footer {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: #fafbfc;
+    }
+    .panel-footer span { font-size: 12px; font-weight: 600; color: var(--muted); }
+    .btn {
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--ink);
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .btn:hover { background: #f1f5f9; }
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 12px;
+    }
+    .swatch {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .swatch-color { height: 72px; }
+    .swatch-info { padding: 10px 12px; }
+    .swatch-name { font-size: 13px; font-weight: 700; }
+    .swatch-hex {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .swatch-role { font-size: 11px; color: var(--muted); margin-top: 4px; }
+    .favicon-row {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .icon-sizes { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px; }
+    .icon-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .app-squircle {
+      background: var(--dark);
+      border-radius: 22%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 16px rgba(10, 14, 23, 0.18);
+    }
+    pre {
+      background: var(--dark);
+      color: #e2e8f0;
+      padding: 16px 18px;
+      border-radius: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      overflow-x: auto;
+      line-height: 1.6;
+      margin-top: 14px;
+    }
+    .rules {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+    .rule-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      font-size: 13px;
+    }
+    .rule-card strong { display: block; margin-bottom: 4px; font-size: 13px; }
+    .rule-card p { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="eyebrow">Kova AI · Complete Brand Kit</div>
+        <h1>Concept B — Aligned Axis</h1>
+        <p class="subtitle">Color system, horizontal &amp; stacked wordmark lockups, and web/app icon exports.</p>
+      </div>
+      <button class="btn" onclick="downloadAll()">Download All SVGs (4 files)</button>
+    </header>
+
+    <!-- 1. Color Palette -->
+    <section>
+      <h2>1. Color Palette</h2>
+      <div class="swatch-grid">
+        <div class="swatch">
+          <div class="swatch-color" style="background:#0A0E17;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Obsidian</div>
+            <div class="swatch-hex">#0A0E17</div>
+            <div class="swatch-role">Dark canvas &amp; light-mode ink</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#111827;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Slate Terminal</div>
+            <div class="swatch-hex">#111827</div>
+            <div class="swatch-role">Elevated cards &amp; navbar</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#10B981;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Signal Emerald</div>
+            <div class="swatch-hex">#10B981</div>
+            <div class="swatch-role">Primary brand &amp; bullish cues</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#06B6D4;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Electric Cyan</div>
+            <div class="swatch-hex">#06B6D4</div>
+            <div class="swatch-role">AI core node &amp; focus states</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#F8FAFC; border-bottom:1px solid #e2e8f0;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Cloud White</div>
+            <div class="swatch-hex">#F8FAFC</div>
+            <div class="swatch-role">Light canvas &amp; dark-mode ink</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#64748B;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Muted Steel</div>
+            <div class="swatch-hex">#64748B</div>
+            <div class="swatch-role">Subtitles, axes &amp; metadata</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Horizontal Lockups -->
+    <section>
+      <h2>2. Horizontal Wordmark Lockups</h2>
+      <div class="grid-2">
+        <div class="panel">
+          <div class="stage light">
+            <svg id="lockup-h-light" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 100" width="300" height="84">
+              <polygon points="16,20 32,20 32,68 80,68 80,84 16,84" fill="#0A0E17"/>
+              <polygon points="46,16 84,16 84,54 68,54 68,32 46,32" fill="#10B981"/>
+              <rect x="42" y="42" width="16" height="16" fill="#06B6D4"/>
+              <text x="108" y="64" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="42" font-weight="800" letter-spacing="-1.5" fill="#0A0E17">KOVA</text>
+              <text x="234" y="64" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="42" font-weight="600" letter-spacing="-1" fill="#10B981">AI</text>
+            </svg>
+          </div>
+          <div class="panel-footer">
+            <span>Light Mode · Navbar / Docs</span>
+            <button class="btn" onclick="downloadSvg('lockup-h-light', 'kova-ai-horizontal-light.svg')">Download SVG</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="stage dark">
+            <svg id="lockup-h-dark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 100" width="300" height="84">
+              <polygon points="16,20 32,20 32,68 80,68 80,84 16,84" fill="#F8FAFC"/>
+              <polygon points="46,16 84,16 84,54 68,54 68,32 46,32" fill="#10B981"/>
+              <rect x="42" y="42" width="16" height="16" fill="#06B6D4"/>
+              <text x="108" y="64" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="42" font-weight="800" letter-spacing="-1.5" fill="#F8FAFC">KOVA</text>
+              <text x="234" y="64" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="42" font-weight="600" letter-spacing="-1" fill="#10B981">AI</text>
+            </svg>
+          </div>
+          <div class="panel-footer">
+            <span>Dark Mode · App / Hero</span>
+            <button class="btn" onclick="downloadSvg('lockup-h-dark', 'kova-ai-horizontal-dark.svg')">Download SVG</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Stacked Lockup & Monochrome -->
+    <section>
+      <h2>3. Stacked Lockup &amp; Icon Marks</h2>
+      <div class="grid-3">
+        <div class="panel">
+          <div class="stage dark">
+            <svg id="lockup-stacked" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 180" width="165" height="148">
+              <g transform="translate(55, 14) scale(0.9)">
+                <polygon points="16,20 32,20 32,68 80,68 80,84 16,84" fill="#F8FAFC"/>
+                <polygon points="46,16 84,16 84,54 68,54 68,32 46,32" fill="#10B981"/>
+                <rect x="42" y="42" width="16" height="16" fill="#06B6D4"/>
+              </g>
+              <text x="100" y="138" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="28" font-weight="800" letter-spacing="-0.5" fill="#F8FAFC">KOVA <tspan fill="#10B981" font-weight="600">AI</tspan></text>
+              <text x="100" y="158" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="9" font-weight="600" letter-spacing="2.4" fill="#64748B">TRADING COPILOT</text>
+            </svg>
+          </div>
+          <div class="panel-footer">
+            <span>Stacked Lockup</span>
+            <button class="btn" onclick="downloadSvg('lockup-stacked', 'kova-ai-stacked-dark.svg')">Download SVG</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="stage light">
+            <svg id="icon-color" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="104" height="104">
+              <polygon points="16,20 32,20 32,68 80,68 80,84 16,84" fill="#0A0E17"/>
+              <polygon points="46,16 84,16 84,54 68,54 68,32 46,32" fill="#10B981"/>
+              <rect x="42" y="42" width="16" height="16" fill="#06B6D4"/>
+            </svg>
+          </div>
+          <div class="panel-footer">
+            <span>Standalone Icon (Color)</span>
+            <button class="btn" onclick="downloadSvg('icon-color', 'kova-ai-icon.svg')">Download SVG</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="stage light">
+            <svg id="icon-mono" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="104" height="104">
+              <polygon points="16,20 32,20 32,68 80,68 80,84 16,84" fill="#000000"/>
+              <polygon points="46,16 84,16 84,54 68,54 68,32 46,32" fill="#000000"/>
+              <rect x="42" y="42" width="16" height="16" fill="#000000"/>
+            </svg>
+          </div>
+          <div class="panel-footer">
+            <span>1-Color Print / Stamp</span>
+            <button class="btn" onclick="downloadSvg('icon-mono', 'kova-ai-icon-mono.svg')">Download SVG</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Favicon & App Icon Kit -->
+    <section>
+      <h2>4. Favicon &amp; App Icon Kit</h2>
+      <div class="favicon-row">
+        <div class="icon-sizes">
+          <div class="icon-item">
+            <div class="app-squircle" style="width:72px;height:72px;">
+              <svg viewBox="0 0 100 100" width="46" height="46">
+                <polygon points="16,20 32,20 32,68 80,68 80,84 16,84" fill="#F8FAFC"/>
+                <polygon points="46,16 84,16 84,54 68,54 68,32 46,32" fill="#10B981"/>
+                <rect x="42" y="42" width="16" height="16" fill="#06B6D4"/>
+              </svg>
+            </div>
+            <span>180px App Icon</span>
+          </div>
+          <div class="icon-item">
+            <div class="app-squircle" style="width:48px;height:48px;">
+              <svg viewBox="0 0 100 100" width="30" height="30">
+                <polygon points="16,20 32,20 32,68 80,68 80,84 16,84" fill="#F8FAFC"/>
+                <polygon points="46,16 84,16 84,54 68,54 68,32 46,32" fill="#10B981"/>
+                <rect x="42" y="42" width="16" height="16" fill="#06B6D4"/>
+              </svg>
+            </div>
+            <span>48px Dock</span>
+          </div>
+          <div class="icon-item">
+            <div class="app-squircle" style="width:32px;height:32px;border-radius:8px;">
+              <svg viewBox="0 0 100 100" width="22" height="22">
+                <polygon points="16,20 32,20 32,68 80,68 80,84 16,84" fill="#F8FAFC"/>
+                <polygon points="46,16 84,16 84,54 68,54 68,32 46,32" fill="#10B981"/>
+                <rect x="42" y="42" width="16" height="16" fill="#06B6D4"/>
+              </svg>
+            </div>
+            <span>32px</span>
+          </div>
+          <div class="icon-item">
+            <div class="app-squircle" style="width:16px;height:16px;border-radius:4px;">
+              <svg viewBox="0 0 100 100" width="12" height="12">
+                <polygon points="16,20 32,20 32,68 80,68 80,84 16,84" fill="#F8FAFC"/>
+                <polygon points="46,16 84,16 84,54 68,54 68,32 46,32" fill="#10B981"/>
+                <rect x="42" y="42" width="16" height="16" fill="#06B6D4"/>
+              </svg>
+            </div>
+            <span>16px</span>
+          </div>
+        </div>
+        <button class="btn" onclick="downloadAppIcon()">Download 512px App Icon (.svg)</button>
+      </div>
+
+      <pre><code>&lt;!-- Drop into Next.js app/layout.tsx or &lt;head&gt; --&gt;
+&lt;link rel="icon" type="image/svg+xml" href="/kova-ai-icon.svg" /&gt;
+&lt;link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" /&gt;
+&lt;meta name="theme-color" content="#0A0E17" /&gt;</code></pre>
+    </section>
+
+    <!-- 5. Usage Guidelines -->
+    <section>
+      <h2>5. Quick Usage Rules</h2>
+      <div class="rules">
+        <div class="rule-card">
+          <strong>Clearspace &amp; Min Size</strong>
+          <p>Keep at least <code>0.5×</code> icon width of empty padding around the mark. Never render the horizontal lockup narrower than <code>110px</code>; switch to the standalone icon below that.</p>
+        </div>
+        <div class="rule-card">
+          <strong>Typography Pairing</strong>
+          <p>Use <strong>Inter</strong> (or <strong>Plus Jakarta Sans</strong>) for headings and UI, paired with <strong>JetBrains Mono</strong> for tickers, P&amp;L percentages, and backtest metrics.</p>
+        </div>
+        <div class="rule-card">
+          <strong>Don'ts</strong>
+          <p>Do not add drop shadows, outer glows, or stretch the grid proportions. Keep the upper-right bracket in Signal Emerald (<code>#10B981</code>) or monochrome.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    function downloadSvg(id, filename) {
+      const svg = document.getElementById(id);
+      const clone = svg.cloneNode(true);
+      clone.removeAttribute('id');
+      const vb = clone.getAttribute('viewBox').split(' ').map(Number);
+      clone.setAttribute('width', vb[2] * 4);
+      clone.setAttribute('height', vb[3] * 4);
+      const source = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+      triggerDownload(source, filename);
+    }
+
+    function downloadAppIcon() {
+      const source = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#0A0E17"/>
+  <g transform="translate(96, 96) scale(3.2)">
+    <polygon points="16,20 32,20 32,68 80,68 80,84 16,84" fill="#F8FAFC"/>
+    <polygon points="46,16 84,16 84,54 68,54 68,32 46,32" fill="#10B981"/>
+    <rect x="42" y="42" width="16" height="16" fill="#06B6D4"/>
+  </g>
+</svg>`;
+      triggerDownload(source, 'kova-ai-app-icon-512.svg');
+    }
+
+    function downloadAll() {
+      downloadSvg('lockup-h-dark', 'kova-ai-horizontal-dark.svg');
+      setTimeout(() => downloadSvg('lockup-h-light', 'kova-ai-horizontal-light.svg'), 150);
+      setTimeout(() => downloadSvg('lockup-stacked', 'kova-ai-stacked-dark.svg'), 300);
+      setTimeout(() => downloadAppIcon(), 450);
+    }
+
+    function triggerDownload(content, filename) {
+      const blob = new Blob([content], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>

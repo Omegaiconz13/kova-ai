@@ -3,15 +3,15 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import i18n from "@/i18n";
 import { DeskRun } from "@/pages/DeskRun";
 
-const { desk, getSwarmRun, swarmSseUrl, cancelSwarmRun } = vi.hoisted(() => ({
+const { desk, getDeskRun, deskSseUrl, cancelDeskRun } = vi.hoisted(() => ({
   desk: { definition: vi.fn(), debates: vi.fn() },
-  getSwarmRun: vi.fn(),
-  swarmSseUrl: vi.fn(),
-  cancelSwarmRun: vi.fn(),
+  getDeskRun: vi.fn(),
+  deskSseUrl: vi.fn(),
+  cancelDeskRun: vi.fn(),
 }));
 vi.mock("@/lib/api", async (original) => ({
   ...await original<typeof import("@/lib/api")>(),
-  api: { desk, getSwarmRun, swarmSseUrl, cancelSwarmRun },
+  api: { desk, getDeskRun, deskSseUrl, cancelDeskRun },
 }));
 
 class TestStream extends EventTarget {
@@ -25,9 +25,9 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
   desk.definition.mockReset().mockResolvedValue({ definition_id: "builtin/investment_committee" });
   desk.debates.mockReset().mockResolvedValue([]);
-  getSwarmRun.mockReset();
-  swarmSseUrl.mockReset().mockResolvedValue("/swarm/runs/new-run/events");
-  cancelSwarmRun.mockReset();
+  getDeskRun.mockReset();
+  deskSseUrl.mockReset().mockResolvedValue("/api/desk/runs/new-run/events");
+  cancelDeskRun.mockReset();
   vi.stubGlobal("EventSource", TestStream);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -39,20 +39,20 @@ function renderRun() {
 }
 
 it.each([
-  ["stays active", () => getSwarmRun.mockResolvedValue(running)],
-  ["fails to reload", () => getSwarmRun.mockRejectedValue(new Error("Temporary detail failure"))],
+  ["stays active", () => getDeskRun.mockResolvedValue(running)],
+  ["fails to reload", () => getDeskRun.mockRejectedValue(new Error("Temporary detail failure"))],
 ])("re-enables cancel when the run %s after cancellation", async (_, arrange) => {
-  getSwarmRun.mockResolvedValueOnce(running);
+  getDeskRun.mockResolvedValueOnce(running);
   arrange();
   const pending = Promise.withResolvers<{ status: string }>();
-  cancelSwarmRun.mockReturnValueOnce(pending.promise);
+  cancelDeskRun.mockReturnValueOnce(pending.promise);
   renderRun();
   const cancel = await screen.findByRole("button", { name: "Cancel run" });
-  await waitFor(() => expect(swarmSseUrl).toHaveBeenCalled());
+  await waitFor(() => expect(deskSseUrl).toHaveBeenCalled());
   fireEvent.click(cancel);
   expect(cancel).toBeDisabled();
   await act(async () => pending.resolve({ status: "cancelled" }));
-  await waitFor(() => expect(getSwarmRun).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(getDeskRun).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(cancel).toBeEnabled());
-  expect(cancelSwarmRun).toHaveBeenCalledExactlyOnceWith("new-run");
+  expect(cancelDeskRun).toHaveBeenCalledExactlyOnceWith("new-run");
 });

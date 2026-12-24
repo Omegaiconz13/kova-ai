@@ -8,6 +8,7 @@ import type {
   VolatilitySurfaceResponse,
 } from "@/lib/options";
 import type { SurfaceDiagnosticsRequest, SurfaceDiagnosticsResponse } from "@/lib/surfaceDiagnostics";
+import type { ChartAiDrawRequest, ChartAiDrawResponse } from "@/lib/chartAi";
 import type {
   DeskCatalog, DeskDebate, DeskDefinition, DeskEvidence, DeskPlan, DeskRoleLibrary, DeskRunSummary,
 } from "@/components/desk/types";
@@ -51,6 +52,41 @@ async function performRequest<T>(
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", abort);
+  }
+}
+
+/** Fetch with a deadline covering headers and the body read; the caller's signal still cancels. */
+export async function fetchWithTimeout<T>(
+  input: string,
+  init: RequestInit,
+  timeoutMs: number,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const external = init.signal;
+  const onAbort = () => controller.abort(external?.reason);
+  if (external) {
+    if (external.aborted) controller.abort(external.reason);
+    else external.addEventListener("abort", onAbort, { once: true });
+  }
+  try {
+    const response = await fetch(input, { ...init, signal: controller.signal });
+    return await read(response);
+  } catch (error) {
+    if (timedOut && !external?.aborted) {
+      const timeout = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s.`);
+      timeout.name = "TimeoutError";
+      throw timeout;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    external?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -266,7 +302,6 @@ export interface PortfolioRefreshState {
   running: boolean;
   current: string | null;
   sources?: Record<string, { status: "idle" | "pending" | "refreshing" | "ok" | "error"; error?: string | null }>;
-  brokers?: Record<string, { status: "idle" | "pending" | "refreshing" | "ok" | "error"; error?: string | null }>;
 }
 
 export interface PortfolioReconnectState {
@@ -770,6 +805,24 @@ export interface LabJob {
 export interface ScanJob { id: string; state: string; total: number; completed: number; failed: number; remaining: number; retries: number; last_error: string | null }
 export interface HistoryStorage { quota_bytes: number; retention_days: number; used_bytes: number; reserved_bytes: number; path: string }
 export interface HistorySpec { codes: string[]; start_date: string; end_date: string; interval: string; source?: string }
+export interface GatewayBarsRequest { codes: string[]; start_date: string; end_date: string; interval: string; max_rows?: number; source?: string }
+export interface GatewayBarRow { trade_date?: string; timestamp?: string; time?: string; open: number; high: number; low: number; close: number; volume?: number }
+export interface GatewayBarsResponse {
+  ok: boolean;
+  error?: string;
+  data?: Record<string, GatewayBarRow[] | { data?: GatewayBarRow[]; rows?: number; returned?: number; truncated?: boolean; policy?: string }>;
+}
+export interface MarketBarsResponse {
+  ok: boolean;
+  source?: string;
+  sourceLabel?: string;
+  symbol?: string;
+  timeframe?: string;
+  needsApiKey?: boolean;
+  sourceDisabled?: boolean;
+  message?: string;
+  bars?: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }>;
+}
 export interface HistoryJob { auto_resume?: number; retry_at?: number; retry_count?: number; sources?: string[]; id: string; state: string; pinned: number; error: string | null; spec?: HistorySpec; rows?: number; completed_chunks?: number; total_chunks?: number }
 export interface GatewayCapabilities { history_datasets: { markets: string[]; intervals: string[]; sources: Array<{ source: string; markets: string[]; intervals: string[] | null; requires_auth: boolean }> } }
 export interface HistoryPlan { routes?: Record<string, { market: string; candidates: string[] }>; chunks: number; estimated_max_rows: number; estimated_uncompressed_bytes: number; storage: HistoryStorage }
@@ -783,6 +836,14 @@ export interface SoftwareUpdate {
 }
 
 export const api = {
+  gatewayBars: (body: GatewayBarsRequest) =>
+    request<GatewayBarsResponse>("/data/bars", { method: "POST", body: JSON.stringify(body) }, 60_000),
+  marketBars: (symbol: string, timeframe: string, limit = 1000, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ symbol, timeframe, limit: String(limit) });
+    return request<MarketBarsResponse>(`/api/markets/bars?${params}`, { signal }, 60_000);
+  },
+  chartAiDraw: (body: ChartAiDrawRequest, signal?: AbortSignal) =>
+    request<ChartAiDrawResponse>("/api/charts/ai-draw", { method: "POST", body: JSON.stringify(body), signal }, 120_000),
   dataScans: () => request<ScanJob[]>("/data/scans"),
   createDataScan: (spec: HistorySpec) => request<ScanJob>("/data/scans", { method: "POST", body: JSON.stringify(spec) }),
   cancelDataScan: (id: string) => request<ScanJob>(`/data/scans/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
@@ -1055,6 +1116,15 @@ export const api = {
   },
 
   // Desk and historical Swarm run details, events and cancellation.
+  getDeskRun: (id: string) => request<Record<string, unknown>>(`/api/desk/runs/${encodeURIComponent(id)}`),
+  deskSseUrl: (id: string, lastIndex = 0) => {
+    const url = `${BASE}/api/desk/runs/${encodeURIComponent(id)}/events`;
+    return withAuthTicket(lastIndex ? appendQueryParam(url, "last_index", String(lastIndex)) : url);
+  },
+  cancelDeskRun: (id: string) =>
+    request<{ status: string }>(`/api/desk/runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  retryDeskRun: (id: string, resume = false) =>
+    request<{ id: string; status: string; preset_name: string }>(`/api/desk/runs/${encodeURIComponent(id)}/retry${resume ? "?resume=true" : ""}`, { method: "POST" }),
   getSwarmRun: (id: string) => request<Record<string, unknown>>(`/swarm/runs/${encodeURIComponent(id)}`),
   swarmSseUrl: (id: string, lastIndex = 0) => {
     const url = `${BASE}/swarm/runs/${encodeURIComponent(id)}/events`;
@@ -1468,17 +1538,37 @@ export const gildataFeatures = [
 ] as const;
 export type GildataFeature = typeof gildataFeatures[number];
 
+export interface DataSourceProvider {
+  id: string;
+  label: string;
+  description: string;
+  group: "keyed" | "builtin";
+  enabled: boolean;
+  configured: boolean;
+  requires_key: boolean;
+  credential_env?: string | null;
+  credential_label?: string | null;
+  credential_configured: boolean;
+  status: "ready" | "needs_key" | "missing_package" | "not_configured" | "disabled";
+  status_detail?: string | null;
+}
+
 export interface DataSourceSettings {
   gildata_features?: GildataFeature[];
   tushare_token_configured: boolean;
   tushare_token_hint?: string | null;
   gildata_token_configured: boolean;
   gildata_token_hint?: string | null;
+  lse_api_key_configured?: boolean;
+  lse_api_key_hint?: string | null;
+  lse_sdk_installed?: boolean;
   baostock_supported: boolean;
   baostock_installed: boolean;
   baostock_message: string;
   env_path: string;
   source_orders?: SourceOrderEntry[];
+  disabled_sources?: string[];
+  providers?: DataSourceProvider[];
 }
 
 export interface UpdateDataSourceSettingsRequest {
@@ -1487,6 +1577,21 @@ export interface UpdateDataSourceSettingsRequest {
   clear_tushare_token?: boolean;
   gildata_token?: string;
   clear_gildata_token?: boolean;
+  lse_api_key?: string;
+  clear_lse_api_key?: boolean;
+  fmp_api_key?: string;
+  clear_fmp_api_key?: boolean;
+  finnhub_api_key?: string;
+  clear_finnhub_api_key?: boolean;
+  alphavantage_api_key?: string;
+  clear_alphavantage_api_key?: boolean;
+  tiingo_api_key?: string;
+  clear_tiingo_api_key?: boolean;
+  twelve_data_api_key?: string;
+  clear_twelve_data_api_key?: boolean;
+  oanda_api_key?: string;
+  clear_oanda_api_key?: boolean;
+  disabled_sources?: string[];
   source_orders?: SourceOrderUpdate[];
 }
 
@@ -2273,6 +2378,7 @@ export interface AlphaDetailResponse {
 }
 
 export interface AlphaBenchRequest {
+  costs?: { capital: number; borrow_rate: number };
   request_id?: string;
   zoo: string;
   universe: string;
@@ -2299,6 +2405,12 @@ export interface AlphaBenchTopRow {
 }
 
 export interface AlphaDataMeta {
+  cost_replay?: {
+    alpha_id: string;
+    gross_return: number;
+    net_return: number;
+    capped_orders: number;
+  };
   fetched_instruments?: number;
   requested_instruments?: number;
   missing_instruments?: string[];

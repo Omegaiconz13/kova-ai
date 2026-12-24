@@ -120,6 +120,7 @@ per-source skill.
 | alphavantage | US equities | Yes (`ALPHAVANTAGE_API_KEY`) | Unrestricted | data-routing |
 | tiingo | US equities | Yes (`TIINGO_API_KEY`) | Unrestricted | data-routing |
 | fmp | US equities | Yes (`FMP_API_KEY`) | Unrestricted | data-routing |
+| lse | US/UK/Canada equities, crypto, forex, futures, indices | Yes (`LSE_API_KEY`) | London Strategic Edge Data 3.0; explicit `source="lse"` only, paid feeds (CME Globex, Nasdaq TotalView) need a higher plan | data-routing |
 | gildata | A-shares (前复权 dailies), HK equities (raw), CN indices | Token + market quotes enabled in Settings; only when the user requests `source="gildata"`, no fallback | Gildata MCP API | data-routing |
 
 ## Capability → Tool Routing

@@ -1,6 +1,6 @@
 """Web search tool: multi-engine search with an optional keyless Parallel path.
 
-`ddgs` (the successor to `duckduckgo_search`) is a metasearch aggregator: it can
+`ddgs` is a metasearch aggregator: it can
 query DuckDuckGo, Google, Bing, Brave, Mojeek, Yahoo and more behind one API,
 none of which need an API key.  DuckDuckGo alone rate-limits aggressively from
 cloud / shared IPs (issue #231: ``web_search`` showed ❌ while the run still
@@ -140,12 +140,9 @@ class WebSearchTool(BaseTool):
 
     @classmethod
     def check_available(cls) -> bool:
-        """Available only if ddgs or duckduckgo_search is installed."""
+        """Available only if ddgs is installed."""
         try:
-            try:
-                import ddgs  # noqa: F401
-            except ImportError:
-                import duckduckgo_search  # noqa: F401
+            import ddgs  # noqa: F401
             return True
         except ImportError:
             return False
@@ -241,15 +238,7 @@ class WebSearchTool(BaseTool):
 
             supports_backend = True
         except ImportError:
-            try:
-                from duckduckgo_search import DDGS  # legacy package, no engine selection
-            except ImportError:
-                payload = {
-                    "status": "error",
-                    "error": "Web search package not installed. Run: pip install ddgs",
-                }
-                return json.dumps(payload, ensure_ascii=False)
-            supports_backend = False
+            return json.dumps({"status": "error", "error": "Install ddgs to enable web search."})
 
         last_error: Exception | None = None
         for attempt in range(1, _MAX_ATTEMPTS + 1):
@@ -260,7 +249,7 @@ class WebSearchTool(BaseTool):
                     else:
                         raw = list(client.text(query, max_results=max_results))
             except TypeError as exc:
-                # Older ddgs/duckduckgo_search without the backend kwarg.
+                # Older ddgs builds without the backend kwarg.
                 last_error = exc
                 supports_backend = False
                 continue

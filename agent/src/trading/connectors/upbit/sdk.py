@@ -27,6 +27,7 @@ from urllib.parse import urlencode
 import requests
 
 from src.config.paths import get_runtime_root
+from src.trading.connectors._shared import save_private_config
 
 CONFIG_FILENAME = "upbit.json"
 
@@ -164,15 +165,7 @@ def load_config() -> UpbitConfig:
 
 
 def save_config(config: UpbitConfig) -> Path:
-    path = config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(asdict(config), indent=2, ensure_ascii=False) + "\n"
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    if hasattr(os, "fchmod"):
-        os.fchmod(descriptor, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(payload)
-    return path
+    return save_private_config(config_path(), config)
 
 
 def upbit_jwt_available() -> bool:

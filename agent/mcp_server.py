@@ -19,7 +19,7 @@ institutional-research and alternative data (get_institutional_holdings /
 etf_holdings / prediction_market / research_papers), read-only finance math and
 market analytics (quantlib_call / cashflow_performance / orderbook_depth /
 sentiment / technical_indicators / get_fundamentals), read-only
-trading-connector reads, swarm orchestration, trade-journal and shadow-account
+trading-connector reads, Desk orchestration, trade-journal and shadow-account
 analysis, and research projects (project / project_write). Every exposed tool
 is read-only or research-only except project_write, which writes only the
 research-project store and its disposable regime-evidence cache (adapt and
@@ -55,6 +55,7 @@ Claude Desktop config:
 
 from __future__ import annotations
 
+from src.goal.store import get_goal_store as _get_goal_store
 from src.config.accessor import get_env_config
 from src.product.tool_policy import ToolPolicy
 
@@ -84,7 +85,6 @@ from pydantic import BeforeValidator
 from cli._version import __version__ as APP_VERSION
 from src.market_data import (
     DEFAULT_MAX_ROWS,
-    cap_rows,
     detect_source,
     get_loader,
 )
@@ -165,7 +165,6 @@ mcp.add_middleware(_ToolPolicyMiddleware())
 _skills_loader = None
 _registry = None
 _registry_lock = Lock()
-_goal_store = None
 # Fail-closed default: bash / background_run / cancel_background form a remote
 # process-control surface once the MCP server is reachable by any client (stdio,
 # SSE, or Streamable HTTP), so they stay OFF unless an operator explicitly opts
@@ -402,16 +401,6 @@ def _get_registry():
             )
             _registry = build_registry(policy=policy, include_shell_tools=policy.shell_tools_enabled)
         return _registry
-
-
-def _get_goal_store():
-    """Return the shared finance goal store."""
-    global _goal_store
-    if _goal_store is None:
-        from src.goal import GoalStore
-
-        _goal_store = GoalStore()
-    return _goal_store
 
 
 _mcp_session_id: str | None = None
@@ -1056,10 +1045,12 @@ def alpha_bench(
     output_dir: str | None = None,
     research_stage: str = "single_factor_evaluation",
     research_mode: str = "explore",
+    costs: _lenient_dict_any_opt = None,
 ) -> str:
     """Benchmark one Alpha Zoo alpha or a complete zoo on a universe.
 
     Args:
+        costs: Optional daily IR-leader replay with capital and decimal annual borrow_rate.
         universe: Universe to benchmark, such as ``sp500`` or ``csi300``.
         period: ``YYYY-YYYY`` or ``YYYY-MM-DD/YYYY-MM-DD``.
         alpha_id: Optional single alpha id; mutually exclusive with ``zoo``.
@@ -1146,6 +1137,8 @@ def alpha_bench(
         "top": top,
         "horizon": horizon,
     }
+    if costs is not None:
+        params["costs"] = costs
     if alpha_id is not None:
         params["alpha_id"] = alpha_id
     if zoo is not None:
@@ -1921,19 +1914,19 @@ def trading_history(
 
 
 # ---------------------------------------------------------------------------
-# Swarm team tool
+# Desk tools
 # ---------------------------------------------------------------------------
 
 
 @mcp.tool
-def list_swarm_presets() -> str:
-    """List available swarm multi-agent team presets.
+def list_desk_presets() -> str:
+    """List available Desk team presets.
 
     Each preset defines a team of specialized agents (e.g. investment committee,
     quant desk, risk committee) that collaborate on complex research tasks.
     Returns preset names, descriptions, agent counts, and required variables.
     """
-    from src.swarm.presets import list_presets
+    from src.desk.presets import list_presets
 
     presets = list_presets()
     return json.dumps(presets, ensure_ascii=False, indent=2)
@@ -1966,7 +1959,7 @@ async def run_desk(
     Returns:
         JSON catalog, saved editor link or launch acknowledgment.
     """
-    from src.tools.swarm_tool import RunDeskTool, start_desk_from_request
+    from src.tools.desk_tool import RunDeskTool, start_desk_from_request
 
     if action != "run" or proposal is not None:
         return await to_thread(
@@ -1977,29 +1970,6 @@ async def run_desk(
     return json.dumps(start_desk_from_request(
         prompt, preset_name=preset_name, variables=variables, language=language,
     ), ensure_ascii=False)
-
-
-@mcp.tool
-async def run_swarm(
-    preset_name: str,
-    variables: _lenient_dict_str_str,
-    wait_seconds: int = 3600,
-    start_only: bool = False,
-    ctx: Context | None = None,
-) -> str:
-    """Alias for run_desk; always returns immediately.
-
-    Args:
-        preset_name: Preset name or namespaced Desk definition.
-        variables: Desk definition input values.
-        wait_seconds: Legacy compatibility parameter.
-        start_only: Legacy compatibility parameter.
-        ctx: MCP-injected context.
-
-    Returns:
-        JSON launch acknowledgment.
-    """
-    return await run_desk("", preset_name=preset_name, variables=variables)
 
 
 @mcp.tool
@@ -2037,20 +2007,6 @@ def _get_loader(source: str):
 
 
 _get_loader.gateway_default_resolver = True
-
-
-def _cap_rows(records: list, max_rows: int) -> list | dict[str, object]:
-    """Bound a per-symbol row list to keep the MCP payload within budget.
-
-    max_rows==0 disables the cap (full list, unchanged shape). A negative
-    max_rows is invalid and enforces the default cap (never unbounded).
-    Otherwise an oversized symbol is *evenly strided* — every step-th bar,
-    with the last bar pinned — so the returned series spans the full range
-    (no head+tail gap, no synthetic ``_gap`` sentinel). Symbols within the
-    cap are returned unchanged (plain list) — small queries are
-    byte-identical.
-    """
-    return cap_rows(records, max_rows)
 
 
 def _calculation_workspace(policy: ToolPolicy) -> str:
@@ -2944,7 +2900,7 @@ for _mirrored_cls in _mirrored_tool_classes():
 
 
 # ---------------------------------------------------------------------------
-# Swarm status & history tools
+# Desk and archived run history
 # ---------------------------------------------------------------------------
 
 
@@ -2959,10 +2915,6 @@ def _get_swarm_store(*, create: bool = True):
 
 def _run_to_dict(run, *, timed_out: bool = False, is_stale: bool = False) -> dict:
     """Public projection of a (live-hydrated) :class:`SwarmRun`.
-
-    ``timed_out`` flips on only for the ``run_swarm`` wait-budget path. It does
-    not change the run's actual status — callers can still see ``running`` and
-    fetch the final report later via :func:`get_run_result`.
 
     ``is_stale`` is a read-only signal: ``True`` means the run is still
     ``running`` but its events.jsonl has been silent past the per-run
@@ -2999,101 +2951,15 @@ def _run_to_dict(run, *, timed_out: bool = False, is_stale: bool = False) -> dic
     }
 
 
-def _build_run_payload(store, run_id: str, preset_name: str | None, *, timed_out: bool) -> dict:
-    """Reconcile + project a run for the MCP response.
-
-    Used by ``run_swarm`` (polling + start_only). Returns a normal payload on
-    success and a ``{"status": "error", ...}`` envelope when the run record
-    disappears (mid-run directory wipe / sandbox eviction).
-    """
-    run = store.load_run(run_id)
-    if run is None:
-        return {"status": "error", "error": "Run record lost", "run_id": run_id}
-    reconciled = store.reconcile_run(run, write=True)
-    payload = _run_to_dict(
-        reconciled,
-        timed_out=timed_out,
-        is_stale=store.is_run_stale(reconciled),
-    )
-    if preset_name:
-        payload["preset"] = preset_name
-    return payload
-
-
-@mcp.tool
-def cancel_swarm(run_id: str) -> str:
-    """Request cooperative cancellation by the run ID returned by run_swarm.
-
-    Args:
-        run_id: The run ID returned by run_swarm.
-
-    Returns:
-        JSON acknowledgement or an error with the terminal status, if known.
-    """
-    from src.desk.entry import cancel_desk_run_in_store
-    from src.run_store.models import RunStatus
-
-    store = _get_swarm_store()
-    try:
-        run = store.load_run(run_id) if not store.run_dir(run_id).is_symlink() else None
-        accepted = (
-            cancel_desk_run_in_store(store, run_id)
-            if run is not None and run.kind == "desk" else store.request_cancel(run_id)
-        )
-        if accepted:
-            return json.dumps({"status": "cancel_requested", "run_id": run_id})
-        if not store.run_dir(run_id).is_symlink():
-            run = store.load_run(run_id)
-            if run is not None and run.kind != "desk":
-                status = store.reconcile_run(run, write=False).status
-                if status in (RunStatus.failed, RunStatus.completed, RunStatus.cancelled):
-                    return json.dumps({
-                        "status": "error", "error": "Run already finished", "run_id": run_id,
-                        "run_status": status.value,
-                    })
-    except ValueError as exc:
-        return json.dumps({"status": "error", "error": str(exc)})
-    return json.dumps({"status": "error", "error": "Run not found or already finished", "run_id": run_id})
-
-
-@mcp.tool
-def get_swarm_status(run_id: str) -> str:
-    """Get the current status of a swarm run.
-
-    Returns status, task progress, token usage, and an ``is_stale`` flag for
-    the specified run. Use this to poll a long-running swarm without blocking
-    or writing to its record.
-
-    Args:
-        run_id: The run ID returned by run_swarm.
-
-    Returns:
-        JSON run status or an error object.
-    """
-    store = _get_swarm_store(create=False)
-    try:
-        run = store.load_run(run_id)
-    except ValueError as exc:
-        return json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
-    if run is None:
-        return json.dumps({"status": "error", "error": f"Run {run_id} not found"}, ensure_ascii=False)
-    reconciled = store.reconcile_run(run, write=False)
-    return json.dumps(
-        _run_to_dict(reconciled, is_stale=store.is_run_stale(reconciled)),
-        ensure_ascii=False,
-        indent=2,
-    )
-
-
 @mcp.tool
 def get_run_result(run_id: str) -> str:
-    """Get the final report and task summaries of a swarm run.
+    """Get the final report and task summaries of a Desk or archived run.
 
     Derives the terminal status of an orphaned ``running`` run from its task
     statuses and liveness, without writing the result back to disk.
 
     Args:
-        run_id: The run ID returned by run_swarm.
+        run_id: A Desk or historical team run ID.
 
     Returns:
         JSON run result with a ``ready`` flag, or an error object.
@@ -3113,7 +2979,7 @@ def get_run_result(run_id: str) -> str:
 
 @mcp.tool
 def list_runs(limit: int = 20) -> str:
-    """List recent swarm runs sorted by creation time (newest first).
+    """List recent Desk and archived runs sorted by creation time (newest first).
 
     Each row includes reconciled status, task counts, and an ``is_stale`` flag.
     Listing leaves the run records unchanged.
@@ -3185,29 +3051,6 @@ def reap_stale_runs() -> str:
     return json.dumps({"reaped": reaped}, ensure_ascii=False, indent=2)
 
 
-@mcp.tool
-def retry_run(run_id: str, resume: bool = False) -> str:
-    """Start a fresh run or resume incomplete work without changing the original.
-
-    Args:
-        run_id: Source run ID.
-        resume: Retain verified completed steps from a Desk checkpoint or classic archive.
-
-    Returns:
-        New Desk run payload or an error for an incompatible or active source.
-    """
-    from src.desk.checkpoint import retry_run as retry
-    from src.tools.redaction import redact_text
-
-    store = _get_swarm_store()
-    try:
-        new_id = retry(store, run_id, resume=resume)
-        result = _build_run_payload(store, new_id, store.load_run(new_id).preset_name, timed_out=False)
-    except (OSError, LookupError, ValueError) as exc:
-        result = {"status": "error", "error": redact_text(exc)}
-    return json.dumps(result, ensure_ascii=False, indent=2)
-
-
 # ---------------------------------------------------------------------------
 # Trade journal tool
 # ---------------------------------------------------------------------------
@@ -3247,33 +3090,6 @@ def analyze_trade_journal(
 
 
 # ---------------------------------------------------------------------------
-# Existing Shadow Account profiles
-
-
-@mcp.tool
-def scan_shadow_signals(
-    shadow_id: str,
-    date: str = "",
-    per_market: int = 3,
-) -> str:
-    """Legacy profiles only. For personal strategies and forward accounts use paper_trade and paper_account.
-
-    List today's symbols that match the Shadow Account's entry cadence
-    (research use only — not a trade recommendation).
-
-    Args:
-        shadow_id: Shadow Account ID.
-        date: ISO YYYY-MM-DD target date, default today.
-        per_market: Max signals per market.
-    """
-    registry = _get_registry()
-    params: dict[str, Any] = {"shadow_id": shadow_id, "per_market": per_market}
-    if date:
-        params["date"] = date
-    return registry.execute("scan_shadow_signals", params)
-
-
-# ---------------------------------------------------------------------------
 # Research Lab
 # ---------------------------------------------------------------------------
 
@@ -3287,6 +3103,181 @@ def research_lab(action: str, request: dict | None = None) -> str:
         request: Shared Research Lab request; catalog lists available inputs.
     """
     return _get_registry().execute("research_lab", {"action": action, "request": request or {}})
+
+
+# ---------------------------------------------------------------------------
+# Unified market-feed chart tools
+# ---------------------------------------------------------------------------
+
+
+def _market_feed():
+    from src.market_feed.service import get_market_feed
+
+    return get_market_feed()
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def chart_state(symbol: str, timeframe: str = "D", limit: int = 120) -> str:
+    """Return instrument metadata, quote and a bar summary for a chart symbol.
+
+    Args:
+        symbol: Ticker, e.g. BTCUSDT, AAPL, EURUSD, XAUUSD, ^GSPC, GC=F.
+        timeframe: Vela timeframe code (1, 5, 60, 240, D, W, M, ...).
+        limit: Number of bars to summarize (1-5000).
+    """
+    try:
+        feed = _market_feed()
+        instrument = feed.get_instrument(symbol)
+        quote = feed.get_quote(symbol)
+        bars_payload = feed.get_bars(symbol, timeframe, limit=limit)
+        bars = bars_payload.get("bars") or []
+        closes = [bar.get("close") for bar in bars if isinstance(bar, dict) and bar.get("close") is not None]
+        change = None
+        change_pct = None
+        if len(closes) >= 2 and closes[0]:
+            change = closes[-1] - closes[0]
+            change_pct = (change / closes[0]) * 100.0
+        return _json_ok(
+            symbol=instrument.symbol,
+            timeframe=bars_payload.get("timeframe"),
+            instrument=instrument.to_dict(),
+            quote=quote,
+            bars={
+                "count": len(bars),
+                "first": bars[0] if bars else None,
+                "last": bars[-1] if bars else None,
+                "change": change,
+                "changePercent": change_pct,
+            },
+            source=bars_payload.get("source"),
+            sourceLabel=bars_payload.get("sourceLabel"),
+            delayMinutes=bars_payload.get("delayMinutes"),
+            failover=bars_payload.get("failover"),
+        )
+    except Exception as exc:  # noqa: BLE001 - MCP tools return structured errors
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def chart_bars(
+    symbol: str,
+    timeframe: str = "D",
+    limit: int = 200,
+    from_ms: int | None = None,
+    to_ms: int | None = None,
+) -> str:
+    """Return normalized OHLCV bars from the unified market feed.
+
+    Args:
+        symbol: Ticker, e.g. BTCUSDT, AAPL, EURUSD, XAUUSD, ^GSPC, GC=F.
+        timeframe: Vela timeframe code (1, 5, 60, 240, D, W, M, ...).
+        limit: Maximum bars (1-5000).
+        from_ms: Optional inclusive start time in epoch milliseconds.
+        to_ms: Optional inclusive end time in epoch milliseconds.
+    """
+    try:
+        payload = _market_feed().get_bars(symbol, timeframe, limit=limit, start_ms=from_ms, end_ms=to_ms)
+        return _json_ok(**payload)
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def footprint(symbol: str, timeframe: str = "5", limit: int = 24) -> str:
+    """Return recent-trade footprint buckets for the latest bars.
+
+    Args:
+        symbol: Crypto ticker, e.g. BTCUSDT.
+        timeframe: Vela timeframe code for the bars.
+        limit: Number of recent bars (1-120).
+    """
+    try:
+        return _json_ok(**_market_feed().get_footprint(symbol, timeframe=timeframe, limit=limit))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def gex_report(symbol: str, expiration: int | None = None) -> str:
+    """Return dealer gamma exposure by strike for a US equity or index.
+
+    Args:
+        symbol: US ticker or index, e.g. AAPL, SPY, ^GSPC.
+        expiration: Optional option expiration (epoch seconds or milliseconds).
+    """
+    try:
+        return _json_ok(**_market_feed().get_gex(symbol, expiration=expiration))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def derivatives(symbol: str) -> str:
+    """Return funding, open interest and mark price for a crypto symbol.
+
+    Args:
+        symbol: Crypto ticker, e.g. BTCUSDT or BTCUSDT.P.
+    """
+    try:
+        return _json_ok(**_market_feed().get_derivatives(symbol))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def liquidations(symbol: str, timeframe: str = "60", limit: int = 200) -> str:
+    """Return estimated liquidation clusters from OHLCV and leverage tiers.
+
+    Args:
+        symbol: Crypto ticker, e.g. BTCUSDT.
+        timeframe: Vela timeframe code for the bars.
+        limit: Number of bars used in the estimate (1-500).
+    """
+    try:
+        return _json_ok(**_market_feed().get_liquidations(symbol, timeframe=timeframe, limit=limit))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def liquidation_levels(symbol: str, timeframe: str = "60", limit: int = 200) -> str:
+    """Return a compact liquidation-level list for chart overlays.
+
+    Args:
+        symbol: Crypto ticker, e.g. BTCUSDT.
+        timeframe: Vela timeframe code for the bars.
+        limit: Number of bars used in the estimate (1-500).
+    """
+    try:
+        payload = _market_feed().get_liquidations(symbol, timeframe=timeframe, limit=limit)
+        return _json_ok(
+            symbol=payload.get("symbol"),
+            timeframe=payload.get("timeframe"),
+            source=payload.get("source"),
+            sourceLabel=payload.get("sourceLabel"),
+            estimated=payload.get("estimated"),
+            lastPrice=payload.get("lastPrice"),
+            step=payload.get("step"),
+            method=payload.get("method"),
+            levels=payload.get("levels") or [],
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def screener(symbols: list[str] | None = None, timeframe: str = "D", limit: int = 120) -> str:
+    """Scan a symbol universe for momentum, RSI and volume flags.
+
+    Args:
+        symbols: Optional tickers; omitted scans the default multi-asset universe.
+        timeframe: Vela timeframe code for the scan.
+        limit: Bars per symbol (20-500).
+    """
+    try:
+        return _json_ok(**_market_feed().get_screener(symbols or [], timeframe=timeframe, limit=limit))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(str(exc), error_type="market_feed")
 
 
 # ---------------------------------------------------------------------------

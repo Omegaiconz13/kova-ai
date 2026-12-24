@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type SoftwareUpdate } from "@/lib/api";
+import {
+  cardClass,
+  hintClass,
+  primaryButtonClass,
+  secondaryButtonClass,
+  sectionHeadingClass,
+} from "@/components/settings/settingsUi";
 
 export function SoftwareUpdateSettings() {
   const { t } = useTranslation();
@@ -46,28 +53,41 @@ export function SoftwareUpdateSettings() {
     : method === "desktop" ? "desktop"
     : method === "desktop-manual" || method === "desktop-unconfigured" ? "manual"
     : "source";
+
   return (
-    <section className="space-y-3 rounded-lg border bg-card p-5" aria-label={t("updates.title")}>
-      <h2 className="text-lg font-semibold">{t("updates.title")}</h2>
-      <p className="text-sm text-muted-foreground">{t("updates.preserve")}</p>
-      <button type="button" disabled={busy} onClick={() => void check()} className="rounded-md border px-3 py-2 text-sm disabled:opacity-50">
+    <section className={`${cardClass} space-y-3`} aria-label={t("updates.title")}>
+      <div className="space-y-1">
+        <h2 className={sectionHeadingClass}>{t("updates.title")}</h2>
+        <p className={hintClass}>{t("updates.preserve")}</p>
+      </div>
+      <button type="button" disabled={busy} onClick={() => void check()} className={secondaryButtonClass}>
         {t(busy ? "updates.working" : "updates.check")}
       </button>
       <div aria-live="polite" className="space-y-2 text-sm">
-        {update && <>
-          <p>{t("updates.current", { version: update.current_version })}</p>
-          {update.latest_version && <p>{t(update.available ? "updates.available" : "updates.currentLatest", { version: update.latest_version })}</p>}
-          <p className="text-muted-foreground">{t(`updates.${guidance}`)}</p>
-          {method === "wheel" && <code className="block">vibe-trading update</code>}
-          {update.recovery && update.recovery !== "none" && (
-            <p>{t(update.recovery === "completed" ? "updates.completed" : "updates.interrupted")}</p>
-          )}
-          {canInstall && <button type="button" disabled={busy} onClick={() => void install()} className="rounded-md bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50">
-            {t("updates.install")}
-          </button>}
-        </>}
-        {installing && <p>{t("updates.installing")}</p>}
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {update ? (
+          <>
+            <p>{t("updates.current", { version: update.current_version })}</p>
+            {update.latest_version ? (
+              <p>{t(update.available ? "updates.available" : "updates.currentLatest", { version: update.latest_version })}</p>
+            ) : null}
+            <p className={hintClass}>{t(`updates.${guidance}`)}</p>
+            {method === "wheel" ? (
+              <code className="block rounded-md border border-border bg-background px-3 py-2 font-mono text-xs">
+                vibe-trading update
+              </code>
+            ) : null}
+            {update.recovery && update.recovery !== "none" ? (
+              <p>{t(update.recovery === "completed" ? "updates.completed" : "updates.interrupted")}</p>
+            ) : null}
+            {canInstall ? (
+              <button type="button" disabled={busy} onClick={() => void install()} className={primaryButtonClass}>
+                {t("updates.install")}
+              </button>
+            ) : null}
+          </>
+        ) : null}
+        {installing ? <p>{t("updates.installing")}</p> : null}
+        {error ? <p role="alert" className="text-destructive">{error}</p> : null}
       </div>
     </section>
   );

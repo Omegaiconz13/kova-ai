@@ -91,7 +91,7 @@ function ProgressRing({ current, total }: RingProps): JSX.Element {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="h-3 w-3 text-primary shrink-0"
+      className="h-3.5 w-3.5 shrink-0 text-info"
       aria-hidden="true"
     >
       <circle
@@ -140,12 +140,12 @@ function ToolRow({ entries, eta }: RowProps): JSX.Element {
   }
 
   const icon = entry.status === "error"
-    ? <XCircle className="h-3 w-3 text-danger shrink-0" />
+    ? <XCircle className="h-3.5 w-3.5 shrink-0 text-danger" />
     : entry.status === "ok"
-      ? <CheckCircle2 className="h-3 w-3 text-success shrink-0" />
+      ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" />
       : hasDeterminate
         ? <ProgressRing current={progress!.current!} total={progress!.total!} />
-        : <Loader2 className="h-3 w-3 animate-spin text-primary shrink-0" />;
+        : <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-info" />;
 
   const localized = localizeToolName(entry.tool);
   const details = [...new Set(entries.map(detailFor).filter(Boolean))];
@@ -163,12 +163,12 @@ function ToolRow({ entries, eta }: RowProps): JSX.Element {
           )}
         </span>
         {detailText && (
-          <span className="min-w-0 truncate text-muted-foreground/80">{detailText}</span>
+          <span className="min-w-0 truncate text-muted-foreground">{detailText}</span>
         )}
         {elapsedSeconds != null && (
           <span
             aria-hidden="true"
-            className="ml-auto sm:ml-0 tabular-nums text-[10px] text-muted-foreground/70 shrink-0"
+            className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground sm:ml-0"
           >
             {formatStepElapsed(elapsedSeconds)}
           </span>
@@ -193,7 +193,7 @@ function ToolRow({ entries, eta }: RowProps): JSX.Element {
           {eta != null && (
             <span
               aria-hidden="true"
-              className="text-[10px] text-muted-foreground/70 tabular-nums shrink-0"
+              className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
             >
               {t("toolProgress.etaSeconds" as never, { seconds: eta })}
             </span>
@@ -202,7 +202,7 @@ function ToolRow({ entries, eta }: RowProps): JSX.Element {
       )}
       {/* Tertiary row: message */}
       {message && (
-        <div className="text-[10px] text-muted-foreground/60 truncate min-w-0 sm:basis-full">
+        <div className="min-w-0 truncate text-[11px] text-muted-foreground sm:basis-full">
           {message}
         </div>
       )}
@@ -288,7 +288,7 @@ export const ToolProgressIndicator = memo(function ToolProgressIndicator({
   if (toolCalls.length === 0) return null;
 
   return (
-    <div className="min-w-0 space-y-1 border-s border-border/40 ps-3">
+    <div className="min-w-0 space-y-1.5 border-s border-border/60 ps-3">
       {rows.map((entries) => (
         <ToolRow
           key={entries[0].id}

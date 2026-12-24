@@ -1,15 +1,23 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ChevronRight,
   Loader2,
   MessageSquareMore,
   Play,
   RefreshCw,
+  Search,
   Square,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import { ChannelConfigPanel } from "@/components/settings/ChannelConfigPanel";
+import {
+  cardClass,
+  primaryButtonClass,
+  secondaryButtonClass,
+  sectionHeadingClass,
+} from "@/components/settings/settingsUi";
 import {
   api,
   type ChannelsConfigResponse,
@@ -30,6 +38,8 @@ export function ChannelSettings() {
   const [loading, setLoading] = useState(true);
   const [channelRefreshing, setChannelRefreshing] = useState(false);
   const [channelAction, setChannelAction] = useState<"start" | "stop" | null>(null);
+  const [query, setQuery] = useState("");
+  const [onlyActive, setOnlyActive] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -142,6 +152,29 @@ export function ChannelSettings() {
     }));
   }, [channelStatus, channelsConfig]);
 
+  const visibleRows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows.filter(({ name, status: item, entry }) => {
+      if (onlyActive) {
+        const enabled = item?.enabled ?? Boolean(entry?.values.enabled);
+        const loaded = item?.loaded ?? entry?.loaded ?? false;
+        const running = item?.running ?? false;
+        if (!(enabled || loaded || running)) return false;
+      }
+      if (!needle) return true;
+      const haystack = [
+        name,
+        item?.display_name,
+        entry?.display_name,
+        item?.install_hint,
+        item?.error,
+        entry?.install_hint,
+        entry?.error,
+      ].filter(Boolean).join(" ").toLowerCase();
+      return haystack.includes(needle);
+    });
+  }, [onlyActive, query, rows]);
+
   const statusChannels = Object.values(channelStatus?.channels ?? {});
   const channelEnabledCount = statusChannels.filter((item) => item.enabled).length;
   const channelLoadedCount = statusChannels.filter((item) => item.loaded).length;
@@ -154,51 +187,47 @@ export function ChannelSettings() {
   };
 
   return (
-    <section className="rounded-lg border bg-card p-5 shadow-sm">
+    <section className={cardClass}>
       <div className="mb-5 flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-        <div className="space-y-1">
+        <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center gap-2">
-            <MessageSquareMore className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-semibold">{t("settings.channels.title")}</h2>
-            {channelsConfig && !channelsConfig.writable ? (
-              <span className="rounded-full bg-warning/10 px-2 py-0.5 text-xs text-warning-foreground">
-                {t("settings.channels.config.notWritableChip")}
-              </span>
-            ) : null}
-            {configFailed ? (
-              <span className="rounded-full bg-warning/10 px-2 py-0.5 text-xs text-warning-foreground">
-                {t("settings.channels.config.loadFailed")}
-              </span>
-            ) : null}
+            <MessageSquareMore className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+            <h2 className={sectionHeadingClass}>{t("settings.channels.title")}</h2>
           </div>
-          <p className="max-w-3xl text-sm text-muted-foreground">{t("settings.channels.description")}</p>
+          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{t("settings.channels.description")}</p>
+          {channelsConfig && !channelsConfig.writable ? (
+            <p className="text-xs text-warning-foreground">{t("settings.channels.config.notWritableChip")}</p>
+          ) : null}
+          {configFailed ? (
+            <p className="text-xs text-warning-foreground">{t("settings.channels.config.loadFailed")}</p>
+          ) : null}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2 md:flex-nowrap">
           <button
             type="button"
             onClick={() => void refreshChannelStatus()}
             disabled={channelBusy}
-            className="inline-flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            className={secondaryButtonClass}
           >
-            {channelRefreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            {channelRefreshing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
             {t("settings.channels.refresh")}
           </button>
           <button
             type="button"
             onClick={() => void setChannelsRunning("start")}
             disabled={channelBusy || !channelStatus}
-            className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            className={primaryButtonClass}
           >
-            {channelAction === "start" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+            {channelAction === "start" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
             {t("settings.channels.start")}
           </button>
           <button
             type="button"
             onClick={() => void setChannelsRunning("stop")}
             disabled={channelBusy || !channelStatus}
-            className="inline-flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            className={secondaryButtonClass}
           >
-            {channelAction === "stop" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-4 w-4" />}
+            {channelAction === "stop" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Square className="h-4 w-4" aria-hidden="true" />}
             {t("settings.channels.stop")}
           </button>
         </div>
@@ -211,106 +240,133 @@ export function ChannelSettings() {
         </div>
       ) : channelStatus ? (
         <>
-          <div className="mb-4 grid gap-3 md:grid-cols-4">
-            <div className="rounded-md border bg-muted/20 px-3 py-2">
-              <div className="text-xs text-muted-foreground">{t("settings.channels.runtime")}</div>
-              <div className="text-sm font-medium">{channelStatus.running ? t("settings.channels.running") : t("settings.channels.stopped")}</div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-border bg-background/40 px-4 py-3 text-sm">
+            <span className="inline-flex items-center gap-2 font-medium text-foreground">
+              <span className={cn("h-1.5 w-1.5 rounded-full", channelStatus.running ? "bg-success" : "bg-muted-foreground")} aria-hidden="true" />
+              {channelStatus.running ? t("settings.channels.running") : t("settings.channels.stopped")}
+            </span>
+            <span className="text-muted-foreground">
+              {t("settings.channels.enabled")}: <span className="tabular-nums text-foreground">{channelEnabledCount}</span>
+            </span>
+            <span className="text-muted-foreground">
+              {t("settings.channels.loaded")}: <span className="tabular-nums text-foreground">{channelLoadedCount}</span>
+            </span>
+            <span className="text-muted-foreground">
+              {t("settings.channels.unavailable")}: <span className="tabular-nums text-foreground">{channelUnavailableCount}</span>
+            </span>
+          </div>
+
+          <div className="my-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full sm:max-w-xs">
+              <Search className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                aria-label={t("settings.channels.searchPlaceholder")}
+                placeholder={t("settings.channels.searchPlaceholder")}
+                className="h-9 w-full rounded-lg border border-border bg-background ps-9 pe-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15"
+              />
             </div>
-            <div className="rounded-md border bg-muted/20 px-3 py-2">
-              <div className="text-xs text-muted-foreground">{t("settings.channels.enabled")}</div>
-              <div className="text-sm font-medium">{channelEnabledCount}</div>
-            </div>
-            <div className="rounded-md border bg-muted/20 px-3 py-2">
-              <div className="text-xs text-muted-foreground">{t("settings.channels.loaded")}</div>
-              <div className="text-sm font-medium">{channelLoadedCount}</div>
-            </div>
-            <div className="rounded-md border bg-muted/20 px-3 py-2">
-              <div className="text-xs text-muted-foreground">{t("settings.channels.unavailable")}</div>
-              <div className="text-sm font-medium">{channelUnavailableCount}</div>
+            <div className="flex items-center justify-between gap-3 sm:justify-end">
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {t("settings.channels.visibleCount", { visible: visibleRows.length, total: rows.length })}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOnlyActive((value) => !value)}
+                aria-pressed={onlyActive}
+                title={t("settings.channels.activeOnly")}
+                className={cn(
+                  "inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs transition-colors",
+                  onlyActive
+                    ? "border-primary/40 bg-primary/10 text-foreground"
+                    : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                <span className={cn("h-1.5 w-1.5 rounded-full", onlyActive ? "bg-primary" : "bg-muted-foreground")} aria-hidden="true" />
+                {t("settings.channels.activeOnly")}
+              </button>
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-md border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/40 text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 text-start font-medium">{t("settings.channels.channel")}</th>
-                  <th className="px-3 py-2 text-start font-medium">{t("settings.channels.state")}</th>
-                  <th className="px-3 py-2 text-start font-medium">{t("settings.channels.recovery")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(({ name, status: item, entry }) => {
-                  const displayName = item?.display_name || entry?.display_name || name;
-                  const isExpanded = Boolean(expanded[name]);
-                  const enabled = item?.enabled ?? Boolean(entry?.values.enabled);
-                  const loaded = item?.loaded ?? entry?.loaded ?? false;
-                  const running = item?.running ?? false;
-                  const recovery =
-                    item?.install_hint || item?.error
-                    || entry?.install_hint || entry?.error
-                    || t("settings.channels.noRecovery");
-                  return (
-                    <Fragment key={name}>
-                      <tr className="border-t">
-                        <td className="px-3 py-2 align-top">
-                          <button
-                            type="button"
-                            onClick={() => toggleExpanded(name)}
-                            aria-expanded={isExpanded}
-                            aria-label={t("settings.channels.config.toggleConfig", { name: displayName })}
-                            className="flex items-start gap-2 text-start"
-                          >
-                            <ChevronRight
-                              className={`mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isExpanded ? "rotate-90" : ""}`}
-                            />
-                            <span>
-                              <span className="block font-medium">{displayName}</span>
-                              <span className="block text-xs text-muted-foreground">{name}</span>
-                            </span>
-                          </button>
-                        </td>
-                        <td className="px-3 py-2 align-top">
-                          <div className="flex flex-wrap gap-1.5">
-                            <span className={`rounded-full px-2 py-0.5 text-xs ${enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
-                              {enabled ? t("settings.channels.enabled") : t("settings.channels.disabled")}
-                            </span>
-                            <span className={`rounded-full px-2 py-0.5 text-xs ${loaded ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
-                              {loaded ? t("settings.channels.loaded") : t("settings.channels.notLoaded")}
-                            </span>
-                            <span className={`rounded-full px-2 py-0.5 text-xs ${running ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
-                              {running ? t("settings.channels.running") : t("settings.channels.stopped")}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="max-w-md px-3 py-2 align-top text-xs text-muted-foreground">
-                          {recovery}
-                        </td>
-                      </tr>
-                      {isExpanded ? (
-                        <tr className="border-t bg-muted/10">
-                          <td colSpan={3} className="px-3 py-4">
-                            {entry ? (
-                              <ChannelConfigPanel
-                                name={name}
-                                entry={entry}
-                                writable={writable}
-                                configPath={channelsConfig?.config_path}
-                                onChanged={refreshAfterChange}
-                              />
-                            ) : (
-                              <p className="text-sm text-muted-foreground">
-                                {t("settings.channels.config.loadFailed")}
-                              </p>
-                            )}
-                          </td>
-                        </tr>
-                      ) : null}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+            {visibleRows.length === 0 ? (
+              <div className="px-4 py-10 text-center text-sm text-muted-foreground">
+                {t("settings.channels.noMatches")}
+              </div>
+            ) : null}
+            {visibleRows.map(({ name, status: item, entry }) => {
+              const displayName = item?.display_name || entry?.display_name || name;
+              const isExpanded = Boolean(expanded[name]);
+              const enabled = item?.enabled ?? Boolean(entry?.values.enabled);
+              const loaded = item?.loaded ?? entry?.loaded ?? false;
+              const running = item?.running ?? false;
+              const recovery =
+                item?.install_hint || item?.error
+                || entry?.install_hint || entry?.error
+                || "";
+              return (
+                <div key={name}>
+                  <button
+                    type="button"
+                    onClick={() => toggleExpanded(name)}
+                    aria-expanded={isExpanded}
+                    aria-label={t("settings.channels.config.toggleConfig", { name: displayName })}
+                    className="flex w-full items-start justify-between gap-4 px-4 py-3.5 text-start transition-colors hover:bg-muted/20"
+                  >
+                    <span className="flex min-w-0 items-start gap-3">
+                      <ChevronRight
+                        className={`mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isExpanded ? "rotate-90" : ""}`}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 space-y-1">
+                        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <span className="text-sm font-medium text-foreground">{displayName}</span>
+                          <span className="text-xs text-muted-foreground">{name}</span>
+                        </span>
+                        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                          <span>{enabled ? t("settings.channels.enabled") : t("settings.channels.disabled")}</span>
+                          <span className={`inline-flex items-center gap-1.5 ${loaded ? "text-success" : "text-muted-foreground"}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${loaded ? "bg-success" : "bg-muted-foreground/50"}`} aria-hidden="true" />
+                            {loaded ? t("settings.channels.loaded") : t("settings.channels.notLoaded")}
+                          </span>
+                          <span className={`inline-flex items-center gap-1.5 ${running ? "text-success" : "text-muted-foreground"}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${running ? "bg-success" : "bg-muted-foreground/50"}`} aria-hidden="true" />
+                            {running ? t("settings.channels.running") : t("settings.channels.stopped")}
+                          </span>
+                        </span>
+                        {recovery ? (
+                          <span className="block max-w-xl text-xs leading-relaxed text-muted-foreground">
+                            {recovery}
+                          </span>
+                        ) : null}
+                      </span>
+                    </span>
+                    <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">
+                      {t("settings.channels.configure")}
+                    </span>
+                  </button>
+                  {isExpanded ? (
+                    <div className="border-t border-border bg-muted/10 px-4 py-4 sm:px-5">
+                      {entry ? (
+                        <ChannelConfigPanel
+                          name={name}
+                          entry={entry}
+                          writable={writable}
+                          configPath={channelsConfig?.config_path}
+                          onChanged={refreshAfterChange}
+                        />
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          {t("settings.channels.config.loadFailed")}
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         </>
       ) : (

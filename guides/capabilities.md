@@ -2,7 +2,7 @@
 
 ## 📡 Data Sources & Smart Fallback
 
-The `get_market_data` tool supports **25 market-data sources**. With `source: "auto"`, it infers the market from the symbol and tries that market’s configured chain. Some sources require credentials, a local terminal or your own files.
+The `get_market_data` tool supports **26 market-data sources**. With `source: "auto"`, it infers the market from the symbol and tries that market’s configured chain. Some sources require credentials, a local terminal or your own files.
 
 | Source | Markets | Auth | Role |
 |--------|---------|------|------|
@@ -16,6 +16,7 @@ The `get_market_data` tool supports **25 market-data sources**. With `source: "a
 | `yfinance` | US / HK / Canada / UK | none | wrapper; TSX `.TO` / TSXV `.V`; LSE `.L` under the same GBP/GBp contract |
 | `longbridge` | US / HK | App Key + App Secret + Access Token | optional historical OHLCV source; install the optional SDK |
 | `finnhub` · `alphavantage` · `tiingo` · `fmp` | US | key | optional providers |
+| `lse` | US / UK / Canada equities, crypto, forex, futures, indices | `LSE_API_KEY` | London Strategic Edge Data 3.0 (`lse-data`); **explicit-only** — `source="lse"`; CME Globex and Nasdaq TotalView symbols need a paid plan |
 | `nobitex` · `wallex` | crypto (Iranian Toman pairs) | none | public UDF endpoints; **explicit-only** — the only Toman-quoted sources, so they never join the crypto chain where a USD-quoted series could stand in for one |
 | `okx` · `ccxt` · `binance` | crypto | none | OKX + 100+ exchanges + Binance historical / USD-M perps |
 | `futu` | HK / A | OpenD | optional local FutuOpenD |
@@ -415,7 +416,7 @@ Vibe-Trading/
 ├── agent/                          # Backend (Python)
 │   ├── cli/                        # CLI package — interactive TUI + subcommands
 │   ├── api_server.py               # FastAPI server — runs, sessions, upload, Desk, SSE
-│   ├── mcp_server.py               # MCP server — 81 tools for OpenClaw / Claude Desktop
+│   ├── mcp_server.py               # MCP server — 84 tools for OpenClaw / Claude Desktop
 │   │
 │   ├── src/
 │   │   ├── agent/                  # ReAct agent core
@@ -439,12 +440,12 @@ Vibe-Trading/
 │   │   │   ├── decay_scan.py       #   decay scan over active / monitoring ideas
 │   │   │   └── importer.py         #   one-time import of the pre-#2518 research stores
 │   │   │
-│   │   ├── tools/                  # 106 auto-discovered agent tools
+│   │   ├── tools/                  # 105 auto-discovered agent tools
 │   │   │   ├── backtest_tool.py    #   run backtests
 │   │   │   ├── remember_tool.py    #   memory: save/recall/forget notes, open/review theses
 │   │   │   ├── skill_writer_tool.py #  skill CRUD (save/patch/delete/file)
 │   │   │   ├── session_search_tool.py # FTS5 cross-session search
-│   │   │   ├── swarm_tool.py       #   launch Desk workflows
+│   │   │   ├── desk_tool.py       #   launch Desk workflows
 │   │   │   ├── web_search_tool.py  #   DuckDuckGo web search
 │   │   │   └── ...                 #   bash, file I/O, factor analysis, options, alpha browser + bench, etc.
 │   │   │
@@ -465,7 +466,7 @@ Vibe-Trading/
 │   │
 │   └── backtest/                   # Backtest engines
 │       ├── engines/                #   12 engines + composite cross-market engine + options_portfolio
-│       ├── loaders/                #   25 sources: tushare, okx, nobitex, wallex, binance, yfinance, akshare, baostock, tencent, ccxt, futu, pykrx, local, eastmoney, sina, yahoo, finnhub, alphavantage, tiingo, fmp, longbridge, mt5, india_broker, gildata, b3_cotahist
+│       ├── loaders/                #   26 sources: tushare, okx, nobitex, wallex, binance, yfinance, akshare, baostock, tencent, ccxt, futu, pykrx, local, eastmoney, sina, yahoo, finnhub, alphavantage, tiingo, fmp, longbridge, mt5, india_broker, gildata, b3_cotahist, lse
 │       │   ├── base.py             #   DataLoader Protocol
 │       │   └── registry.py         #   Registry + auto-fallback chains
 │       └── optimizers/             #   MVO, equal vol, max div, risk parity

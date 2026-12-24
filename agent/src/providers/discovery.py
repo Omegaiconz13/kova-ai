@@ -265,7 +265,11 @@ async def _list_provider_models(
     allow_local: bool = False,
 ) -> LLMModelsResponse:
     """Best-effort live model discovery with a safe editable fallback."""
-    fallback = LLMModelsResponse(provider=provider.name, models=[provider.default_model], source="default")
+    fallback = LLMModelsResponse(
+        provider=provider.name,
+        models=[provider.default_model] if provider.default_model else [],
+        source="default",
+    )
     # Keep the direct MiniMax picker curated; custom endpoints still discover.
     if provider.name == "minimax" and base_url.rstrip("/") in provider.base_url_options:
         fallback.models = provider.model_options or fallback.models
@@ -317,7 +321,7 @@ async def _list_provider_models(
         models = preferred + [model for model in models if model not in preferred]
 
     discovered = bool(models)
-    if provider.default_model not in models:
+    if provider.default_model and provider.default_model not in models:
         models.insert(0, provider.default_model)
     return LLMModelsResponse(
         provider=provider.name,

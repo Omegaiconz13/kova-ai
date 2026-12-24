@@ -20,6 +20,7 @@ from types import ModuleType
 from typing import Any, Iterator, Mapping
 
 from src.config.paths import get_runtime_root
+from src.trading.connectors._shared import save_private_config
 from src.trading.connectors.mt5.symbols import normalize_base
 
 CONFIG_FILENAME = "mt5.json"
@@ -163,15 +164,7 @@ def load_config() -> MT5Config:
 
 def save_config(config: MT5Config) -> Path:
     """Persist MT5 settings with owner-only permissions (best-effort on Windows)."""
-    path = config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(asdict(config), indent=2, ensure_ascii=False) + "\n"
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    if hasattr(os, "fchmod"):
-        os.fchmod(descriptor, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(payload)
-    return path
+    return save_private_config(config_path(), config)
 
 
 def mt5_available() -> bool:
@@ -327,8 +320,8 @@ def _assert_profile(cfg: MT5Config, account: Any, mt5: Any) -> None:
     terminal_login = getattr(account, "login", None)
     if cfg.login and terminal_login is not None and int(terminal_login) != cfg.login:
         raise MT5ProfileMismatchError(
-            f"login pin mismatch: profile is configured for a different account than "
-            f"the terminal's — refusing (fail-closed)."
+            "login pin mismatch: profile is configured for a different account than "
+            "the terminal's — refusing (fail-closed)."
         )
 
 

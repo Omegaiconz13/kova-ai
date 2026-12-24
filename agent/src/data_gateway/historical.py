@@ -163,12 +163,29 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
             diagnostics[code] = []
             continue
         scope = f"bars:{market}:{source_interval(params.get('interval', '1D'))}"
+        if requested != "auto" and not registry.is_source_enabled(requested):
+            diagnostics[code] = [{
+                "source": requested,
+                "reason": "source_disabled",
+                "detail": f"Data source {requested!r} is turned off in Settings.",
+            }]
+            unresolved.append(code)
+            continue
         first = detect_source(code) if requested == "auto" else requested
         strict = exact_source or registry.is_no_network_fallback_source(first)
         baseline = [first] if strict else list(dict.fromkeys([first, *registry.FALLBACK_CHAINS.get(market, [])]))
         override = registry.get_source_order_override(market)
         if requested == "auto" and not strict and override is not None and first in override:
             baseline = list(override)
+        baseline = registry.filter_enabled_sources(baseline)
+        if not baseline:
+            diagnostics[code] = [{
+                "source": "registry",
+                "reason": "no_enabled_source",
+                "detail": f"No enabled data source is available for {market}.",
+            }]
+            unresolved.append(code)
+            continue
         candidates = gateway.router.order(scope, baseline) if requested == "auto" and not strict else baseline
         found = False
         diagnostics[code] = []
@@ -218,9 +235,19 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
 
             def acquire(source=source, code=code, params=dict(params), batch_codes=batch_codes, admission=admission):
                 def exact_loader(name):
+                    if not registry.is_source_enabled(name):
+                        from backtest.loaders.base import NoAvailableSourceError
+
+                        raise NoAvailableSourceError(f"Data source {name!r} is turned off in Settings.")
                     cls = registry.LOADER_REGISTRY.get(name)
                     if cls is None or not cls().is_available():
-                        raise GatewayError("Source is not configured or installed")
+                        from backtest.loaders.base import NoAvailableSourceError
+
+                        hint = registry.unavailable_source_hint(name)
+                        raise NoAvailableSourceError(
+                            f"Data source {name!r} is not configured or installed."
+                            + (f" {hint}" if hint else "")
+                        )
                     return cls
 
                 from .isolated import fetch, requires_isolation
@@ -315,7 +342,13 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                         if any(a.get("reason") in {"fetch_failed", "network_failure"} for a in attempts)
                         else "no_data_or_source_unavailable"
                     )
-                    diagnostics[code].append({"source": source, "reason": reason})
+                    entry = {"source": source, "reason": reason}
+                    detail = next(
+                        (a.get("detail") for a in attempts if a.get("detail")), ""
+                    )
+                    if detail:
+                        entry["detail"] = detail
+                    diagnostics[code].append(entry)
                     continue
                 coverage[alias] = describe_coverage(
                     result[alias], params, market, provenance.get(alias, {}), calendar_schedules, code=alias
@@ -328,8 +361,11 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                 break
             except GatewayBusy:
                 diagnostics[code].append({"source": source, "reason": "source_busy"})
-            except GatewayError:
-                diagnostics[code].append({"source": source, "reason": "source_unavailable"})
+            except GatewayError as exc:
+                entry = {"source": source, "reason": "source_unavailable"}
+                if str(exc):
+                    entry["detail"] = str(exc)
+                diagnostics[code].append(entry)
             except Exception as exc:
                 gateway.router.record(scope, source, False, time.monotonic() - started)
                 diagnostics[code].append(

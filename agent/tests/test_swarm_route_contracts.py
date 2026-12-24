@@ -9,10 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api_server
-import src.api.swarm_routes as swarm_routes
-from src.swarm.models import RunStatus, SwarmEvent, SwarmRun, SwarmTask, TaskStatus
-from src.swarm.store import SwarmStore
-from src.swarm.task_store import TaskStore
+import src.api.desk_run_routes as desk_run_routes
+from src.run_store.models import RunStatus, SwarmEvent, SwarmRun, SwarmTask, TaskStatus
+from src.run_store.store import SwarmStore
+from src.run_store.task_store import TaskStore
 
 
 @pytest.fixture
@@ -21,7 +21,7 @@ def swarm_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SwarmStore:
     store = SwarmStore(base_dir=tmp_path / "runs")
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
     monkeypatch.setattr(api_server, "_API_KEY", "")
-    monkeypatch.setattr(swarm_routes, "_get_swarm_store", lambda: store)
+    monkeypatch.setattr(desk_run_routes, "_get_run_store", lambda: store)
     return store
 
 
@@ -90,7 +90,7 @@ def test_swarm_list_projects_archives_without_writing(archived_runs: SwarmStore)
     """The archive index shows projected terminal status without persisting recovery."""
     before = _file_snapshot(archived_runs.base_dir)
 
-    response = _client().get("/swarm/runs")
+    response = _client().get("/api/desk/history")
 
     assert response.status_code == 200
     rows = {row["id"]: row for row in response.json()}
@@ -116,14 +116,14 @@ def test_swarm_detail_projects_archives_without_writing(
     """The archive detail projects task state and report from saved records."""
     before = _file_snapshot(archived_runs.base_dir)
 
-    response = _client().get(f"/swarm/runs/{run_id}")
+    response = _client().get(f"/api/desk/runs/{run_id}")
 
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == status
     assert payload["is_stale"] is False
     assert payload["completed_at"] is not None
-    assert _client().get(f"/swarm/runs/{run_id}").json()["completed_at"] == payload["completed_at"]
+    assert _client().get(f"/api/desk/runs/{run_id}").json()["completed_at"] == payload["completed_at"]
     assert payload["tasks"][0]["status"] == status
     assert payload["report_is_partial"] is (status == "failed")
     if status == "failed":
@@ -138,15 +138,15 @@ def test_swarm_events_finishes_stale_archive_without_writing(archived_runs: Swar
     """SSE replays the archive and closes with the projected terminal status."""
     before = _file_snapshot(archived_runs.base_dir)
 
-    response = _client().get("/swarm/runs/old-stale/events")
+    response = _client().get("/api/desk/runs/old-stale/events")
 
     assert response.status_code == 200
     assert "id: 1\nevent: archived_event" in response.text
     assert "event: run_reaped" in response.text
     assert "id: 2\nevent: run_reaped" not in response.text
     assert response.text.endswith('event: done\ndata: {"status": "failed"}\n\n')
-    after_first = _client().get("/swarm/runs/old-stale/events", headers={"Last-Event-ID": "1"})
-    after_reap = _client().get("/swarm/runs/old-stale/events", headers={"Last-Event-ID": "2"})
+    after_first = _client().get("/api/desk/runs/old-stale/events", headers={"Last-Event-ID": "1"})
+    after_reap = _client().get("/api/desk/runs/old-stale/events", headers={"Last-Event-ID": "2"})
     assert "event: run_reaped" in after_first.text
     assert "id: 2\nevent: run_reaped" not in after_first.text
     assert after_reap.text == 'event: done\ndata: {"status": "failed"}\n\n'
@@ -171,7 +171,7 @@ def test_swarm_events_recovery_cursor_does_not_skip_next_journal_line(
         run.id, SwarmEvent(type="archived_event", timestamp=run.created_at)
     )
 
-    first = _client().get(f"/swarm/runs/{run.id}/events")
+    first = _client().get(f"/api/desk/runs/{run.id}/events")
 
     assert "id: 1\nevent: archived_event" in first.text
     assert "event: run_recovered_terminal" in first.text
@@ -183,7 +183,7 @@ def test_swarm_events_recovery_cursor_does_not_skip_next_journal_line(
         SwarmEvent(type="late_event", timestamp="2026-07-16T00:00:02+00:00"),
     )
     resumed = _client().get(
-        f"/swarm/runs/{run.id}/events",
+        f"/api/desk/runs/{run.id}/events",
         headers={"Last-Event-ID": received_ids[-1]},
     )
 
@@ -194,7 +194,7 @@ def test_swarm_events_recovery_cursor_does_not_skip_next_journal_line(
 def test_swarm_events_returns_404_before_streaming_missing_run(
     swarm_store: SwarmStore,
 ) -> None:
-    response = _client().get("/swarm/runs/missing-run/events")
+    response = _client().get("/api/desk/runs/missing-run/events")
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Run missing-run not found"
@@ -215,7 +215,7 @@ def test_swarm_events_resumes_from_last_event_id_header(
         )
 
     response = _client().get(
-        f"/swarm/runs/{run.id}/events?last_index=1",
+        f"/api/desk/runs/{run.id}/events?last_index=1",
         headers={"Last-Event-ID": "2"},
     )
 
@@ -239,7 +239,7 @@ def test_swarm_events_keeps_last_index_query_compatibility(
             ),
         )
 
-    response = _client().get(f"/swarm/runs/{run.id}/events?last_index=1")
+    response = _client().get(f"/api/desk/runs/{run.id}/events?last_index=1")
 
     assert response.status_code == 200
     assert "event: query_step_1" not in response.text
@@ -267,7 +267,7 @@ def test_swarm_detail_uses_redacted_public_task_projection(
         ],
     )
 
-    response = _client().get("/swarm/runs/run-contract")
+    response = _client().get("/api/desk/runs/run-contract")
 
     assert response.status_code == 200
     task = response.json()["tasks"][0]
@@ -283,7 +283,7 @@ def test_swarm_detail_uses_redacted_public_task_projection(
 @pytest.mark.parametrize("status", [RunStatus.completed, RunStatus.failed])
 def test_classic_archive_is_readable_but_cannot_resume_without_checkpoint(swarm_store: SwarmStore, status) -> None:
     run = _create_run(swarm_store, status=status)
-    url = f"/swarm/runs/{run.id}"
+    url = f"/api/desk/runs/{run.id}"
     client = _client()
     before = client.get(url)
     assert before.status_code == 200

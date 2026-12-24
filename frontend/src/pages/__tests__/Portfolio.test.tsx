@@ -272,7 +272,7 @@ describe("Portfolio page", () => {
     await waitFor(() => expect(mocked.refreshPortfolio).toHaveBeenCalledTimes(1));
   });
 
-  it("keeps rendering when a legacy refresh response has a malformed source", async () => {
+  it("keeps rendering when a refresh response has a malformed source", async () => {
     let finishRefresh!: (value: { status: string; snapshot: typeof snapshot }) => void;
     mocked.refreshPortfolio.mockReturnValue(new Promise((resolve) => { finishRefresh = resolve; }));
     mocked.getPortfolioRefreshStatus.mockResolvedValue({
@@ -280,7 +280,7 @@ describe("Portfolio page", () => {
       refresh: {
         running: true,
         current: "ibkr",
-        brokers: { ibkr: null },
+        sources: { ibkr: null },
       },
     });
 
@@ -570,7 +570,7 @@ describe("Portfolio page", () => {
     fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.connections.create") }));
     await waitFor(() => expect(mocked.getPortfolioSettings).toHaveBeenCalledTimes(2));
     await act(async () => { finishReload(reloadedConfiguration); });
-    expect(screen.getByRole("option", { name: "Reloaded connection" })).toBeInTheDocument();
+    expect(screen.getByText("Reloaded connection")).toBeInTheDocument();
     expect(screen.getAllByRole("textbox", { name: i18n.t("portfolio.editor.accountLabel") })[0]).toHaveValue("Main IBKR");
   });
 

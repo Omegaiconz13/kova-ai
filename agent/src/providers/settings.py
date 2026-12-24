@@ -240,12 +240,13 @@ def secret_names() -> set[str]:
         Copilot fallbacks, and the market data token names.
     """
     return {
-        "TUSHARE_TOKEN",
-        "GILDATA_TOKEN",
-        "ANTHROPIC_AUTH_TOKEN",
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-    } | {p["api_key_env"] for p in provider_catalog() if p.get("api_key_env")}
+        "TUSHARE_TOKEN", "GILDATA_TOKEN", "LSE_API_KEY",
+        "FMP_API_KEY", "FINNHUB_API_KEY", "ALPHAVANTAGE_API_KEY", "TIINGO_API_KEY",
+        "TWELVE_DATA_API_KEY", "OANDA_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN",
+    } | {
+        p["api_key_env"] for p in provider_catalog() if p.get("api_key_env")
+    }
 
 
 @dataclass(frozen=True)

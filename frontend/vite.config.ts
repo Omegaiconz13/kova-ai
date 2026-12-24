@@ -7,8 +7,6 @@ const PROXY_PATHS = [
   "/data",
   "/auth",
   "/sessions",
-  "/swarm/presets",
-  "/swarm/runs",
   "/settings/llm",
   "/settings/data-sources",
   "/settings/custom-providers",
@@ -41,6 +39,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5899,
+      // Cloudflare quick tunnels get a random *.trycloudflare.com hostname.
+      allowedHosts: [".trycloudflare.com"],
       proxy: {
         ...Object.fromEntries(PROXY_PATHS.map((p) => [p, apiProxy])),
         // SPA RunDetail page — only the two-segment ``/runs/{id}``
@@ -55,6 +55,12 @@ export default defineConfig(({ mode }) => {
         // Overrides the plain PROXY_PATHS entry above.
         "/options": apiProxyWithHtmlFallback,
         "^/alpha(?:/|$)": apiProxy,
+        // Yahoo Finance chart proxy for delayed stock/FX watchlist quotes.
+        "/yahoo-chart": {
+          target: "https://query1.finance.yahoo.com",
+          changeOrigin: true,
+          rewrite: (p: string) => p.replace(/^\/yahoo-chart/, "/v8/finance/chart"),
+        },
       },
     },
     build: {

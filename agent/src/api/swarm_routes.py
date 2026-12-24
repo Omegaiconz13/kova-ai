@@ -117,37 +117,9 @@ def register_swarm_routes(
         describes configured agent capabilities and should not be readable by a
         peer that cannot start a swarm run.
         """
-        from src.swarm.presets import list_presets
+        from src.desk.presets import list_presets
 
         return list_presets()
-
-    @app.post("/swarm/runs", dependencies=[Depends(require_auth)])
-    def create_swarm_run(payload: dict):
-        """Start a lead Desk run using the historical Swarm URL."""
-        from src.api.desk_routes import launch_from_payload
-
-        return launch_from_payload(payload, compatibility=True)
-
-    @app.post("/api/desk/runs/{run_id}/retry", dependencies=[Depends(require_auth)])
-    @app.post("/swarm/runs/{run_id}/retry", dependencies=[Depends(require_auth)])
-    def retry_desk_run(run_id: str, resume: bool = False):
-        """Fork a terminal run, optionally retaining verified completed work."""
-        from src.desk.checkpoint import retry_run
-        from src.tools.redaction import redact_text
-
-        _host_validate_path_param(run_id, "run_id")
-        store = _get_swarm_store()
-        try:
-            new_id = retry_run(store, run_id, resume=resume)
-            run = store.load_run(new_id)
-        except LookupError as exc:
-            raise HTTPException(404, detail="Run or checkpoint not found") from exc
-        except ValueError as exc:
-            raise HTTPException(409, detail=redact_text(exc)) from exc
-        except OSError as exc:
-            raise HTTPException(409, detail="Cannot read or verify the run checkpoint") from exc
-        return {"id": new_id, "run_id": new_id, "status": run.status.value, "preset_name": run.preset_name,
-                "kind": "desk", "retry_source": run_id, "resume": resume}
 
     @app.get("/swarm/runs", dependencies=[Depends(require_auth)])
     def list_swarm_runs(limit: int = Query(20, ge=1, le=100)):
@@ -315,7 +287,7 @@ def register_swarm_routes(
     async def cancel_swarm_run(run_id: str):
         """Cancel an active swarm run."""
         _host_validate_path_param(run_id, "run_id")
-        from src.desk.entry import cancel_swarm_run as cancel_run
+        from src.desk.entry import cancel_desk_run as cancel_run
         from src.run_store.store import _RunStateLockError
 
         store = _get_swarm_store()

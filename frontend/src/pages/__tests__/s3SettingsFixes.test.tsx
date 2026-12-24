@@ -307,15 +307,15 @@ describe("M85 api path encoding", () => {
 });
 
 describe("K12-low DeskRun run id encoding", () => {
-  it("passes the raw run id to swarm api helpers so the api layer encodes it once", async () => {
+  it("passes the raw run id to desk api helpers so the api layer encodes it once", async () => {
     const runId = "run id/50%";
     const encodedId = encodeURIComponent(runId);
-    const getSwarmRun = vi.spyOn(api, "getSwarmRun")
+    const getDeskRun = vi.spyOn(api, "getDeskRun")
       .mockResolvedValueOnce({ id: runId, kind: "desk", revision: 1, status: "pending" })
       .mockResolvedValue({ id: runId, kind: "desk", revision: 1, status: "failed", can_resume: true });
-    const swarmSseUrl = vi.spyOn(api, "swarmSseUrl").mockResolvedValue("/swarm/runs/events");
-    const cancelSwarmRun = vi.spyOn(api, "cancelSwarmRun").mockResolvedValue({ status: "cancelled" });
-    const retrySwarmRun = vi.spyOn(api, "retrySwarmRun").mockResolvedValue({ id: "resumed-run", status: "pending" });
+    const deskSseUrl = vi.spyOn(api, "deskSseUrl").mockResolvedValue("/api/desk/runs/events");
+    const cancelDeskRun = vi.spyOn(api, "cancelDeskRun").mockResolvedValue({ status: "cancelled" });
+    const retryDeskRun = vi.spyOn(api, "retryDeskRun").mockResolvedValue({ id: "resumed-run", status: "pending" });
     class TestStream extends EventTarget {
       onerror?: () => void;
       close = vi.fn();
@@ -329,20 +329,20 @@ describe("K12-low DeskRun run id encoding", () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(getSwarmRun).toHaveBeenNthCalledWith(1, runId));
-    await waitFor(() => expect(swarmSseUrl).toHaveBeenCalledWith(runId, 0));
+    await waitFor(() => expect(getDeskRun).toHaveBeenNthCalledWith(1, runId));
+    await waitFor(() => expect(deskSseUrl).toHaveBeenCalledWith(runId, 0));
 
     fireEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
-    await waitFor(() => expect(cancelSwarmRun).toHaveBeenCalledWith(runId));
-    await waitFor(() => expect(getSwarmRun).toHaveBeenNthCalledWith(2, runId));
+    await waitFor(() => expect(cancelDeskRun).toHaveBeenCalledWith(runId));
+    await waitFor(() => expect(getDeskRun).toHaveBeenNthCalledWith(2, runId));
 
     fireEvent.click(await screen.findByRole("button", { name: "Resume unfinished work" }));
-    await waitFor(() => expect(retrySwarmRun).toHaveBeenCalledWith(runId, true));
+    await waitFor(() => expect(retryDeskRun).toHaveBeenCalledWith(runId, true));
 
-    expect(getSwarmRun).not.toHaveBeenCalledWith(encodedId);
-    expect(swarmSseUrl).not.toHaveBeenCalledWith(encodedId, expect.anything());
-    expect(cancelSwarmRun).not.toHaveBeenCalledWith(encodedId);
-    expect(retrySwarmRun).not.toHaveBeenCalledWith(encodedId, expect.anything());
+    expect(getDeskRun).not.toHaveBeenCalledWith(encodedId);
+    expect(deskSseUrl).not.toHaveBeenCalledWith(encodedId, expect.anything());
+    expect(cancelDeskRun).not.toHaveBeenCalledWith(encodedId);
+    expect(retryDeskRun).not.toHaveBeenCalledWith(encodedId, expect.anything());
   });
 });
 

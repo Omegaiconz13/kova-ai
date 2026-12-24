@@ -13,9 +13,11 @@ interface Draft {
 }
 
 const emptyDraft: Draft = { id: "", label: "", base_url: "", model: "", api_key: "" };
-const fieldClass = "w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60";
-const labelClass = "text-sm font-medium";
-const hintClass = "text-xs text-muted-foreground";
+const fieldClass = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-60";
+const labelClass = "text-[13px] font-medium text-foreground";
+const hintClass = "text-xs leading-relaxed text-muted-foreground";
+const secondaryButtonClass = "inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border px-4 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60";
+const primaryButtonClass = "inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-[#c90812] disabled:cursor-not-allowed disabled:opacity-60";
 
 export function CustomProviderManager({ onActivated }: { onActivated?: () => void }) {
   const { t } = useTranslation();
@@ -124,14 +126,14 @@ export function CustomProviderManager({ onActivated }: { onActivated?: () => voi
   };
 
   return (
-    <section className="rounded-lg border bg-card p-5 shadow-sm" dir="auto">
+    <section className="rounded-xl border border-border bg-card p-5" dir="auto">
       <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h2 className="text-base font-semibold">{t("customProviders.title")}</h2>
+            <ShieldCheck className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+            <h2 className="text-base font-medium">{t("customProviders.title")}</h2>
           </div>
-          <p className="max-w-3xl text-sm text-muted-foreground">
+          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
             {t("customProviders.description")}
           </p>
         </div>
@@ -143,16 +145,16 @@ export function CustomProviderManager({ onActivated }: { onActivated?: () => voi
       {profiles.length > 0 ? (
         <div className="mb-5 space-y-2" aria-live="polite">
           {profiles.map((profile) => (
-            <div key={profile.id} className="flex flex-col gap-3 rounded-md border bg-muted/20 p-3 md:flex-row md:items-center md:justify-between">
+            <div key={profile.id} className="flex flex-col gap-3 rounded-lg border border-border bg-background/40 p-3 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{profile.label}</span>
-                  {profile.active ? <span className="rounded-full bg-success/10 px-2 py-0.5 text-xs text-success">{t("customProviders.active")}</span> : null}
-                  {profile.api_key_configured ? <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{t("customProviders.keyStored")}</span> : null}
+                  {profile.active ? <span className="inline-flex items-center gap-1.5 text-[11px] text-success"><span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />{t("customProviders.active")}</span> : null}
+                  {profile.api_key_configured ? <span className="text-[11px] text-muted-foreground">{t("customProviders.keyStored")}</span> : null}
                 </div>
                 <div className="break-all font-mono text-xs text-muted-foreground">{profile.model} · {profile.base_url}</div>
               </div>
-              <button type="button" onClick={() => void activateProvider(profile)} disabled={profile.active || activating === profile.id} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="button" onClick={() => void activateProvider(profile)} disabled={profile.active || activating === profile.id} className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60">
                 {activating === profile.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
                 {profile.active ? t("customProviders.active") : t("customProviders.activate")}
               </button>
@@ -160,12 +162,12 @@ export function CustomProviderManager({ onActivated }: { onActivated?: () => voi
           ))}
         </div>
       ) : (
-        <div className="mb-5 rounded-md border border-dashed bg-muted/10 px-4 py-4 text-sm text-muted-foreground">{t("customProviders.empty")}</div>
+        <div className="mb-5 rounded-lg border border-dashed border-border bg-background/30 px-4 py-4 text-sm text-muted-foreground">{t("customProviders.empty")}</div>
       )}
 
-      <div className="mb-4 flex items-center gap-2 border-t pt-5">
-        <Plus className="h-4 w-4 text-primary" aria-hidden="true" />
-        <h3 className="text-sm font-semibold">{t("customProviders.add")}</h3>
+      <div className="mb-4 flex items-center gap-2 border-t border-border pt-5">
+        <Plus className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+        <h3 className="text-[13px] font-medium">{t("customProviders.add")}</h3>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="grid gap-2">
@@ -195,12 +197,12 @@ export function CustomProviderManager({ onActivated }: { onActivated?: () => voi
       {testPreview ? <div className="mt-4 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm text-success" role="status"><CheckCircle2 className="me-1 inline h-4 w-4" aria-hidden="true" />{t("customProviders.preview", {preview: testPreview})}</div> : null}
       {testError ? <div className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{t("customProviders.error", {error: testError})}</div> : null}
       {testing && testElapsed >= 8 ? <div className="mt-4 rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground" role="status">{t("customProviders.waiting", {seconds: testElapsed})}</div> : null}
-      <div className="mt-5 flex flex-wrap gap-2">
-        <button type="button" onClick={() => void testProvider()} disabled={testing || saving || !draft.base_url || !draft.model || !draft.api_key} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 py-2 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => void testProvider()} disabled={testing || saving || !draft.base_url || !draft.model || !draft.api_key} className={secondaryButtonClass}>
           {testing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <TestTube2 className="h-4 w-4" aria-hidden="true" />}
           {testing ? t("customProviders.testing") : t("customProviders.test")}
         </button>
-        <button type="button" onClick={() => void saveProvider()} disabled={!testId || saving || testing || !draft.id || !draft.label} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">
+        <button type="button" onClick={() => void saveProvider()} disabled={!testId || saving || testing || !draft.id || !draft.label} className={primaryButtonClass}>
           {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
           {saving ? t("customProviders.saving") : t("customProviders.save")}
         </button>

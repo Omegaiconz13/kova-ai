@@ -38,7 +38,7 @@ vi.mock("react-i18next", () => ({
       "layout.runtime": "Runtime",
       "layout.sessions": "Sessions",
       "layout.settings": "Settings",
-      "layout.sidebar": "Vibe-Trading sidebar",
+      "layout.sidebar": "Kova AI sidebar",
       "layout.skipToMain": "Skip to main content",
     })[key] ?? key,
     i18n: {
@@ -114,6 +114,9 @@ function renderLayout() {
 describe("Layout accessibility", () => {
   beforeEach(() => {
     window.localStorage.removeItem("qa-sidebar");
+    // The sidebar now boots as a 60px hover-reveal rail. These cases exercise
+    // the expanded sidebar, so start from the saved pinned preference.
+    window.localStorage.setItem("qa-sidebar", "expanded");
     useSessionsStore.getState().reset();
     vi.mocked(toast.error).mockClear();
     vi.mocked(api.listSessions).mockReset().mockResolvedValue(sessions as never);
@@ -123,9 +126,9 @@ describe("Layout accessibility", () => {
   it("labels landmarks, brand, main content, and the new-chat affordance", () => {
     renderLayout();
 
-    expect(screen.getByRole("complementary", { name: "Vibe-Trading sidebar" })).toHaveClass("max-md:w-12");
+    expect(screen.getByRole("complementary", { name: "Kova AI sidebar" })).toHaveClass("max-md:w-12");
     expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Vibe-Trading" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Kova AI" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "New Chat" })).toHaveAttribute("title", "New Chat");
     expect(screen.getByText("Skip to main content")).toHaveAttribute("href", "#main");
     expect(screen.getByRole("main")).toHaveAttribute("id", "main");
@@ -177,7 +180,7 @@ describe("Layout accessibility", () => {
   it("synchronizes the sidebar preference from another tab", () => {
     window.localStorage.setItem("qa-sidebar", "expanded");
     renderLayout();
-    const sidebar = screen.getByRole("complementary", { name: "Vibe-Trading sidebar" });
+    const sidebar = screen.getByRole("complementary", { name: "Kova AI sidebar" });
     expect(sidebar).toHaveClass("w-64");
 
     window.localStorage.setItem("qa-sidebar", "collapsed");
@@ -287,6 +290,21 @@ describe("Layout accessibility", () => {
     await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
     expect(container.querySelector("aside .animate-pulse")).toBeNull();
     expect(screen.getByText(sessions[0].title)).toBeInTheDocument();
+  });
+
+  it("uses the brand mark to expand the rail and leaves mode changes to the menu button", () => {
+    window.localStorage.setItem("qa-sidebar", "collapsed");
+    renderLayout();
+
+    const sidebar = screen.getByRole("complementary", { name: "Kova AI sidebar" });
+    expect(sidebar).toHaveAttribute("data-nav-mode", "rail");
+    expect(screen.queryByTitle("Collapse")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(sidebar).toHaveAttribute("data-nav-mode", "pinned");
+
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(sidebar).toHaveAttribute("data-nav-mode", "hidden");
   });
 
   it("keeps history, new chat and language reachable with a collapsed sidebar", async () => {

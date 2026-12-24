@@ -121,6 +121,23 @@ class SourceOrderUpdate(BaseModel):
     order: Optional[List[str]] = None
 
 
+class DataSourceProvider(BaseModel):
+    """One market-data provider and its current availability."""
+
+    id: str
+    label: str
+    description: str
+    group: str
+    enabled: bool = True
+    configured: bool = False
+    requires_key: bool = False
+    credential_env: Optional[str] = None
+    credential_label: Optional[str] = None
+    credential_configured: bool = False
+    status: str = "ready"
+    status_detail: Optional[str] = None
+
+
 class DataSourceSettingsResponse(BaseModel):
     """Current data source credential settings."""
 
@@ -129,21 +146,41 @@ class DataSourceSettingsResponse(BaseModel):
     gildata_features: list[GildataFeature] = Field(default_factory=list)
     gildata_token_configured: bool
     gildata_token_hint: Optional[str] = None
+    lse_api_key_configured: bool = False
+    lse_api_key_hint: Optional[str] = None
+    lse_sdk_installed: bool = False
     baostock_supported: bool
     baostock_installed: bool
     baostock_message: str
     env_path: str
     source_orders: List[SourceOrderEntry] = Field(default_factory=list)
+    disabled_sources: List[str] = Field(default_factory=list)
+    providers: List[DataSourceProvider] = Field(default_factory=list)
 
 
 class UpdateDataSourceSettingsRequest(BaseModel):
-    """Update project-local data source credentials."""
+    """Update project-local data source credentials and provider switches."""
 
     tushare_token: Optional[str] = None
     clear_tushare_token: bool = False
     gildata_token: Optional[str] = None
     gildata_features: list[GildataFeature] | None = None
     clear_gildata_token: bool = False
+    lse_api_key: Optional[str] = None
+    clear_lse_api_key: bool = False
+    fmp_api_key: Optional[str] = None
+    clear_fmp_api_key: bool = False
+    finnhub_api_key: Optional[str] = None
+    clear_finnhub_api_key: bool = False
+    alphavantage_api_key: Optional[str] = None
+    clear_alphavantage_api_key: bool = False
+    tiingo_api_key: Optional[str] = None
+    clear_tiingo_api_key: bool = False
+    twelve_data_api_key: Optional[str] = None
+    clear_twelve_data_api_key: bool = False
+    oanda_api_key: Optional[str] = None
+    clear_oanda_api_key: bool = False
+    disabled_sources: Optional[List[str]] = None
     source_orders: Optional[List[SourceOrderUpdate]] = None
 
 
@@ -154,6 +191,164 @@ class UpdateDataSourceSettingsRequest(BaseModel):
 LLM_PROVIDER_CONFIG_PATH = CATALOG_PATH
 TUSHARE_TOKEN_PLACEHOLDERS = {"", "your-tushare-token"}
 GILDATA_TOKEN_PLACEHOLDERS = {"", "your-gildata-token"}
+LSE_API_KEY_PLACEHOLDERS = {"", "your-lse-api-key"}
+FMP_API_KEY_PLACEHOLDERS = {"", "your-fmp-api-key"}
+FINNHUB_API_KEY_PLACEHOLDERS = {"", "your-finnhub-api-key"}
+ALPHAVANTAGE_API_KEY_PLACEHOLDERS = {"", "your-alphavantage-api-key"}
+TIINGO_API_KEY_PLACEHOLDERS = {"", "your-tiingo-api-key"}
+TWELVE_DATA_API_KEY_PLACEHOLDERS = {"", "your-twelve-data-api-key"}
+OANDA_API_KEY_PLACEHOLDERS = {"", "your-oanda-api-key"}
+
+_DATA_PROVIDER_DEFS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "lse", "label": "LSE Data", "group": "keyed",
+        "description": "Stocks and FX charts, macro series, and option chains from London Strategic Edge Data 3.0.",
+        "credential_env": "LSE_API_KEY", "credential_label": "London Strategic Edge API key",
+        "package": "lse", "package_hint": 'pip install "vibe-trading-ai[lse]"',
+    },
+    {
+        "id": "tushare", "label": "Tushare", "group": "keyed",
+        "description": "China A-share, futures, fund, and macro history.",
+        "credential_env": "TUSHARE_TOKEN", "credential_label": "Tushare token",
+        "package": "tushare", "package_hint": "pip install tushare",
+    },
+    {
+        "id": "gildata", "label": "Gildata", "group": "keyed",
+        "description": "Opt-in China filings, research, macro, fund NAV, and quote tools.",
+        "credential_env": "GILDATA_TOKEN", "credential_label": "Gildata token",
+    },
+    {
+        "id": "fmp", "label": "FMP", "group": "keyed",
+        "description": "US and global equity fallback history.",
+        "credential_env": "FMP_API_KEY", "credential_label": "FMP API key",
+    },
+    {
+        "id": "finnhub", "label": "Finnhub", "group": "keyed",
+        "description": "US equity fallback quotes.",
+        "credential_env": "FINNHUB_API_KEY", "credential_label": "Finnhub API key",
+    },
+    {
+        "id": "alphavantage", "label": "Alpha Vantage", "group": "keyed",
+        "description": "US equity and FX fallback history.",
+        "credential_env": "ALPHAVANTAGE_API_KEY", "credential_label": "Alpha Vantage API key",
+    },
+    {
+        "id": "tiingo", "label": "Tiingo", "group": "keyed",
+        "description": "US equity fallback history.",
+        "credential_env": "TIINGO_API_KEY", "credential_label": "Tiingo API key",
+    },
+    {
+        "id": "twelve_data", "label": "Twelve Data", "group": "keyed",
+        "description": "Optional BYO key for global equities, FX, and crypto quotes. Free tier is delayed; real-time LSE data needs a paid plan.",
+        "credential_env": "TWELVE_DATA_API_KEY", "credential_label": "Twelve Data API key",
+    },
+    {
+        "id": "oanda", "label": "OANDA", "group": "keyed",
+        "description": "Optional BYO key for OANDA FX and metals pricing.",
+        "credential_env": "OANDA_API_KEY", "credential_label": "OANDA API key",
+    },
+    {
+        "id": "longbridge", "label": "Longbridge", "group": "keyed",
+        "description": "LongPort broker quotes. Configure credentials in the environment.",
+        "requires_key": True, "package": "longbridge",
+        "package_hint": 'pip install "vibe-trading-ai[longbridge]"',
+    },
+    {
+        "id": "yahoo", "label": "Yahoo Finance", "group": "builtin",
+        "description": "US, European, and Asia-Pacific equities, FX, and indices.",
+    },
+    {
+        "id": "yfinance", "label": "yfinance", "group": "builtin",
+        "description": "Python Yahoo Finance fallback.",
+    },
+    {
+        "id": "eastmoney", "label": "Eastmoney", "group": "builtin",
+        "description": "China A-share and HK history.",
+    },
+    {
+        "id": "tencent", "label": "Tencent", "group": "builtin",
+        "description": "China A-share and HK history.",
+    },
+    {
+        "id": "sina", "label": "Sina", "group": "builtin",
+        "description": "China and US history fallback.",
+    },
+    {
+        "id": "akshare", "label": "AKShare", "group": "builtin",
+        "description": "China and global datasets via the akshare package.",
+        "package": "akshare", "package_hint": "pip install akshare",
+    },
+    {
+        "id": "baostock", "label": "BaoStock", "group": "builtin",
+        "description": "Alternative A-share history via the baostock package.",
+        "package": "baostock", "package_hint": "pip install baostock",
+    },
+    {
+        "id": "okx", "label": "OKX", "group": "builtin",
+        "description": "Crypto spot history.",
+    },
+    {
+        "id": "binance", "label": "Binance", "group": "builtin",
+        "description": "Crypto spot history fallback.",
+    },
+    {
+        "id": "ccxt", "label": "CCXT", "group": "builtin",
+        "description": "Crypto exchange history via ccxt.",
+        "package": "ccxt", "package_hint": "pip install ccxt",
+    },
+    {
+        "id": "pykrx", "label": "PyKRX", "group": "builtin",
+        "description": "Korea exchange history via pykrx.",
+        "package": "pykrx", "package_hint": "pip install pykrx",
+    },
+    {
+        "id": "futu", "label": "Futu", "group": "builtin",
+        "description": "HK and US quotes via a local FutuOpenD gateway.",
+        "package": "futu", "package_hint": "pip install futu-api",
+    },
+    {
+        "id": "mt5", "label": "MetaTrader 5", "group": "builtin",
+        "description": "Forex and metals history from a local MetaTrader 5 terminal, including Exness accounts.",
+        "package": "MetaTrader5", "package_hint": "pip install MetaTrader5",
+    },
+    {
+        "id": "tqsdk", "label": "TqSdk", "group": "builtin",
+        "description": "Optional China futures quotes through TqSdk with your own account.",
+        "package": "tqsdk", "package_hint": "pip install tqsdk",
+    },
+    {
+        "id": "india_broker", "label": "India broker", "group": "builtin",
+        "description": "Zerodha, Shoonya, or Dhan history when configured.",
+    },
+    {
+        "id": "b3_cotahist", "label": "B3 COTAHIST", "group": "builtin",
+        "description": "Offline Brazil B3 daily bars.",
+    },
+    {
+        "id": "local", "label": "Local files", "group": "builtin",
+        "description": "CSV, Parquet, and DuckDB files from the Data Bridge config.",
+    },
+    {
+        "id": "nobitex", "label": "Nobitex", "group": "builtin",
+        "description": "Iranian Toman crypto quotes.",
+    },
+    {
+        "id": "wallex", "label": "Wallex", "group": "builtin",
+        "description": "Iranian Toman crypto quotes.",
+    },
+)
+
+_CREDENTIAL_PLACEHOLDERS: dict[str, set[str]] = {
+    "TUSHARE_TOKEN": TUSHARE_TOKEN_PLACEHOLDERS,
+    "GILDATA_TOKEN": GILDATA_TOKEN_PLACEHOLDERS,
+    "LSE_API_KEY": LSE_API_KEY_PLACEHOLDERS,
+    "FMP_API_KEY": FMP_API_KEY_PLACEHOLDERS,
+    "FINNHUB_API_KEY": FINNHUB_API_KEY_PLACEHOLDERS,
+    "ALPHAVANTAGE_API_KEY": ALPHAVANTAGE_API_KEY_PLACEHOLDERS,
+    "TIINGO_API_KEY": TIINGO_API_KEY_PLACEHOLDERS,
+    "TWELVE_DATA_API_KEY": TWELVE_DATA_API_KEY_PLACEHOLDERS,
+    "OANDA_API_KEY": OANDA_API_KEY_PLACEHOLDERS,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -251,7 +446,7 @@ def _build_source_orders(env_values: Dict[str, str]) -> List[SourceOrderEntry]:
     """
     from backtest.loaders import registry
 
-    registry.refresh_source_order_overrides()
+    registry.refresh_source_order_overrides(env_values)
     entries: List[SourceOrderEntry] = []
     for market in sorted(registry._DEFAULT_CHAINS):
         env_var = registry.source_order_env_var(market)
@@ -305,6 +500,160 @@ def _validate_source_order_update(entry: SourceOrderUpdate) -> tuple[str, str]:
     )
 
 
+def _package_installed(name: Optional[str]) -> bool:
+    if not name:
+        return True
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _build_data_providers(
+    env_values: Dict[str, str], disabled: set[str]
+) -> List[DataSourceProvider]:
+    """Describe every data provider with its enabled/configured state."""
+    host = _host()
+    providers: List[DataSourceProvider] = []
+    for definition in _DATA_PROVIDER_DEFS:
+        provider_id = definition["id"]
+        credential_env = definition.get("credential_env")
+        requires_key = bool(definition.get("requires_key") or credential_env)
+        credential_configured = False
+        if credential_env:
+            placeholders = _CREDENTIAL_PLACEHOLDERS.get(credential_env, {""})
+            credential_configured = host._is_configured_secret(
+                env_values.get(credential_env, ""), placeholders
+            )
+        elif provider_id == "longbridge":
+            credential_configured = all(
+                host._is_configured_secret(env_values.get(key, ""), {""})
+                for key in (
+                    "LONGBRIDGE_APP_KEY",
+                    "LONGBRIDGE_APP_SECRET",
+                    "LONGBRIDGE_ACCESS_TOKEN",
+                )
+            )
+        package_ok = _package_installed(definition.get("package"))
+        configured = credential_configured if requires_key else package_ok
+        status = "ready"
+        detail: Optional[str] = None
+        if provider_id == "gildata":
+            features = [
+                item.strip()
+                for item in env_values.get(FEATURES_ENV, "").split(",")
+                if item.strip()
+            ]
+            configured = credential_configured and bool(features)
+            if not credential_configured:
+                status = "needs_key"
+                detail = "Add a Gildata token to use this provider."
+            elif not features:
+                status = "not_configured"
+                detail = "Token saved. Select at least one Gildata feature below."
+            else:
+                detail = "Limited to the Gildata features selected below."
+        elif provider_id == "longbridge":
+            if not credential_configured:
+                status = "needs_key"
+                detail = (
+                    "Set LONGBRIDGE_APP_KEY, LONGBRIDGE_APP_SECRET, and "
+                    "LONGBRIDGE_ACCESS_TOKEN in the environment."
+                )
+            elif not package_ok:
+                status = "missing_package"
+                detail = definition.get("package_hint")
+            else:
+                detail = "Credentials are configured in the environment."
+        elif provider_id == "futu":
+            configured = package_ok
+            if not package_ok:
+                status = "missing_package"
+                detail = definition.get("package_hint")
+            else:
+                detail = "FutuOpenD is checked when requested."
+        elif provider_id == "mt5":
+            configured = package_ok
+            if not package_ok:
+                status = "missing_package"
+                detail = definition.get("package_hint")
+            else:
+                detail = "Terminal attach is checked when requested."
+        elif provider_id == "india_broker":
+            try:
+                from backtest.loaders.india_broker_loader import _resolve_broker
+
+                broker, _ = _resolve_broker()
+                configured = broker is not None
+            except Exception:
+                configured = False
+            if not configured:
+                status = "not_configured"
+                detail = "Configure a supported India broker connector."
+            else:
+                detail = "Broker connector is configured."
+        elif provider_id == "b3_cotahist":
+            try:
+                from src.br_data.store import db_path
+
+                configured = db_path().exists()
+            except Exception:
+                configured = False
+            if not configured:
+                status = "not_configured"
+                detail = "Run the B3 data sync to create the local store."
+            else:
+                detail = "Local B3 store is available."
+        elif provider_id == "local":
+            try:
+                from backtest.loaders import local_loader
+
+                configured = local_loader.DataLoader().is_available()
+            except Exception:
+                configured = False
+            if not configured:
+                status = "not_configured"
+                detail = "Add sources to ~/.vibe-trading/data-bridge/config.yaml."
+            else:
+                detail = "Local Data Bridge sources are configured."
+        elif requires_key:
+            if not credential_configured:
+                status = "needs_key"
+                detail = (
+                    f"Add {definition.get('credential_label') or 'a key'} to use this provider."
+                )
+            elif not package_ok:
+                status = "missing_package"
+                detail = definition.get("package_hint")
+            else:
+                detail = "Credentials are configured."
+        elif not package_ok:
+            status = "missing_package"
+            detail = definition.get("package_hint")
+        else:
+            detail = "Network availability is checked when requested."
+        if provider_id in disabled:
+            status = "disabled"
+            detail = "Turned off in Settings."
+        providers.append(
+            DataSourceProvider(
+                id=provider_id,
+                label=definition["label"],
+                description=definition["description"],
+                group=definition["group"],
+                enabled=provider_id not in disabled,
+                configured=configured,
+                requires_key=requires_key,
+                credential_env=credential_env,
+                credential_label=definition.get("credential_label"),
+                credential_configured=credential_configured,
+                status=status,
+                status_detail=detail,
+            )
+        )
+    return providers
+
+
 def _build_data_source_settings_response(
     values: Optional[Dict[str, str]] = None,
 ) -> DataSourceSettingsResponse:
@@ -315,6 +664,13 @@ def _build_data_source_settings_response(
     token_configured = host._is_configured_secret(token, TUSHARE_TOKEN_PLACEHOLDERS)
     gildata = env_values.get("GILDATA_TOKEN", "")
     gildata_configured = host._is_configured_secret(gildata, GILDATA_TOKEN_PLACEHOLDERS)
+    lse_key = env_values.get("LSE_API_KEY", "")
+    lse_configured = host._is_configured_secret(lse_key, LSE_API_KEY_PLACEHOLDERS)
+    from backtest.loaders import registry
+
+    disabled = sorted(registry.parse_disabled_sources(
+        env_values.get(registry.DISABLED_SOURCES_ENV, "")
+    ))
     # Late-access baostock helpers for monkeypatch compat.
     baostock_sup = getattr(host, "_baostock_supported", _baostock_supported)
     baostock_ins = getattr(host, "_baostock_installed", _baostock_installed)
@@ -332,11 +688,16 @@ def _build_data_source_settings_response(
         gildata_token_configured=gildata_configured,
         gildata_token_hint=None,
         gildata_features=selected_features(),
+        lse_api_key_configured=lse_configured,
+        lse_api_key_hint=None,
+        lse_sdk_installed=importlib.util.find_spec("lse") is not None,
         baostock_supported=supported,
         baostock_installed=installed,
         baostock_message=baostock_message,
         env_path=host._project_relative_path(host.ENV_PATH),
         source_orders=_build_source_orders(env_values),
+        disabled_sources=disabled,
+        providers=_build_data_providers(env_values, set(disabled)),
     )
 
 
@@ -481,6 +842,34 @@ def register_settings_routes(
     async def list_llm_models(payload: ListLLMModelsRequest):
         """Load provider model IDs for an editable UI combobox."""
         provider_name = payload.provider.strip().lower()
+        if provider_name == "custom":
+            from src.providers.custom_profiles import _reject_private_dns_targets, _validate_custom_base_url
+
+            try:
+                custom_base_url = _validate_custom_base_url(payload.base_url or "")
+                if not (payload.api_key or "").strip():
+                    raise ValueError("API key is required to load models for a custom provider")
+                await asyncio.to_thread(_reject_private_dns_targets, custom_base_url)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+                ) from exc
+            custom_provider = LLMProviderOption(
+                name="custom",
+                label="Custom OpenAI-compatible",
+                api_key_env=None,
+                base_url_env="OPENAI_BASE_URL",
+                default_model="",
+                default_base_url=custom_base_url,
+                auth_type="credential_vault",
+                reasoning_efforts=[],
+            )
+            return await _list_provider_models(
+                custom_provider,
+                base_url=custom_base_url,
+                api_key=payload.api_key.strip(),
+                allow_local=False,
+            )
         provider = LLM_PROVIDER_BY_NAME.get(provider_name)
         if provider is None:
             raise HTTPException(
@@ -559,19 +948,45 @@ def register_settings_routes(
         current_values = _settings_store().read()
         updates: Dict[str, str] = {}
 
-        if payload.clear_tushare_token:
-            updates["TUSHARE_TOKEN"] = ""
-        elif payload.tushare_token is not None and payload.tushare_token.strip():
-            updates["TUSHARE_TOKEN"] = payload.tushare_token.strip()
-        elif "TUSHARE_TOKEN" in current_values:
-            updates["TUSHARE_TOKEN"] = current_values["TUSHARE_TOKEN"]
+        credential_fields = (
+            ("TUSHARE_TOKEN", payload.tushare_token, payload.clear_tushare_token),
+            ("GILDATA_TOKEN", payload.gildata_token, payload.clear_gildata_token),
+            ("LSE_API_KEY", payload.lse_api_key, payload.clear_lse_api_key),
+            ("FMP_API_KEY", payload.fmp_api_key, payload.clear_fmp_api_key),
+            ("FINNHUB_API_KEY", payload.finnhub_api_key, payload.clear_finnhub_api_key),
+            ("ALPHAVANTAGE_API_KEY", payload.alphavantage_api_key, payload.clear_alphavantage_api_key),
+            ("TIINGO_API_KEY", payload.tiingo_api_key, payload.clear_tiingo_api_key),
+            ("TWELVE_DATA_API_KEY", payload.twelve_data_api_key, payload.clear_twelve_data_api_key),
+            ("OANDA_API_KEY", payload.oanda_api_key, payload.clear_oanda_api_key),
+        )
+        for env_key, value, clear in credential_fields:
+            if clear:
+                updates[env_key] = ""
+            elif value is not None and value.strip():
+                updates[env_key] = value.strip()
+            elif env_key in current_values:
+                updates[env_key] = current_values[env_key]
 
-        if payload.clear_gildata_token:
-            updates["GILDATA_TOKEN"] = ""
-        elif payload.gildata_token is not None and payload.gildata_token.strip():
-            updates["GILDATA_TOKEN"] = payload.gildata_token.strip()
-        elif "GILDATA_TOKEN" in current_values:
-            updates["GILDATA_TOKEN"] = current_values["GILDATA_TOKEN"]
+        # Provider toggles. Reject unknown names before persisting anything.
+        from backtest.loaders import registry
+
+        disabled_env = registry.DISABLED_SOURCES_ENV
+        if payload.disabled_sources is not None:
+            valid_sources = (registry.VALID_SOURCES - {"auto"}) | {definition["id"] for definition in _DATA_PROVIDER_DEFS}
+            cleaned = sorted({
+                source.strip().lower()
+                for source in payload.disabled_sources
+                if source.strip()
+            })
+            invalid = [source for source in cleaned if source not in valid_sources]
+            if invalid:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Unknown data sources: {', '.join(invalid)}",
+                )
+            disabled_value = ",".join(cleaned)
+            if disabled_value != current_values.get(disabled_env, "") or disabled_env in current_values:
+                updates[disabled_env] = disabled_value
 
         # Per-market source-order overrides: validate first (400 on a bad
         # permutation *before* anything is persisted), then merge only the
@@ -591,10 +1006,7 @@ def register_settings_routes(
 
         if updates:
             saved_values = _persist_settings_updates(updates)
-            for key, placeholders in (
-                ("TUSHARE_TOKEN", TUSHARE_TOKEN_PLACEHOLDERS),
-                ("GILDATA_TOKEN", GILDATA_TOKEN_PLACEHOLDERS),
-            ):
+            for key, placeholders in _CREDENTIAL_PLACEHOLDERS.items():
                 if key in updates:
                     token = updates[key].strip()
                     if host_ref._is_configured_secret(token, placeholders):
@@ -609,9 +1021,14 @@ def register_settings_routes(
                     os.environ[env_var] = value
                 else:
                     os.environ.pop(env_var, None)
-            if order_updates:
-                from backtest.loaders import registry
-
+            disabled_changed = disabled_env in updates
+            if disabled_changed:
+                disabled_value = updates[disabled_env]
+                if disabled_value:
+                    os.environ[disabled_env] = disabled_value
+                else:
+                    os.environ.pop(disabled_env, None)
+            if order_updates or disabled_changed:
                 registry.refresh_source_order_overrides()
             reset_env_config()
 

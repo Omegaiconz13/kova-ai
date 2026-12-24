@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.utils.json_values import json_scalar as _json_safe
 import json
 import logging
 import math
@@ -93,21 +94,25 @@ def data_market(code: str) -> str:
 
 
 def detect_source(code: str) -> str:
-    """Infer the best loader source only for a recognized data identity."""
-    from backtest.loaders.registry import FALLBACK_CHAINS
+    """Infer the best enabled loader source only for a recognized data identity."""
+    from backtest.loaders.registry import FALLBACK_CHAINS, is_source_enabled
 
     clean = code.strip().upper()
     market = data_market(clean)
+    matched = False
     for pattern, source in _SOURCE_PATTERNS:
         if pattern.match(clean):
             if source == "mt5" and market == "crypto":
                 continue
-            return source
-    if market == "a_share":
+            matched = True
+            if is_source_enabled(source):
+                return source
+            break
+    if not matched and market == "a_share" and is_source_enabled("tushare"):
         return "tushare"
-    chain = FALLBACK_CHAINS.get(market, [])
+    chain = [source for source in FALLBACK_CHAINS.get(market, []) if is_source_enabled(source)]
     if not chain:
-        raise ValueError(f"No data route for market: {market}")
+        raise ValueError(f"No enabled data route for market: {market}")
     return chain[0]
 
 
@@ -267,16 +272,6 @@ def _raw_route(loader_cls: type, source: str, market: str, symbol: str) -> str |
     return None
 
 
-def _json_safe(value: Any) -> Any:
-    if hasattr(value, "isoformat"):
-        return value.isoformat()
-    if hasattr(value, "item"):
-        value = value.item()
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    return value
-
-
 def _recovery_guidance(adjustment: str | None) -> str:
     """Return the recovery instructions attached to unresolved diagnostics."""
     recovery = (
@@ -369,6 +364,7 @@ def _fetch_market_data_direct(
     from backtest.loaders.registry import (
         FALLBACK_CHAINS,
         _NO_NETWORK_FALLBACK_SOURCES,
+        disabled_data_sources,
         get_source_order_override,
         frame_caliber,
         price_caliber,
@@ -419,6 +415,8 @@ def _fetch_market_data_direct(
         market_chain = FALLBACK_CHAINS.get(market, [])
         if src in market_chain:
             return market_chain
+        if market_chain:
+            return [src, *[candidate for candidate in market_chain if candidate != src]]
         return [src]
 
     def _fetch_via_chain(
@@ -433,6 +431,15 @@ def _fetch_market_data_direct(
         partially successful attempt no longer stops the walk: symbols the
         loader omitted are retried down the chain and merged in.
         """
+        disabled = disabled_data_sources()
+        if source != "auto" and src in disabled:
+            for symbol in src_codes:
+                diagnostics.setdefault(symbol, []).append({
+                    "source": src,
+                    "reason": "source_disabled",
+                    "detail": f"Data source {src!r} is turned off in Settings.",
+                })
+            return {}, None, None, {}
         chain = _chain_for(src, market)
         # An env-configured order override (MARKET_DATA_ORDER_<MARKET>, set
         # via the Settings page) rewrites the attempt order for auto-detected
@@ -456,10 +463,10 @@ def _fetch_market_data_direct(
                 if override is not None and src in override
                 else [src, *chain]
             )
-        # Deduplicate (preserving order), then cap the attempt budget.
+        # Deduplicate disabled sources out, then cap the attempt budget.
         attempts: list[str] = []
         for candidate in candidates:
-            if candidate not in attempts:
+            if candidate not in attempts and candidate not in disabled:
                 attempts.append(candidate)
         attempts = attempts[: max(1, max_fallback_attempts)]
 
@@ -469,9 +476,12 @@ def _fetch_market_data_direct(
         provider_cls: type | None = None
         remaining = list(dict.fromkeys(src_codes))
         attempted_providers: set[str] = set()
-        def record(symbols: list[str], candidate: str, reason: str) -> None:
+        def record(symbols: list[str], candidate: str, reason: str, detail: str = "") -> None:
             for symbol in symbols:
-                diagnostics.setdefault(symbol, []).append({"source": candidate, "reason": reason})
+                entry = {"source": candidate, "reason": reason}
+                if detail:
+                    entry["detail"] = detail[:400]
+                diagnostics.setdefault(symbol, []).append(entry)
 
         for attempt_src in attempts:
             if not remaining:
@@ -479,11 +489,11 @@ def _fetch_market_data_direct(
             try:
                 loader_cls = loader_resolver(attempt_src)
             except NoAvailableSourceError as exc:
-                record(remaining, attempt_src, "source_unavailable")
+                record(remaining, attempt_src, "source_unavailable", _public_detail(exc))
                 logger.debug("loader %r unavailable: %s", attempt_src, exc)
                 continue
             except Exception as exc:  # noqa: BLE001 — resolver may raise for non-network reasons
-                record(remaining, attempt_src, "source_unavailable")
+                record(remaining, attempt_src, "source_unavailable", _public_detail(exc))
                 logger.debug("loader %r resolver failed: %s", attempt_src, exc)
                 continue
             serving_source = getattr(loader_cls, "name", None) or attempt_src
@@ -529,7 +539,7 @@ def _fetch_market_data_direct(
                     if original != normalized and normalized not in remaining:
                         partial.pop(normalized, None)
             except Exception as exc:  # noqa: BLE001 — contained per-symbol fallback
-                record(attempt_symbols, serving_source, "fetch_failed")
+                record(attempt_symbols, serving_source, "fetch_failed", _public_detail(exc))
                 logger.error(
                     "market-data loader %r failed for %s; trying next source in chain: %s",
                     attempt_src, attempt_symbols, exc,
@@ -808,6 +818,26 @@ def fetch_market_data(
     return payload
 
 
+def _public_detail(exc: BaseException) -> str:
+    """Return a source's user-facing sentence, never a raw exception text.
+
+    A loader that refuses a request on purpose (missing key, paid feed, rate
+    limit) writes its own message; anything else may carry a path or a
+    credential and stays in the log.
+
+    Args:
+        exc: The exception a loader raised.
+
+    Returns:
+        The message to show, or an empty string when it is not vetted.
+    """
+    from backtest.loaders.base import NoAvailableSourceError, SourceRefusal
+
+    if isinstance(exc, (SourceRefusal, NoAvailableSourceError)):
+        return str(exc)
+    return ""
+
+
 def fetch_market_data_json(**kwargs: Any) -> str:
     """Fetch market data and return strict JSON.
 
@@ -842,5 +872,27 @@ def fetch_market_data_json(**kwargs: Any) -> str:
                 f" adjustment={kwargs['adjustment']!r} was requested: a source that cannot serve "
                 "unadjusted bars refuses (adjustment_unsupported) instead of returning adjusted ones."
             )
+        # Name the first concrete failure (missing key, paid feed, rate limit)
+        # so the caller does not have to decode _diagnostics to act.
+        diagnostics = payload.get("_diagnostics") or {}
+
+        def _attempts(value: Any) -> list[dict[str, Any]]:
+            if isinstance(value, dict):
+                return [entry for entry in (value.get("attempts") or []) if isinstance(entry, dict)]
+            if isinstance(value, list):
+                return [entry for entry in value if isinstance(entry, dict)]
+            return []
+
+        detail = next(
+            (
+                str(entry.get("detail"))
+                for symbol in unresolved
+                for entry in _attempts(diagnostics.get(symbol))
+                if entry.get("detail")
+            ),
+            "",
+        )
+        if detail:
+            error += f" First failure: {detail}"
         payload = {"status": "error", "error_code": "no_market_data", "error": error, **payload}
     return json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)

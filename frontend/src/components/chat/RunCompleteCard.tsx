@@ -103,9 +103,9 @@ export const RunCompleteCard = memo(function RunCompleteCard({ msg }: Props) {
           {msg.runId && (
             <Link
               to={`/runs/${encodeURIComponent(msg.runId)}?view=dashboard`}
-              className="text-sm text-primary hover:underline inline-flex items-center gap-1.5 font-medium"
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-info hover:underline"
             >
-              <LayoutDashboard className="h-3.5 w-3.5" />
+              <LayoutDashboard className="h-3.5 w-3.5" strokeWidth={1.75} />
               {t("runComplete.fullReport")}
             </Link>
           )}
@@ -113,7 +113,7 @@ export const RunCompleteCard = memo(function RunCompleteCard({ msg }: Props) {
             <button
               onClick={handlePineClick}
               disabled={pineLoading}
-              className="text-sm text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1.5 font-medium disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50"
             >
               {pineLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Code2 className="h-3.5 w-3.5" />}
               Pine Script
@@ -122,9 +122,9 @@ export const RunCompleteCard = memo(function RunCompleteCard({ msg }: Props) {
           {msg.paperAccountId && (
             <Link
               to={`/paper-trading?account=${encodeURIComponent(msg.paperAccountId)}`}
-              className="text-sm text-primary hover:underline inline-flex items-center gap-1.5 font-medium"
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-info hover:underline"
             >
-              <LayoutDashboard className="h-3.5 w-3.5" />
+              <LayoutDashboard className="h-3.5 w-3.5" strokeWidth={1.75} />
               {t("paper.title")}
             </Link>
           )}
@@ -133,9 +133,9 @@ export const RunCompleteCard = memo(function RunCompleteCard({ msg }: Props) {
               href={`/shadow-reports/${encodeURIComponent(msg.shadowId)}?format=html`}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-sm text-teal-600 dark:text-teal-400 hover:underline inline-flex items-center gap-1.5 font-medium"
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground hover:underline"
             >
-              <FileText className="h-3.5 w-3.5" />
+              <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
               Shadow Report
             </a>
           )}

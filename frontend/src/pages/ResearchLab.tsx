@@ -50,6 +50,18 @@ function choices(text: string, emptyMessage: string): Array<string | number | bo
   });
 }
 
+/** Update the query string in place without dropping workspace parameters like `tab`. */
+function replaceQuery(update: (params: URLSearchParams) => void) {
+  const params = new URLSearchParams(window.location.search);
+  update(params);
+  const query = params.toString();
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+  );
+}
+
 function saveBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -172,7 +184,7 @@ export function ResearchLab() {
       const next = await api.startResearchLabJob(action, request);
       if (generation.current !== current) return;
       setJob(next);
-      history.replaceState(null, "", `?job=${encodeURIComponent(next.id)}`);
+      replaceQuery((params) => params.set("job", next.id));
     } catch (err) { if (generation.current === current) setError(err instanceof Error ? err.message : t("researchLab.failed")); }
     finally { if (generation.current === current) setSubmitting(false); }
   }
@@ -208,11 +220,11 @@ export function ResearchLab() {
   return <div className="mx-auto max-w-7xl space-y-6 p-6 lg:p-8">
     <header className="border-b pb-6"><h1 className="flex items-center gap-3 text-2xl font-semibold"><FlaskConical className="h-6 w-6 text-primary" />{t("researchLab.title")}</h1><p className="mt-2 max-w-3xl text-sm text-muted-foreground">{t("researchLab.subtitle")}</p></header>
     <div role="tablist" aria-label={t("researchLab.title")} className="flex flex-wrap gap-2">{(["cost_sensitivity", "walk_forward", "factor_audit", "replay"] as const).map((name) =>
-      <button key={name} role="tab" aria-selected={action === name} disabled={busy} onClick={() => { generation.current += 1; setAction(name); history.replaceState(null, "", location.pathname); if ((name === "replay" && !sourceRun?.has_trace) || (name !== "replay" && !sourceRun?.has_prices)) setSource(catalog.runs.find((run) => name === "replay" ? run.has_trace : run.has_prices)?.id ?? ""); setJob(null); setError(null); setRestoreNotice(null); }} className={`rounded-full border px-4 py-2 text-sm ${action === name ? "border-primary/40 bg-primary/10 text-primary" : "text-muted-foreground"}`}>{t(`researchLab.${name}`)}</button>)}</div>
+      <button key={name} role="tab" aria-selected={action === name} disabled={busy} onClick={() => { generation.current += 1; setAction(name); replaceQuery((params) => params.delete("job")); if ((name === "replay" && !sourceRun?.has_trace) || (name !== "replay" && !sourceRun?.has_prices)) setSource(catalog.runs.find((run) => name === "replay" ? run.has_trace : run.has_prices)?.id ?? ""); setJob(null); setError(null); setRestoreNotice(null); }} className={`rounded-full border px-4 py-2 text-sm ${action === name ? "border-primary/40 bg-primary/10 text-primary" : "text-muted-foreground"}`}>{t(`researchLab.${name}`)}</button>)}</div>
     <form onSubmit={(event) => void submit(event)} className="space-y-4 rounded-xl border bg-card p-5">
       <fieldset disabled={busy} className="space-y-4 disabled:opacity-70">
         {action !== "factor_audit" && <label className="block text-sm">{t("researchLab.sourceRun")}<select required className={`${field} mt-1`} value={source} onChange={(event) => { setSource(event.target.value); setRestoreNotice(null); }}><option value="">{t("researchLab.chooseRun")}</option>{catalog.runs.filter((run) => action === "replay" ? run.has_trace : run.has_prices).map((run) => <option key={run.id} value={run.id}>{run.codes.length ? `${run.codes.join(", ")} · ${run.start_date} – ${run.end_date} · ` : ""}{run.id}</option>)}</select></label>}
-        {action !== "factor_audit" && catalog.runs.length === 0 && <p className="text-sm text-muted-foreground">{t("researchLab.noRuns")} <Link className="text-primary underline" to="/">{t("layout.agent")}</Link></p>}
+        {action !== "factor_audit" && catalog.runs.length === 0 && <p className="text-sm text-muted-foreground">{t("researchLab.noRuns")} <Link className="text-primary underline" to="/app">{t("layout.agent")}</Link></p>}
         {action === "cost_sensitivity" && <><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm">{t("researchLab.feeLevels")}<input required className={`${field} mt-1`} value={fees} onChange={(event) => setFees(event.target.value)} /></label><label className="text-sm">{t("researchLab.slippageLevels")}<input required className={`${field} mt-1`} value={slippage} onChange={(event) => setSlippage(event.target.value)} /></label></div><p className="text-xs leading-relaxed text-muted-foreground">{t("researchLab.costHint")}</p></>}
         {action === "walk_forward" && <><div className="grid gap-4 sm:grid-cols-4">{([["trainBars", trainBars, setTrainBars, 5], ["testBars", testBars, setTestBars, 2], ["holdoutBars", holdoutBars, setHoldoutBars, 0], ["folds", folds, setFolds, 1]] as const).map(([label, value, setter, min]) => <label key={label} className="text-sm">{t(`researchLab.${label}`)}<input type="number" required min={min} className={`${field} mt-1`} value={value} onChange={(event) => setter(Number(event.target.value))} /></label>)}</div><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm">{t("researchLab.objective")}<select className={`${field} mt-1`} value={objective} onChange={(event) => setObjective(event.target.value)}><option value="sharpe">{t("researchLab.sharpeObjective")}</option><option value="total_return">{t("researchLab.returnObjective")}</option></select></label><label className="text-sm">{t("researchLab.training")}<select className={`${field} mt-1`} value={training} onChange={(event) => setTraining(event.target.value)}><option value="rolling">{t("researchLab.rolling")}</option><option value="expanding">{t("researchLab.expanding")}</option></select></label></div><div className="grid gap-4 sm:grid-cols-2">{Object.entries(params).map(([name, text]) => <label key={name} className="text-sm">{name} · {t("researchLab.parameterChoices")}<input className={`${field} mt-1`} required value={text} onChange={(event) => setParams((current) => ({ ...current, [name]: event.target.value }))} /></label>)}</div><p className="text-xs leading-relaxed text-muted-foreground">{t("researchLab.oosHint")} {Object.keys(params).length === 0 && t("researchLab.noParameters")}</p></>}
         {action === "factor_audit" && <><label className="block text-sm">{t("researchLab.alphaIds")}<input className={`${field} mt-1`} value={alphaIds} onChange={(event) => setAlphaIds(event.target.value)} placeholder="gtja191_149, alpha101_001" /></label><p className="text-xs text-muted-foreground">{t("researchLab.auditHint")}</p></>}

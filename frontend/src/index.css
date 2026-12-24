@@ -1,82 +1,100 @@
+@import "./components/ultrafinance/styles.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
+    /* Kova AI palette — Pure Black 60-30-10
+       60% Base        Pure Black   #000000
+       30% Surfaces    Carbon Panel #0B0B0D · Graphite Lift #141418
+                       Borders #232329
+       10% Accents     Netflix Red #E50914 · Ice Blue #38BDF8
+       Text            #F5F5F7 · Muted #8E8E95 · Gain #22C55E · Loss #E50914 */
+    --kova-pure-black: #000000;
+    --kova-carbon-panel: #0b0b0d;
+    --kova-graphite-lift: #141418;
+    --kova-border: #232329;
+    --kova-red: #e50914;
+    --kova-ice: #38bdf8;
+    --kova-text: #f5f5f7;
+    --kova-muted: #8e8e95;
+    --kova-gain: #22c55e;
+    --kova-loss: #e50914;
+
     /* Light mode surfaces */
-    --background: 38 24% 97%;
-    --foreground: 28 18% 14%;
-    --card: 40 30% 99%;
-    --card-foreground: 28 18% 14%;
+    --background: 210 20% 98%;
+    --foreground: 222 39% 8%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 39% 8%;
 
     /* Popover: a slightly elevated surface used for floating menus,
        tooltips, and the language switcher dropdown. Falls back to a
        solid white (light) or surface-1 (dark) so dropdowns never
        appear transparent and let underlying content bleed through. */
-    --popover: 40 30% 99%;
-    --popover-foreground: 28 18% 14%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 39% 8%;
 
-    /* Brand accent */
-    --primary: 24 45% 38%;
+    /* Brand accent — Netflix Red. White on it measures 4.8:1. */
+    --primary: 357 92% 47%;
     --primary-foreground: 0 0% 100%;
 
-    --muted: 36 16% 92%;
-    --muted-foreground: 28 12% 38%;
+    --muted: 215 16% 95%;
+    --muted-foreground: 215 16% 40%;
     --destructive: 8 58% 39%;
     --destructive-foreground: 0 0% 100%;
-    --border: 32 16% 85%;
+    --border: 215 16% 88%;
     --radius: 0.5rem;
 
     /* Semantic colors */
-    --success: 142 71% 45%;
-    --danger: 0 84% 60%;
+    --success: 142 71% 39%;
+    --danger: 357 92% 42%;
     --warning: 38 92% 50%;
-    --info: 217 91% 60%;
+    --info: 198 93% 42%;
 
     /* Chart tokens */
-    --chart-grid: 32 16% 89%;
-    --chart-text: 28 10% 46%;
-    --chart-axis: 32 16% 79%;
-    --chart-compare-a: #3b82f6;
-    --chart-compare-b: #f59e0b;
+    --chart-grid: 215 16% 90%;
+    --chart-text: 215 16% 40%;
+    --chart-axis: 215 16% 80%;
+    --chart-compare-a: #10b981;
+    --chart-compare-b: #06b6d4;
   }
 
   .dark {
     /* Dark mode: 4-level surface system. Keep >=5 lightness points between
        adjacent surfaces — smaller deltas are indistinguishable on most
        panels (sidebar vs main blended at 5%/8%). */
-    --background: 28 16% 6%;       /* bg-base */
-    --foreground: 32 20% 93%;
-    --card: 28 15% 11%;            /* surface-1 */
-    --card-foreground: 32 20% 93%;
+    --background: 0 0% 0%;         /* 60% Pure Black #000000 */
+    --foreground: 240 1% 96.5%;    /* #F5F5F7 */
+    --card: 240 1% 4.7%;           /* 30% Carbon Panel #0B0B0D */
+    --card-foreground: 240 1% 96.5%;
 
-    --popover: 28 15% 13%;         /* surface-1.5 (slightly lighter than card) */
-    --popover-foreground: 32 20% 93%;
+    --popover: 240 2% 8.6%;        /* 30% Graphite Lift #141418 */
+    --popover-foreground: 240 1% 96.5%;
 
-    --primary: 28 52% 65%;
-    /* Dark ink, not white: white on this light umber measures 2.3:1, below
-       the 3:1 floor for a control; this ink measures 7.7:1. */
-    --primary-foreground: 28 30% 10%;
+    --primary: 357 92% 47%;        /* 10% Netflix Red #E50914 */
+    /* White on Netflix Red measures 4.8:1, above the 4.5:1 text floor. */
+    --primary-foreground: 0 0% 100%;
 
-    --muted: 28 14% 17%;           /* surface-2 */
-    --muted-foreground: 32 12% 68%;
-    --destructive: 10 66% 69%;
-    --destructive-foreground: 16 30% 12%;
-    --border: 28 12% 25%;          /* surface-3 */
+    --muted: 240 2% 8.6%;          /* Graphite Lift — hover / elevated input */
+    --muted-foreground: 240 3% 57%;    /* Muted #8E8E95 */
+    --destructive: 0 84% 60%;      /* Soft red: 4.8:1 on muted, 5.2:1 on card */
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 3% 14.9%;        /* #232329 */
 
     /* Semantic colors */
-    --success: 142 71% 45%;
-    --danger: 0 62% 50%;
-    --warning: 38 92% 50%;
-    --info: 217 91% 60%;
+    --success: 142 71% 45%;        /* Gain #22C55E */
+    --danger: 357 92% 47%;         /* Loss #E50914 */
+    --warning: 38 92% 55%;
+    --info: 198 93% 60%;           /* Ice Blue #38BDF8 */
 
     /* Chart tokens */
-    --chart-grid: 28 16% 15%;
-    --chart-text: 32 12% 55%;
-    --chart-axis: 28 16% 27%;
-    --chart-compare-a: #60a5fa;
-    --chart-compare-b: #fbbf24;
+    --chart-grid: 240 3% 10%;
+    --chart-text: 240 3% 57%;
+    --chart-axis: 240 3% 21%;
+    --chart-compare-a: #22c55e;
+    --chart-compare-b: #38bdf8;
   }
 
   * { @apply border-border; }

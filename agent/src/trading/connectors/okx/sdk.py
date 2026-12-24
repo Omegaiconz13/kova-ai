@@ -26,6 +26,8 @@ from types import ModuleType
 from typing import Any, Mapping
 
 from src.config.paths import get_runtime_root
+from src.trading.connectors._shared import safe_call as _safe_call
+from src.trading.connectors._shared import save_private_config
 
 CONFIG_FILENAME = "okx.json"
 
@@ -168,15 +170,7 @@ def load_config() -> OKXConfig:
 
 def save_config(config: OKXConfig) -> Path:
     """Persist OKX settings with owner-only permissions."""
-    path = config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(asdict(config), indent=2, ensure_ascii=False) + "\n"
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    if hasattr(os, "fchmod"):
-        os.fchmod(descriptor, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(payload)
-    return path
+    return save_private_config(config_path(), config)
 
 
 def okx_available() -> bool:
@@ -910,23 +904,3 @@ def _candle_to_dict(item: Any) -> dict[str, Any]:
         "volume_ccy": at(6),
         "confirm": at(8) if len(row) >= 9 else None,
     }
-
-
-def _safe_call(obj: Any, name: str, *args: Any, **kwargs: Any) -> Any:
-    """Call ``obj.name(*args, **kwargs)`` if it exists, retrying without kwargs.
-
-    python-okx signatures vary across versions (some read methods accept extra
-    keyword filters, some do not). We try the richer call first and fall back to
-    the no-arg form so a signature drift degrades to a usable call instead of an
-    error.
-    """
-    fn = getattr(obj, name, None)
-    if fn is None:
-        return None
-    try:
-        return fn(*args, **kwargs)
-    except TypeError:
-        try:
-            return fn(*args)
-        except TypeError:
-            return fn()

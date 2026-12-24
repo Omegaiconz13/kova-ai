@@ -35,8 +35,8 @@ from src.session.models import Message
 from src.session.search import SessionSearchIndex
 from src.session.service import SessionService
 from src.session.store import SessionStore
-from src.swarm.models import RunStatus, SwarmEvent, SwarmRun
-from src.swarm.store import SwarmStore
+from src.run_store.models import RunStatus, SwarmEvent, SwarmRun
+from src.run_store.store import SwarmStore
 from tests.recording_helpers import seed_message
 
 

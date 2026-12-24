@@ -68,7 +68,6 @@ KNOWN_MUTATING_MCP_TOOLS = frozenset(
         "project_write",
         # Starts or cooperatively cancels local Desk research.
         "run_desk",
-        "run_swarm",
         "desk_runs",
         "start_research_goal",
         "trading_select_connection",
@@ -351,7 +350,8 @@ def test_direct_mcp_tool_uses_policy_then_hooks(monkeypatch, outcome) -> None:
     monkeypatch.setattr(registry, "check_policy", policy)
     registry.hooks = SimpleNamespace(run=hook)
     monkeypatch.setattr(mod, "_registry", registry)
-    monkeypatch.setattr(mod, "_goal_store", SimpleNamespace(get_current_snapshot=get_snapshot))
+    injected_store = SimpleNamespace(get_current_snapshot=get_snapshot)
+    monkeypatch.setattr(mod, "_get_goal_store", lambda: injected_store)
 
     async def call():
         async with Client(mod.mcp) as client:

@@ -125,8 +125,9 @@ def test_serve_mounts_frontend_when_routes_include_router_without_path(
     (fake_dist / "index.html").write_text("<div>Vibe-Trading</div>\n", encoding="utf-8")
 
     monkeypatch.setattr(api_server, "__file__", str(fake_api_file))
+    routes_before = list(api_server.app.routes)
     api_server.app.routes.insert(0, SimpleNamespace())
     try:
         assert _run_serve([]) == "127.0.0.1"
     finally:
-        api_server.app.routes.pop(0)
+        api_server.app.routes[:] = routes_before

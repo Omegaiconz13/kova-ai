@@ -15,6 +15,13 @@ const ENV_CREDENTIALS = new Set([
   ...providers.flatMap((provider) => provider.api_key_env ? [provider.api_key_env] : []),
   "TUSHARE_TOKEN",
   "GILDATA_TOKEN",
+  "LSE_API_KEY",
+  "FMP_API_KEY",
+  "FINNHUB_API_KEY",
+  "ALPHAVANTAGE_API_KEY",
+  "TIINGO_API_KEY",
+  "TWELVE_DATA_API_KEY",
+  "OANDA_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
   "GH_TOKEN",
   "GITHUB_TOKEN",
@@ -29,6 +36,13 @@ const PLACEHOLDER_VALUES = new Set([
   "gsk_xxx",
   "your-tushare-token",
   "your-gildata-token",
+  "your-lse-api-key",
+  "your-fmp-api-key",
+  "your-finnhub-api-key",
+  "your-alphavantage-api-key",
+  "your-tiingo-api-key",
+  "your-twelve-data-api-key",
+  "your-oanda-api-key",
 ]);
 
 export type CredentialStatus = {

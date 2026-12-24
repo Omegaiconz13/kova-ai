@@ -74,6 +74,8 @@
   - **跨进程执行与[统一任务收件箱](guides/cli-and-api.md#research-task-inbox)** — 独立 Worker 从 SQLite 持久化队列领取任务。收件箱集中展示待确认事项、执行状态和回测报告。[自托管部署](guides/cli-and-api.md#run-on-a-server-while-the-client-is-offline)支持客户端离线后继续执行已提交到常在线服务器的任务。
   - **[事件驱动研究](guides/cli-and-api.md#ask-a-question-when-an-event-arrives)** — 订阅规则可根据区间收益率、最大回撤或外部事件触发研究。规则默认要求确认，也可启用自动执行。Agent 根据每轮结果选择下一步分析，受事件去重、冷却时间和调用预算约束。
   - **[自动化调度](guides/cli-and-api.md#scheduled-research)** — 服务在线时，新建模拟账户和影子账户默认每日自动结算，新投资观点在 1、3、6 个月后复盘。可按任务查看宿主状态、上次结果和下次执行时间。旧版定时研究任务迁移后保持暂停。自动研究和摘要可能产生模型费用。
+  - **Alpha Zoo 与模拟交易** — 用 [`alpha bench --costs`](guides/research.md#strategy--backtesting) 回放样本内信息比率最高的因子，对比扣除滑点、市场冲击和融券费用前后的收益。5 分钟模拟交易中，同一标的的订单在每根 K 线内共用一个成交量上限。
+  - **Desk** — 同一步骤的所有席位和重试共用该步骤的预算。原 `/swarm` 命令已下线，请改用 `/desk`。历史报告仍可在 Desk 查看。
 
 - **2026-12-14** 🧩 **Desk 支持按需组队和独立复核** — 点击「让 Agent 组队」，或在画布上拖拽角色、锁定步骤并保存流程。研究途中，分析师可以临时邀请专家，用一次模型调用独立复算。Desk 按同一门槛核对基础与压力情景，投委会主席可只负责最终判断和成稿。中断后可复用已校验的成果继续研究。 [Desk 预览版指南](guides/research.md#desk-workflows)
 
@@ -258,7 +260,7 @@ vibe-trading alpha bench --zoo gtja191 --universe csi300 --period 2018-2025 --to
 
 ## 📡 数据源与自动切换
 
-支持 **25 个行情数据源**。`source: "auto"` 会根据代码识别市场，按配置顺序尝试数据源。
+支持 **26 个行情数据源**。`source: "auto"` 会根据代码识别市场，按配置顺序尝试数据源。
 
 | 市场 | 取数顺序 |
 |---|---|
@@ -409,7 +411,7 @@ PyPI 发行包包含 CLI、API 和 MCP 服务。前端开发和本地模型配�
 - 选一只股票，跟随投委会的多空辩论直到最终报告。
 
 ```bash
-vibe-trading --swarm-run investment_committee '{"target":"TSLA","market":"US"}'
+vibe-trading desk run investment_committee '{"target":"TSLA","market":"US"}'
 ```
 
 ## 🌐 API 服务

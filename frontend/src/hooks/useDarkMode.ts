@@ -4,20 +4,11 @@ import { publishThemeChange } from "@/lib/theme-store";
 
 const STORAGE_KEY = "qa-theme";
 
-function getSystemPreference(): boolean {
-  if (typeof window.matchMedia !== "function") return false;
-  try {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches;
-  } catch {
-    return false;
-  }
-}
-
+// Dark is the locked default theme (pitch-dark 60-30-10 palette). Light is used
+// only when the user saved it explicitly with the theme toggle; the OS
+// preference no longer decides, matching public/theme-boot.js.
 function getPreferredTheme(): boolean {
-  const saved = safeGet(STORAGE_KEY);
-  if (saved === "dark") return true;
-  if (saved === "light") return false;
-  return getSystemPreference();
+  return safeGet(STORAGE_KEY) !== "light";
 }
 
 export function useDarkMode() {
@@ -45,26 +36,8 @@ export function useDarkMode() {
     };
     window.addEventListener("storage", onStorage);
 
-    if (typeof window.matchMedia !== "function") {
-      return () => window.removeEventListener("storage", onStorage);
-    }
-
-    let mediaQuery: MediaQueryList;
-    try {
-      mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    } catch {
-      return () => window.removeEventListener("storage", onStorage);
-    }
-
-    const onSystemChange = (event: MediaQueryListEvent) => {
-      if (safeGet(STORAGE_KEY) !== null) return;
-      syncTheme(event.matches);
-    };
-    mediaQuery.addEventListener("change", onSystemChange);
-
     return () => {
       window.removeEventListener("storage", onStorage);
-      mediaQuery.removeEventListener("change", onSystemChange);
     };
   }, []);
 

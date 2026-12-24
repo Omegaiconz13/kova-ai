@@ -27,7 +27,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it("polls independently, links to the run and stops after the partial verdict", async () => {
   vi.useFakeTimers();
-  const read = vi.spyOn(api, "getSwarmRun").mockResolvedValueOnce({ lead: run }).mockResolvedValue({
+  const read = vi.spyOn(api, "getDeskRun").mockResolvedValueOnce({ lead: run }).mockResolvedValue({
     lead: { ...run, status: "partial", summary: "One role remains outstanding." },
   });
   await act(async () => { render(<DeskLeadCard runId={run.run_id} />, { wrapper: MemoryRouter }); });
@@ -71,8 +71,8 @@ it("opens footnotes that refer to evidence in the lead projection", async () => 
 
 it.each([true, false])("restarts unfinished Desk chat research with resume=%s", async (resume) => {
   const next = Promise.withResolvers<Record<string, unknown>>();
-  const read = vi.spyOn(api, "getSwarmRun").mockResolvedValueOnce({ lead: { ...run, status: "partial" } }).mockReturnValue(next.promise);
-  const retry = vi.spyOn(api, "retrySwarmRun").mockResolvedValue({ id: "next-run", status: "pending", preset_name: "user/research" });
+  const read = vi.spyOn(api, "getDeskRun").mockResolvedValueOnce({ lead: { ...run, status: "partial" } }).mockReturnValue(next.promise);
+  const retry = vi.spyOn(api, "retryDeskRun").mockResolvedValue({ id: "next-run", status: "pending", preset_name: "user/research" });
   await act(async () => { render(<DeskLeadCard runId={run.run_id} title="Research" />, { wrapper: MemoryRouter }); });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: resume ? "Resume unfinished work" : "Run again from scratch" })));
   expect(retry).toHaveBeenCalledExactlyOnceWith(run.run_id, resume);
@@ -85,7 +85,7 @@ it.each([true, false])("restarts unfinished Desk chat research with resume=%s", 
 
 it("stops polling when the run completes without a lead projection", async () => {
   vi.useFakeTimers();
-  const read = vi.spyOn(api, "getSwarmRun").mockResolvedValue({ status: "completed" });
+  const read = vi.spyOn(api, "getDeskRun").mockResolvedValue({ status: "completed" });
   await act(async () => { render(<DeskLeadCard runId={run.run_id} />, { wrapper: MemoryRouter }); });
   expect(screen.getByText("Completed")).toBeVisible();
   await act(async () => { vi.advanceTimersByTime(6000); });
@@ -93,17 +93,17 @@ it("stops polling when the run completes without a lead projection", async () =>
 });
 
 it("hides unsupported actions on archived Desk chat history", async () => {
-  vi.spyOn(api, "getSwarmRun").mockResolvedValue({ lead: { ...run, status: "failed" }, can_resume: false, can_retry: false });
+  vi.spyOn(api, "getDeskRun").mockResolvedValue({ lead: { ...run, status: "failed" }, can_resume: false, can_retry: false });
   await act(async () => { render(<DeskLeadCard runId={run.run_id} />, { wrapper: MemoryRouter }); });
   expect(screen.getByText("Failed")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Resume unfinished work" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Run again from scratch" })).toBeNull();
 });
 
-it("passes raw run ids to swarm api helpers so the api layer encodes once", async () => {
+it("passes raw run ids to desk api helpers so the api layer encodes once", async () => {
   const runId = "run id/50%";
-  const read = vi.spyOn(api, "getSwarmRun").mockResolvedValue({ lead: { ...run, status: "partial" } });
-  const retry = vi.spyOn(api, "retrySwarmRun").mockResolvedValue({ id: "next run/1", status: "pending", preset_name: "user/research" });
+  const read = vi.spyOn(api, "getDeskRun").mockResolvedValue({ lead: { ...run, status: "partial" } });
+  const retry = vi.spyOn(api, "retryDeskRun").mockResolvedValue({ id: "next run/1", status: "pending", preset_name: "user/research" });
   await act(async () => { render(<DeskLeadCard runId={runId} />, { wrapper: MemoryRouter }); });
 
   expect(read).toHaveBeenCalledWith(runId);

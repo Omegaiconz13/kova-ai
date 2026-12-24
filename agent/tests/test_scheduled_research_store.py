@@ -7,7 +7,6 @@ idempotent upsert, and empty-store behaviour.
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
 
@@ -19,8 +18,7 @@ from src.scheduled_research.models import (
     validate_schedule,
     validate_timezone,
 )
-from src.scheduled_research.store import CorruptStoreError, ScheduledResearchJobStore
-from tests.module_os_helpers import patch_module_os
+from src.scheduled_research.store import LegacyImportError, ScheduledResearchJobStore
 
 
 # ---------------------------------------------------------------------------
@@ -261,21 +259,24 @@ class TestScheduledResearchJobStore:
         with pytest.raises(ValueError):
             store.upsert(bad_job)
 
-    def test_corrupt_store_raises_and_quarantines(self, tmp_path: Path) -> None:
+    def test_corrupt_store_preserves_source(self, tmp_path: Path) -> None:
         store_path = tmp_path / "jobs.json"
         store_path.write_text("{{not valid json}}", encoding="utf-8")
         store = ScheduledResearchJobStore(path=store_path)
-        with pytest.raises(CorruptStoreError) as exc_info:
+        original = store_path.read_bytes()
+        with pytest.raises(LegacyImportError):
             store.load()
-        assert not store_path.exists(), "original corrupt file should be gone"
-        assert exc_info.value.quarantined.exists(), "quarantined file must exist"
+        assert store_path.read_bytes() == original
+        store_path.write_text('{"jobs":[]}', encoding="utf-8")
+        assert ScheduledResearchJobStore(path=store_path).load() == {}
 
-    def test_atomic_write_cleans_up_temp_on_success(self, tmp_path: Path) -> None:
-        store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
-        store.upsert(_make_job())
-        # Verify no leftover .tmp files after a successful write
-        tmp_files = list(tmp_path.glob("*.tmp"))
-        assert tmp_files == [], f"unexpected temp files: {tmp_files}"
+    def test_explicit_json_path_writes_only_to_sqlite(self, tmp_path: Path) -> None:
+        legacy = tmp_path / "jobs.json"
+        store = ScheduledResearchJobStore(path=legacy)
+        store.upsert(_make_job("new-job"))
+        assert not legacy.exists()
+        assert store.path == tmp_path / "jobs.db"
+        assert ScheduledResearchJobStore(store.path).get("new-job") is not None
 
     def test_persisted_data_round_trips(self, tmp_path: Path) -> None:
         store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
@@ -330,8 +331,7 @@ class TestScheduledResearchJobStore:
             store.upsert(job)
 
     def test_from_dict_degrades_non_string_timezone_to_none(self) -> None:
-        # Loading must never raise: the store quarantines the entire file when
-        # one record fails, so an unusable value falls back to UTC semantics.
+        # A malformed timezone must not block import of otherwise usable records.
         raw = _make_job("tz-type").to_dict()
         raw["timezone"] = 13
         assert ScheduledResearchJob.from_dict(raw).timezone is None
@@ -358,6 +358,7 @@ class TestScheduledResearchJobStore:
         assert fetched.last_error == "TimeoutError: provider timed out"
         assert fetched.failure_kind == "dispatch"
 
+        store_path = tmp_path / "legacy.json"
         legacy = _make_job("legacy").to_dict()
         for field in ("consecutive_failures", "last_error", "failure_kind"):
             legacy.pop(field)
@@ -399,61 +400,3 @@ class TestLegacyTimezoneValues:
         assert jobs["good"].timezone is None
         assert store_path.exists()  # not quarantined
         assert not list(tmp_path.glob("*.corrupt-*"))
-
-
-class TestAtomicJsonSave:
-    def test_short_writes_are_retried_until_complete(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from src.scheduled_research import store as store_module
-
-        store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
-        real_fdopen = os.fdopen
-
-        class ShortWriter:
-            def __init__(self, handle):
-                self._handle = handle
-
-            def write(self, data):
-                return self._handle.write(bytes(data[:7]))
-
-            def flush(self):
-                return self._handle.flush()
-
-            def fileno(self):
-                return self._handle.fileno()
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return self._handle.__exit__(*exc)
-
-        patch_module_os(
-            monkeypatch,
-            store_module,
-            fdopen=lambda fd, mode: ShortWriter(real_fdopen(fd, mode)),
-        )
-        store.upsert(_make_job("short-write"))
-
-        fetched = ScheduledResearchJobStore(path=tmp_path / "jobs.json").get("short-write")
-        assert fetched is not None and fetched.id == "short-write"
-
-    def test_failed_write_removes_temp_file_and_keeps_original(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from src.scheduled_research import store as store_module
-
-        store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
-        store.upsert(_make_job("original"))
-        original = (tmp_path / "jobs.json").read_text(encoding="utf-8")
-
-        def fail_fsync(fd):
-            raise OSError("disk full")
-
-        patch_module_os(monkeypatch, store_module, fsync=fail_fsync)
-        with pytest.raises(OSError, match="disk full"):
-            store.upsert(_make_job("replacement"))
-
-        assert list(tmp_path.glob("*.tmp")) == []
-        assert (tmp_path / "jobs.json").read_text(encoding="utf-8") == original

@@ -24,7 +24,7 @@ from src.desk import lead, lead_budget
 from src.desk.contracts import DEFAULT_BUDGET_PROFILE
 from src.desk.lead_budget import DeskModel, RunAccounting, RunBudget
 from src.kernel.contracts import LLMResponse
-from src.swarm.models import RunStatus, SwarmRun
+from src.run_store.models import RunStatus, SwarmRun
 
 from .test_desk_ab import _blind_scores, _fixture_evidence, _sample_filing
 from .test_desk_ab import expanded_equity as expanded_equity
@@ -306,3 +306,21 @@ def test_d2_resume_retires_only_the_matching_versioned_unknown(desk_live, change
         assert state["usage"][0]["tokens"] == usage["charged_tokens"] == 20
         assert usage["request_counts"] == {"submitted": 1, "receipts": 1, "unknown": 0}
         assert _desk_usage(raw, desk_live.identity, usage) == usage
+
+
+def test_classic_recovery_reads_settled_report_without_relaunch_or_rebilling(tmp_path):
+    from types import SimpleNamespace
+
+    from src.run_store.store import SwarmStore
+
+    store = SwarmStore(tmp_path / "runs")
+    run = SwarmRun(id="classic", preset_name="archive", status=RunStatus.completed,
+                   created_at="2026-10-01T00:00:00+00:00", completed_at="2026-10-01T00:01:00+00:00",
+                   final_report="Original report")
+    store.create_run(run)
+    receipt = {"job": "case/S", "run_id": run.id, "tokens": 12}
+    result = live.LiveExperiment.recover_arm(SimpleNamespace(store=store), receipt, 0, None)
+    assert result.report == run.final_report
+    assert result.outcome == "complete"
+    with pytest.raises(UnsettledUsage, match="no persisted terminal state"):
+        live.LiveExperiment.recover_arm(SimpleNamespace(store=store), {**receipt, "run_id": "missing"}, 0, None)

@@ -239,6 +239,9 @@ class DataConfig(_EnvBase):
     alphavantage_api_key: str = Field(alias="ALPHAVANTAGE_API_KEY", default="")
     tiingo_api_key: str = Field(alias="TIINGO_API_KEY", default="")
     fmp_api_key: str = Field(alias="FMP_API_KEY", default="")
+    # London Strategic Edge Data 3.0 (``lse-data``): optional OHLCV, macro
+    # series and options source, selectable with ``source="lse"``.
+    lse_api_key: str = Field(alias="LSE_API_KEY", default="")
     gildata_features: str = Field(alias="VIBE_TRADING_GILDATA_FEATURES", default="")
     gildata_token: str = Field(alias="GILDATA_TOKEN", default="")
     gildata_base_url: str = Field(
@@ -295,11 +298,17 @@ class DataConfig(_EnvBase):
     longbridge_access_token: str = Field(alias="LONGBRIDGE_ACCESS_TOKEN", default="")
     etoro_api_key: str = Field(alias="ETORO_API_KEY", default="")
     etoro_user_key: str = Field(alias="ETORO_USER_KEY", default="")
-    # Per-market source-order overrides (Settings page "source priority").
-    # Value: comma-separated permutation of the market's default chain, e.g.
-    # MARKET_DATA_ORDER_A_SHARE=tushare,tencent,eastmoney,... Applied by
-    # backtest.loaders.registry.refresh_source_order_overrides() (which reads
-    # os.getenv directly); declared here for visibility/validation parity.
+    # Data providers the user turned off in Settings. Value: comma-separated
+    # source names, e.g. "lse,tushare". Applied by
+    # backtest.loaders.registry.refresh_source_order_overrides().
+    vibe_trading_disabled_data_sources: str = Field(
+        alias="VIBE_TRADING_DISABLED_DATA_SOURCES", default=""
+    )
+    # Per-market source-order overrides (legacy; Settings now uses automatic
+    # priority). Value: comma-separated permutation of the market's default
+    # chain, e.g. MARKET_DATA_ORDER_A_SHARE=tushare,tencent,eastmoney,...
+    # Applied by backtest.loaders.registry.refresh_source_order_overrides()
+    # (which reads os.getenv directly); declared here for visibility/validation parity.
     market_data_order_a_share: str = Field(alias="MARKET_DATA_ORDER_A_SHARE", default="")
     market_data_order_us_equity: str = Field(alias="MARKET_DATA_ORDER_US_EQUITY", default="")
     market_data_order_hk_equity: str = Field(alias="MARKET_DATA_ORDER_HK_EQUITY", default="")
@@ -334,31 +343,6 @@ class OcrConfig(_EnvBase):
 
     vibe_trading_ocr_engine: str = Field(alias="VIBE_TRADING_OCR_ENGINE", default="auto")
     vibe_trading_ocr_llm_model: str = Field(alias="VIBE_TRADING_OCR_LLM_MODEL", default="")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _alias_legacy_env_vars(cls, data: dict) -> dict:
-        """Backward compat: VIBE_TRADING_OCR_QWEN_MODEL → VIBE_TRADING_OCR_LLM_MODEL.
-
-        Issue #547 requires a deprecation warning when the legacy env var is
-        present. Pydantic alias validation runs before field assignment, so we
-        read the old env var here and forward it to the new field.
-        """
-        import logging
-
-        old_val = os.getenv("VIBE_TRADING_OCR_QWEN_MODEL", "")
-        new_val = (
-            data.get("vibe_trading_ocr_llm_model")
-            or os.getenv("VIBE_TRADING_OCR_LLM_MODEL", "")
-        )
-        if old_val and not new_val:
-            logging.getLogger(__name__).warning(
-                "VIBE_TRADING_OCR_QWEN_MODEL is deprecated; "
-                "use VIBE_TRADING_OCR_LLM_MODEL instead. "
-                "Alias will be removed in a future release."
-            )
-            data["vibe_trading_ocr_llm_model"] = old_val
-        return data
 
 
 # ---------------------------------------------------------------------------

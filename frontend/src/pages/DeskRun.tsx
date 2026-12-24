@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import { SwarmDashboard } from "@/components/chat/SwarmDashboard";
+import { DeskDashboard } from "@/components/chat/DeskDashboard";
 import { DeskReport } from "@/components/desk/DeskReport";
 import { leadStatusKeys } from "@/components/desk/DeskLeadCard";
 import type { DeskDebate, DeskKind, DeskLeadRun, DeskStepLabel } from "@/components/desk/types";
@@ -10,14 +10,14 @@ import { deskDisplayName, deskRoleName } from "@/components/desk/labels";
 import { useDeskOperation } from "@/components/desk/useDeskOperation";
 import { deskDefinitionRef, useDeskDisplayName } from "@/components/desk/useDeskDisplayNames";
 import { api } from "@/lib/api";
-import { STATUS_TRANSLATION_KEYS } from "@/lib/swarmI18n";
-import { buildSwarmStatusFromRunDetail, mergeSwarmRunRoster } from "@/lib/swarmStatus";
-import type { SwarmRunStatus } from "@/types/agent";
+import { STATUS_TRANSLATION_KEYS } from "@/lib/deskRunI18n";
+import { buildDeskStatusFromRunDetail, mergeDeskRunRoster } from "@/lib/deskRunStatus";
+import type { DeskRunStatus } from "@/types/agent";
 
 const terminalRetryDelays = [500, 1000, 2000, 4000, 8000];
 const streamReconnectDelay = 1800;
 
-function isActive(status: SwarmRunStatus) {
+function isActive(status: DeskRunStatus) {
   return status.status === "pending" || status.status === "running";
 }
 
@@ -38,7 +38,7 @@ function Run({ id }: { id: string }) {
   const [retrying, setRetrying] = useState(false);
   const [capabilities, setCapabilities] = useState({ resume: true, retry: true });
   const [retryError, setRetryError] = useState<DeskErrorKey>();
-  const [status, setStatus] = useState<SwarmRunStatus>();
+  const [status, setStatus] = useState<DeskRunStatus>();
   const [lead, setLead] = useState<DeskLeadRun>();
   const definitionId = status?.definition_id ?? status?.preset;
   const currentName = useDeskDisplayName(status?.revision === undefined ? definitionId : undefined);
@@ -92,7 +92,7 @@ function Run({ id }: { id: string }) {
     async function loadDetails() {
       reading = true;
       try {
-        const run = await api.getSwarmRun(id);
+        const run = await api.getDeskRun(id);
         if (!active) return;
         if (run.kind !== "desk") {
           terminal = true;
@@ -103,10 +103,10 @@ function Run({ id }: { id: string }) {
         setCapabilities({ resume: run.can_resume !== false, retry: run.can_retry !== false });
         const leadRun = run.lead as DeskLeadRun | undefined;
         setLead(leadRun);
-        const next = buildSwarmStatusFromRunDetail(run, id);
+        const next = buildDeskStatusFromRunDetail(run, id);
         if (!next) return;
         terminal = next.status === "completed" || next.status === "failed" || next.status === "cancelled";
-        setStatus(mergeSwarmRunRoster(next, run));
+        setStatus(mergeDeskRunRoster(next, run));
         setSteps(run.desk_steps as Record<string, DeskStepLabel> | undefined);
         setError(done && !terminal ? "desk.awaitingTerminal" : undefined);
         if (terminal) {
@@ -141,7 +141,7 @@ function Run({ id }: { id: string }) {
     async function connect() {
       connecting = true;
       try {
-        const url = await api.swarmSseUrl(id, highWater);
+        const url = await api.deskSseUrl(id, highWater);
         if (!active || done || terminal) return;
         const source = new EventSource(url);
         stream = source;
@@ -189,7 +189,7 @@ function Run({ id }: { id: string }) {
     setCancelling(true);
     setCancelError(undefined);
     try {
-      await api.cancelSwarmRun(id);
+      await api.cancelDeskRun(id);
       if (isCurrent()) reload.current?.();
     } catch (error) {
       if (isCurrent()) setCancelError(deskErrorKey(error));
@@ -203,7 +203,7 @@ function Run({ id }: { id: string }) {
     setRetrying(true);
     setRetryError(undefined);
     try {
-      const next = await api.retrySwarmRun(id, resume);
+      const next = await api.retryDeskRun(id, resume);
       if (isCurrent()) void navigate(`/desk/runs/${encodeURIComponent(next.id)}`);
     } catch (error) {
       if (isCurrent()) setRetryError(deskErrorKey(error));
@@ -306,7 +306,7 @@ function Run({ id }: { id: string }) {
           {t("desk.leadUnverified", { count: lead.unverified_count })}
         </p>}
         {lead.error && <p className="break-words text-sm text-muted-foreground" dir="auto">{lead.error}</p>}
-      </> : <SwarmDashboard agents={status.agents} isActive={isActive(status)}
+      </> : <DeskDashboard agents={status.agents} isActive={isActive(status)}
         identityColumn={t("desk.step")} stepLabels={stepLabels} />}
       {!isActive(status) && !report && <p className="text-sm text-muted-foreground">{t("desk.noReport")}</p>}
     </section>}

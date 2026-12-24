@@ -14,9 +14,9 @@ from pathlib import Path
 
 import pytest
 
-import src.swarm.store as store_mod
-from src.swarm.models import RunStatus, SwarmRun
-from src.swarm.store import SwarmStore
+import src.run_store.store as store_mod
+from src.run_store.models import RunStatus, SwarmRun
+from src.run_store.store import SwarmStore
 
 
 def _assert_lock_is_held(path):
@@ -210,7 +210,7 @@ def test_finalize_refuses_same_thread_state_lock_reentry(tmp_path, monkeypatch, 
 
 def test_contended_state_lock_times_out_then_allows_retry(tmp_path, monkeypatch, capsys):
     import mcp_server
-    from cli.commands import swarm_runtime
+    from cli.commands import desk_runtime
 
     owner = SwarmStore(tmp_path)
     other = SwarmStore(tmp_path)
@@ -219,15 +219,15 @@ def test_contended_state_lock_times_out_then_allows_retry(tmp_path, monkeypatch,
     (run_dir / "lead.json").write_text("{}")
     terminal = running.model_copy(update={"status": RunStatus.completed})
     monkeypatch.setattr(store_mod, "_RUN_STATE_LOCK_TIMEOUT_SECONDS", 0.1)
-    monkeypatch.setattr(mcp_server, "_get_swarm_store", lambda: other)
-    monkeypatch.setattr(swarm_runtime.common, "SWARM_DIR", tmp_path)
+    monkeypatch.setattr(store_mod, "swarm_runs_root", lambda: tmp_path)
+    monkeypatch.setattr(desk_runtime.common, "SWARM_DIR", tmp_path)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         with store_mod._lock_run_state(run_dir):
             cancel = pool.submit(other.request_cancel, running.id)
             commit = pool.submit(other.update_run, terminal)
-            mcp_cancel = pool.submit(mcp_server.cancel_swarm, running.id)
-            cli_cancel = pool.submit(swarm_runtime.cmd_swarm_cancel, running.id)
+            mcp_cancel = pool.submit(mcp_server.desk_runs, "cancel", running.id)
+            cli_cancel = pool.submit(desk_runtime.cmd_desk_cancel, running.id)
             for attempt in (cancel, commit):
                 with pytest.raises(ValueError, match="timed out; retry"):
                     attempt.result(timeout=2)
@@ -271,7 +271,7 @@ def test_terminal_snapshot_is_monotonic_and_accepts_late_usage(tmp_path):
 
 @pytest.mark.parametrize("commit_terminal", [False, True])
 def test_recovery_checks_the_committed_snapshot_before_writing_tasks(tmp_path, monkeypatch, commit_terminal):
-    from src.swarm.models import SwarmTask, TaskStatus
+    from src.run_store.models import SwarmTask, TaskStatus
 
     store = SwarmStore(tmp_path)
     run = _running().model_copy(update={

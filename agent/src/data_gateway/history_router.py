@@ -37,7 +37,7 @@ def inventory():
     registry._ensure_registered()
     result = []
     for name, cls in sorted(registry.LOADER_REGISTRY.items()):
-        if name == "local":
+        if name == "local" or not registry.is_source_enabled(name):
             continue
         module = importlib.import_module(cls.__module__)
         mapping = getattr(module, "_INTERVAL_MAP", {})
@@ -84,6 +84,8 @@ def candidates(symbol, interval, source="auto"):
     registry._ensure_registered()
     if source not in registry.VALID_SOURCES or source == "local":
         raise ValueError("Expected auto or a registered public/configured source")
+    if source != "auto" and not registry.is_source_enabled(source):
+        raise ValueError(f"Data source {source!r} is turned off in Settings")
     if interval not in INTERVALS:
         raise ValueError("Unsupported historical interval")
     market = market_for(symbol)
@@ -100,6 +102,7 @@ def candidates(symbol, interval, source="auto"):
             order = list(override)
         if override is None and re.fullmatch(r"\d{6}\.(SH|SZ)", symbol) and interval in _VERIFIED_MINUTES:
             order = ["baostock", *[item for item in order if item != "baostock"]]
+        order = registry.filter_enabled_sources(order)
     profiles = {row["source"]: row for row in inventory()}
     return [
         item

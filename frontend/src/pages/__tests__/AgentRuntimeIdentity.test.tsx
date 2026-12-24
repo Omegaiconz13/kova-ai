@@ -30,8 +30,8 @@ vi.mock("@/hooks/useSSE", () => ({
   useSSE: () => sseMock,
 }));
 
-vi.mock("@/components/chat/ModelRuntimeBar", () => ({
-  ModelRuntimeBar: ({
+vi.mock("@/components/chat/ChatComposerControls", () => ({
+  ChatComposerControls: ({
     runtimeProvider,
     runtimeModel,
     runtimeReasoningEffort,

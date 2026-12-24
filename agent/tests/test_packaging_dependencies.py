@@ -69,6 +69,29 @@ def test_longbridge_sdk_is_optional_and_available_as_an_extra() -> None:
     assert "longbridge" in longbridge_extra
 
 
+def test_lse_sdk_is_optional_and_available_as_an_extra() -> None:
+    """The key-gated LSE source must not force pyarrow into every base install."""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
+
+    core_dependencies = {
+        _normalized_requirement_name(requirement)
+        for requirement in pyproject["project"]["dependencies"]
+    }
+    requirements_txt = {
+        _normalized_requirement_name(line)
+        for line in (ROOT / "agent" / "requirements.txt").read_text().splitlines()
+        if line and not line.startswith("#")
+    }
+    lse_extra = {
+        _normalized_requirement_name(requirement)
+        for requirement in pyproject["project"]["optional-dependencies"]["lse"]
+    }
+
+    assert "lse-data" not in core_dependencies
+    assert "lse-data" not in requirements_txt
+    assert "lse-data" in lse_extra
+
+
 def test_channel_core_websocket_dependency_is_declared_for_baseline_installs() -> None:
     """The built-in WebSocket gateway imports websockets at module import time."""
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())

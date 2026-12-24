@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Plus, RefreshCw, Save, Settings2, Trash2, X } from "lucide-react";
 import { ExtraEtfImport } from "@/components/portfolio/ExtraEtfImport";
 import { ConnectionCenter } from "@/components/portfolio/ConnectionCenter";
-import type {
-  PortfolioSettings,
-  PortfolioSourceCatalogItem,
-  PortfolioSourceSettings,
+import { BrokerConnectForm } from "@/components/portfolio/BrokerConnectForm";
+import {
+  api,
+  type ConnectionsResponse,
+  type LocalConnection,
+  type PortfolioSettings,
+  type PortfolioSourceCatalogItem,
+  type PortfolioSourceSettings,
 } from "@/lib/api";
 
 interface Props {
@@ -31,14 +35,16 @@ function cloneSettings(settings: PortfolioSettings): PortfolioSettings {
 
 /**
  * Drawer that edits which local read-only connections feed the portfolio and
- * how they are displayed. It never collects or stores credentials — those live
- * in the connection center and, ultimately, in the OS credential vault.
+ * how they are displayed. A broker can be connected right here, in this one
+ * drawer; the connection center stays available for testing and advanced
+ * settings. It never collects or stores credentials itself.
  */
 export function PortfolioSourceEditor({ open, settings, catalog, saving, loading = false, loadError = null, onClose, onReload, onSave, onConnectionsChanged }: Props) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<PortfolioSettings | null>(null);
-  const [connectionToAdd, setConnectionToAdd] = useState("");
   const [connectionCenterOpen, setConnectionCenterOpen] = useState(false);
+  const [connections, setConnections] = useState<ConnectionsResponse | null>(null);
+  const [connectionsError, setConnectionsError] = useState<string | null>(null);
   const dirty = useRef(false);
   const wasOpen = useRef(false);
 
@@ -55,7 +61,22 @@ export function PortfolioSourceEditor({ open, settings, catalog, saving, loading
     } else if (settings && !dirty.current) {
       setDraft(cloneSettings(settings));
     }
+    wasOpen.current = open;
   }, [open, settings]);
+
+  const loadConnections = useCallback(async () => {
+    try {
+      setConnectionsError(null);
+      setConnections(await api.getConnections());
+    } catch (reason) {
+      setConnectionsError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open || connectionCenterOpen) return;
+    void loadConnections();
+  }, [open, connectionCenterOpen, loadConnections]);
 
   useEffect(() => {
     if (!open) return;
@@ -69,10 +90,18 @@ export function PortfolioSourceEditor({ open, settings, catalog, saving, loading
     [draft, settings],
   );
 
-  const available = useMemo(() => {
+  const unused = useMemo(() => {
     const selected = new Set(activeDraft.sources.map((source) => source.connection_id));
-    return catalog.filter((item) => !selected.has(item.connection_id));
-  }, [catalog, activeDraft]);
+    const rows: Array<{ id: string; label: string; connector: string; environment: string; kind: "connection" | "extraetf" }> = catalog
+      .filter((item) => !selected.has(item.connection_id))
+      .map((item) => ({ id: item.connection_id, label: item.label, connector: item.connector, environment: item.environment, kind: item.source_kind === "extraetf" ? "extraetf" : "connection" }));
+    for (const connection of connections?.connections ?? []) {
+      if (selected.has(connection.id) || rows.some((row) => row.id === connection.id)) continue;
+      if (connection.portfolio_eligible === false) continue;
+      rows.push({ id: connection.id, label: connection.label, connector: connection.connector, environment: connection.environment, kind: "connection" });
+    }
+    return rows;
+  }, [catalog, connections, activeDraft]);
 
   if (!open) return null;
 
@@ -106,22 +135,28 @@ export function PortfolioSourceEditor({ open, settings, catalog, saving, loading
     }));
   };
 
-  const add = () => {
-    const connection = available.find((item) => item.connection_id === connectionToAdd) ?? available[0];
-    if (!connection) return;
-    editDraft((current) => ({
-      ...current,
-      sources: [...current.sources, {
-        connection_id: connection.connection_id,
-        source_kind: connection.source_kind ?? "connection",
-        label: connection.label,
-        enabled: true,
-        order: current.sources.length,
-        include_cash: connection.source_kind !== "extraetf",
-      }],
-    }));
-    setConnectionToAdd("");
+  const addSource = (connectionId: string, label: string, kind: "connection" | "extraetf" = "connection") => {
+    editDraft((current) => {
+      if (current.sources.some((source) => source.connection_id === connectionId)) return current;
+      return {
+        ...current,
+        sources: [...current.sources, {
+          connection_id: connectionId,
+          source_kind: kind,
+          label,
+          enabled: true,
+          order: current.sources.length,
+          include_cash: kind !== "extraetf",
+        }],
+      };
+    });
   };
+
+  async function handleConnected(connection: LocalConnection, label: string) {
+    addSource(connection.id, label);
+    await onConnectionsChanged();
+    await loadConnections();
+  }
 
   return <div className="fixed inset-0 z-50 flex justify-end bg-black/35" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="flex h-full w-full max-w-xl flex-col border-l bg-background shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="portfolio-source-editor-title">
@@ -171,10 +206,23 @@ export function PortfolioSourceEditor({ open, settings, catalog, saving, loading
           </div>
         </section>
 
-        <section>
-          <div className="flex items-end justify-between gap-3"><div><h3 className="text-sm font-medium">{t("portfolio.editor.addTitle")}</h3><p className="mt-1 text-xs text-muted-foreground">{t("portfolio.editor.addHint")}</p></div><button type="button" onClick={() => setConnectionCenterOpen(true)} className="shrink-0 text-xs text-primary">{t("portfolio.editor.openConnections")}</button></div>
-          <div className="mt-3 flex gap-2"><select value={connectionToAdd} onChange={(event) => setConnectionToAdd(event.target.value)} className={fieldClass} aria-label={t("portfolio.editor.addTitle")} disabled={!available.length}><option value="">{available.length ? t("portfolio.editor.chooseConnection") : t("portfolio.editor.noConnections")}</option>{available.map((connection) => <option key={connection.connection_id} value={connection.connection_id}>{connection.label}</option>)}</select><button type="button" onClick={add} disabled={!available.length} className="inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm disabled:opacity-40"><Plus className="h-4 w-4" />{t("portfolio.editor.add")}</button></div>
+        <section className="rounded-xl border bg-card p-4">
+          <div className="flex items-center gap-2"><Plus className="h-4 w-4 text-primary" /><h3 className="text-sm font-medium">{t("portfolio.editor.addTitle")}</h3></div>
+          <p className="mt-1 text-xs text-muted-foreground">{t("portfolio.editor.addHint")}</p>
+          <BrokerConnectForm data={connections} onConnected={handleConnected} />
+          {connectionsError ? <p role="alert" className="mt-2 text-xs break-words text-danger">{connectionsError}</p> : null}
+          {unused.length ? <div className="mt-5 border-t pt-4">
+            <h4 className="text-xs font-medium text-muted-foreground">{t("portfolio.connections.listTitle")}</h4>
+            <ul className="mt-2 divide-y">
+              {unused.map((connection) => <li key={connection.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div className="min-w-0"><div className="text-sm">{connection.label}</div><div className="mt-0.5 flex flex-wrap gap-1.5 text-xs text-muted-foreground">{connection.kind === "extraetf" ? <span>{t("portfolio.imports.source")}</span> : <><span>{connection.connector.toUpperCase()}</span><span>·</span><span>{connection.environment === "live" ? t("portfolio.env.live") : t("portfolio.env.paper")}</span><span>·</span><span>{t("portfolio.connections.readOnly")}</span></>}</div></div>
+                <button type="button" onClick={() => addSource(connection.id, connection.label, connection.kind)} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs"><Plus className="h-3.5 w-3.5" />{t("portfolio.editor.add")}</button>
+              </li>)}
+            </ul>
+          </div> : null}
+          <button type="button" onClick={() => setConnectionCenterOpen(true)} className="mt-4 inline-flex items-center gap-1.5 text-xs text-primary"><Settings2 className="h-3.5 w-3.5" />{t("portfolio.editor.openConnections")}</button>
         </section>
+
         <ExtraEtfImport onImported={onConnectionsChanged} />
       </div>
       )}

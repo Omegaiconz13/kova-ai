@@ -1,0 +1,302 @@
+/* Kova AI landing — Concept B "Aligned Axis" tokens and base styles.
+   Palette matches the app's dark theme in src/index.css:
+   60% Pure Black #000000; 30% Carbon Panel #0B0B0D · Graphite Lift #141418 ·
+   Borders #232329; 10% Netflix Red #E50914 · Ice Blue #38BDF8;
+   Text #F5F5F7 · Muted #8E8E95 · Positive #38BDF8 · Loss #E50914. */
+.landing-root {
+  --pure-black: #000000;
+  --carbon-panel: #0b0b0d;
+  --graphite-lift: #141418;
+  --border-base: #232329;
+  --netflix-red: #e50914;
+  --ice-blue: #38bdf8;
+  --text-primary: #f5f5f7;
+  --text-muted-base: #8e8e95;
+  --loss-red: #e50914;
+  --particle-green: #4ade80;
+
+  --bg: var(--pure-black);
+  --surface: var(--carbon-panel);
+  --surface-raised: var(--graphite-lift);
+  --border: var(--border-base);
+  --border-strong: #2e2e36;
+  --text: var(--text-primary);
+  --text-secondary: #a1a1aa;
+  --text-muted: var(--text-muted-base);
+  --accent: var(--netflix-red);
+  --accent-2: var(--ice-blue);
+  --accent-ink: #ffffff;
+  --focus: var(--ice-blue);
+  --gain: var(--ice-blue);
+  --loss: var(--loss-red);
+  --loss-text: #f87171;
+
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --wrap: 1344px;
+  --radius-panel: 12px;
+  --radius-control: 8px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  min-height: 100svh;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+html.landing-active,
+html.landing-active body {
+  background-color: #000000;
+  overflow-x: clip;
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+}
+
+.landing-root *,
+.landing-root *::before,
+.landing-root *::after {
+  box-sizing: border-box;
+}
+
+:where(.landing-root) h1,
+:where(.landing-root) h2,
+:where(.landing-root) h3,
+:where(.landing-root) p,
+:where(.landing-root) ul,
+:where(.landing-root) ol,
+:where(.landing-root) dl,
+:where(.landing-root) dd {
+  margin: 0;
+}
+
+:where(.landing-root) ul,
+:where(.landing-root) ol {
+  padding: 0;
+  list-style: none;
+}
+
+:where(.landing-root) a {
+  color: inherit;
+  text-decoration: none;
+}
+
+:where(.landing-root) button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+:where(.landing-root) code,
+:where(.landing-root) pre {
+  font-family: var(--font-mono);
+}
+
+:where(.landing-root) img,
+:where(.landing-root) svg,
+:where(.landing-root) canvas {
+  display: block;
+}
+
+.landing-root ::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.landing-root :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.landing-root .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.landing-wrap {
+  width: 100%;
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.landing-skip {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 100;
+  transform: translateY(-200%);
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 12px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  transition: transform 150ms var(--ease);
+}
+
+.landing-skip:focus {
+  transform: translateY(0);
+}
+
+.landing-h2 {
+  margin-top: 0;
+  font-size: clamp(2rem, 3.4vw, 3rem);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  font-weight: 500;
+  color: var(--text);
+  max-width: 20ch;
+}
+
+.landing-lede {
+  margin-top: 16px;
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  max-width: 62ch;
+}
+
+.landing-section {
+  position: relative;
+  padding: 96px 0;
+  border-top: 1px solid var(--border);
+}
+
+.section-head {
+  margin-bottom: 40px;
+}
+
+.landing-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease), transform 180ms var(--ease);
+}
+
+.landing-btn:hover {
+  transform: translateY(-1px);
+}
+
+.landing-btn:active {
+  transform: translateY(0);
+}
+
+.landing-btn--primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.landing-btn--primary:hover {
+  background: #c40812;
+}
+
+.landing-btn--ghost {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.landing-btn--ghost:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.landing-btn--nav {
+  min-height: 36px;
+  padding: 0 18px;
+  font-size: 13px;
+}
+
+.landing-link-btn {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--accent-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  transition: color 150ms var(--ease);
+}
+
+.landing-link-btn:hover {
+  color: var(--text);
+}
+
+.landing-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.landing-state-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--accent-2);
+  flex-shrink: 0;
+}
+
+.landing-state--unavailable {
+  color: var(--loss-text);
+}
+
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.live-badge-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.live-badge--live .live-badge-dot {
+  background: var(--gain);
+}
+
+.live-badge--partial .live-badge-dot {
+  background: var(--accent-2);
+}
+
+.live-badge--stale .live-badge-dot {
+  background: var(--text-muted);
+}
+
+.live-badge--unavailable .live-badge-dot {
+  background: var(--loss);
+}
+
+.live-badge-meta {
+  color: var(--text-muted);
+}

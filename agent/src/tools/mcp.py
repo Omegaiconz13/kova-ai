@@ -66,6 +66,10 @@ _STDIO_ENV_ALLOWLIST = frozenset({
     "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "WINDIR",
     "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
     "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "COMMONPROGRAMFILES",
+    "XDG_STATE_HOME", "NODE_PATH", "NPM_CONFIG_CACHE", "NPM_CONFIG_REGISTRY",
+    "MISE_DATA_DIR", "MISE_CONFIG_DIR", "MISE_CACHE_DIR", "MISE_STATE_DIR", "MISE_INSTALL_PATH",
+    "NVM_DIR", "NVM_BIN", "VOLTA_HOME", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR",
+    "PIPX_HOME", "PIPX_BIN_DIR", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
 })
 _DROPPED_STDIO_ENV: set[tuple[str, tuple[str, ...]]] = set()
 _DROPPED_STDIO_ENV_LOCK = threading.Lock()
@@ -83,7 +87,7 @@ def _stdio_env(server_name: str, server_config: MCPServerConfig) -> dict[str, st
     env: dict[str, str] = {}
     dropped: list[str] = []
     for name, value in os.environ.items():
-        if name.upper() in _STDIO_ENV_ALLOWLIST:
+        if name.upper() in _STDIO_ENV_ALLOWLIST or name.upper().startswith("LC_"):
             env[name] = value
         elif name.upper() not in explicit_names:
             dropped.append(name)

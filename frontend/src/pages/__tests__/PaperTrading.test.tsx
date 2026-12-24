@@ -57,7 +57,7 @@ function renderPage(path = "/paper-trading") {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/paper-trading" element={<PaperTrading />} />
-        <Route path="/" element={<Draft />} />
+        <Route path="/app" element={<Draft />} />
       </Routes>
     </MemoryRouter>,
   );

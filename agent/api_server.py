@@ -262,6 +262,8 @@ from src.api.channels_routes import (  # noqa: F401, E402
 )
 
 # --- Swarm ---
+from src.api.desk_run_routes import register_desk_run_routes  # noqa: E402
+register_desk_run_routes(app)
 from src.api.swarm_routes import register_swarm_routes  # noqa: E402
 register_swarm_routes(app)
 from src.api.desk_routes import register_desk_routes  # noqa: E402
@@ -322,6 +324,23 @@ register_vault_routes(app)
 # --- Options analysis ---
 from src.api.options_routes import register_options_routes  # noqa: E402
 register_options_routes(app)
+
+# --- Markets chart data (LSE Data stocks & FX) ---
+from src.api.markets_routes import register_markets_routes  # noqa: E402
+register_markets_routes(app, require_auth)
+
+# --- Unified market feed (crypto venues, equities, public endpoints) ---
+from src.api.market_feed_routes import register_market_feed_routes  # noqa: E402
+register_market_feed_routes(app, require_auth)
+
+from src.api.agent_routes import register_agent_routes  # noqa: E402
+register_agent_routes(app)
+
+# --- AI chart drawing (drawings from natural language + screenshot) ---
+from src.api.chart_ai_routes import register_chart_ai_routes  # noqa: E402
+register_chart_ai_routes(app, require_auth)
+from src.api.journal_routes import register_journal_routes  # noqa: E402
+register_journal_routes(app, require_auth)
 
 from src.api.shannon_routes import register_shannon_routes  # noqa: E402
 register_shannon_routes(app, require_auth)

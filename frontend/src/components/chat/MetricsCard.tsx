@@ -31,20 +31,20 @@ export const MetricsCard = memo(function MetricsCard({ metrics, compact = false 
 
   return (
     <div className={cn(
-      "grid gap-1.5 rounded-xl border border-border/60 bg-muted/20 p-3",
+      "grid gap-2 rounded-lg border border-border/80 bg-card p-3",
       compact ? "grid-cols-3" : "grid-cols-[repeat(auto-fit,minmax(120px,1fr))]"
     )}>
       {shown.map(({ k, v }) => (
         <div
           key={k}
-          className="text-center py-1"
+          className="py-1 text-center"
           title={i18n.t(`metrics.gloss.${k}` as never)}
         >
-          <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-medium">
+          <p className="text-[11px] font-medium text-muted-foreground">
             {getMetricLabel(k)}
           </p>
           <p className={cn(
-            "text-sm font-semibold font-mono tabular-nums mt-0.5",
+            "mt-0.5 font-mono text-[13px] font-medium tabular-nums",
             SENTIMENT[metricSentiment(k, v)]
           )}>
             {SENTIMENT_GLYPH[metricSentiment(k, v)] != null && (

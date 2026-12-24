@@ -317,11 +317,6 @@ def register_system_routes(
         """
         return _health_payload()
 
-    @app.get("/health", response_model=HealthResponse)
-    async def health_check():
-        """Backward-compatible alias for ``/live`` (legacy monitors)."""
-        return _health_payload()
-
     async def _readiness_result() -> Tuple[bool, str]:
         with _readiness_cache_lock:
             cached = _readiness_cache["result"]
@@ -431,7 +426,7 @@ def register_system_routes(
             "service": "Vibe-Trading API",
             "version": _app_version,
             "docs": "/docs",
-            "health": "/health",
+            "health": "/live",
         }
 
     # --- API documentation ---
