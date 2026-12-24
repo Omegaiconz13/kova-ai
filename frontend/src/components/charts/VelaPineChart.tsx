@@ -26,6 +26,7 @@ import {
   type ChartAiController,
 } from "@/lib/chartAiBridge";
 import { extractPineLocation, parsePineError } from "@/lib/kovaPineLogs";
+import type { ChartBar } from "@/lib/chartAccessibility";
 import {
   createKovaPineEngineFactory,
   type TrackedPineEngineFactory,
@@ -258,6 +259,16 @@ export type VelaPineChartHandle = {
   applyDrawingPlan: (plan: ChartAiPlan) => ChartAiApplyResult;
   /** Restore a saved drawing document on the active chart. */
   restoreDrawings: (document: ChartDrawingsDocument) => boolean;
+  /** The active chart's loaded bars, oldest first. */
+  getBars: () => ChartBar[];
+  /** Set the visible time range explicitly (epoch-ms). */
+  setVisibleRange: (range: { from: number; to: number }) => boolean;
+  /** Switch the active chart's price style (e.g. `hollow`). */
+  setPriceStyle: (style: string) => boolean;
+  /** Subscribe to bar/history/market changes. Returns the unsubscribe. */
+  subscribeBars: (listener: () => void) => () => void;
+  /** Subscribe to viewport (pan/zoom) changes. Returns the unsubscribe. */
+  subscribeViewport: (listener: (range: { from: number; to: number }) => void) => () => void;
 };
 
 type VelaPineChartProps = {
@@ -523,7 +534,7 @@ function applyPlanToWorkspace(workspace: VelaWorkspace | null, plan: ChartAiPlan
 }
 
 export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>(
-  function VelaPineChart({ symbol = "BTCUSDT", timeframe = "60", bars = 600, className, onReady, onSymbolChange, onMarketChange, onError }, ref) {
+  function VelaPineChart({ symbol = "BTCUSDT", timeframe = "60", bars = 500, className, onReady, onSymbolChange, onMarketChange, onError }, ref) {
     const containerRef = useRef<HTMLDivElement>(null);
     const workspaceRef = useRef<VelaWorkspace | null>(null);
     const replayMarkerIdsRef = useRef<string[]>([]);
@@ -626,6 +637,9 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             theme,
             upColor: GREEN,
             downColor: RED,
+            // Up candles are hollow and down candles are filled, so direction
+            // never depends on colour alone.
+            priceStyle: "hollow",
             currentPriceLine: true,
             volume: true,
             // One unified provider routes crypto venues, equities, indices,
@@ -692,6 +706,11 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           }
 
           workspaceRef.current = workspace;
+          try {
+            workspace.chart.renderer.set("priceStyle", "hollow");
+          } catch {
+            /* older renderer without the hollow style */
+          }
           const ws = workspace;
           // Persist script indicators added through the Pine editor. Vela's
           // workspace state keeps native/manifest indicators only, so keep the
@@ -1480,6 +1499,97 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
         },
         restoreDrawings(document: ChartDrawingsDocument): boolean {
           return restoreDrawingsDocument(workspaceRef.current, document);
+        },
+        getBars(): ChartBar[] {
+          const workspace = workspaceRef.current;
+          if (!workspace) return [];
+          try {
+            type RawBar = {
+              time?: unknown;
+              open?: unknown;
+              high?: unknown;
+              low?: unknown;
+              close?: unknown;
+              volume?: unknown;
+            };
+            const chart = workspace.chart as unknown as {
+              bars?: readonly RawBar[];
+              rawBars?: readonly RawBar[];
+              orchestrator?: { bars?: readonly RawBar[]; rawBars?: readonly RawBar[] };
+            };
+            const raw = chart.orchestrator?.bars ?? chart.orchestrator?.rawBars ?? chart.bars ?? chart.rawBars;
+            if (!Array.isArray(raw)) return [];
+            const bars: ChartBar[] = [];
+            for (const bar of raw) {
+              const time = Number(bar?.time);
+              const open = Number(bar?.open);
+              const high = Number(bar?.high);
+              const low = Number(bar?.low);
+              const close = Number(bar?.close);
+              if (![time, open, high, low, close].every(Number.isFinite)) continue;
+              const volume = Number(bar?.volume);
+              bars.push({ time, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 });
+            }
+            return bars;
+          } catch {
+            return [];
+          }
+        },
+        setVisibleRange(range: { from: number; to: number }): boolean {
+          const workspace = workspaceRef.current;
+          if (!workspace) return false;
+          try {
+            workspace.chart.setVisibleRange({ from: range.from, to: range.to });
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        setPriceStyle(style: string): boolean {
+          const workspace = workspaceRef.current;
+          if (!workspace) return false;
+          try {
+            workspace.chart.renderer.set("priceStyle", style);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        subscribeBars(listener: () => void): () => void {
+          const workspace = workspaceRef.current;
+          if (!workspace) return () => {};
+          const offs = [
+            workspace.chart.on("bar", listener),
+            workspace.chart.on("load:end", listener),
+            workspace.chart.on("history:progress", listener),
+            workspace.chart.on("history:complete", listener),
+            workspace.chart.on("market:changed", listener),
+          ];
+          return () => {
+            for (const off of offs) {
+              try {
+                off();
+              } catch {
+                /* workspace already torn down */
+              }
+            }
+          };
+        },
+        subscribeViewport(listener: (range: { from: number; to: number }) => void): () => void {
+          const workspace = workspaceRef.current;
+          if (!workspace) return () => {};
+          const off = workspace.chart.on("viewport:changed", (payload) => {
+            if (payload && Number.isFinite(payload.from) && Number.isFinite(payload.to)) {
+              listener({ from: payload.from, to: payload.to });
+            }
+          });
+          return () => {
+            try {
+              off();
+            } catch {
+              /* workspace already torn down */
+            }
+          };
         },
         async applyIndicatorTemplate(indicators: VelaTemplateIndicator[]): Promise<VelaTemplateApplyResult> {
           const workspace = workspaceRef.current;

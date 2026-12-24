@@ -10,6 +10,7 @@ import { deskButton, deskDefinitionIdClass, deskErrorKey, deskField, deskPage, d
 import { deskDefinitionRef, useDeskDisplayNames } from "@/components/desk/useDeskDisplayNames";
 import { useDeskOperation } from "@/components/desk/useDeskOperation";
 import type { DeskCatalog, DeskPlan, DeskRunSummary } from "@/components/desk/types";
+import { DataProvenance } from "@/components/common/DataProvenance";
 
 function definitionName(id: string): string {
   return (id.split("/")[1] ?? id).replace(/[_-]/g, " ");
@@ -33,6 +34,7 @@ export function Desk() {
   const selected = query.get("definition") ?? "";
   const startOperation = useDeskOperation(selected);
   const [catalog, setCatalog] = useState<DeskCatalog>();
+  const [catalogFetchedAt, setCatalogFetchedAt] = useState<number | null>(null);
   const [runs, setRuns] = useState<DeskRunSummary[]>();
   const definitionIds = useMemo(() => [
     ...(catalog?.definitions ?? []),
@@ -69,7 +71,7 @@ export function Desk() {
 
   useEffect(() => {
     let active = true;
-    api.desk.catalog().then((data) => { if (active) setCatalog(data); })
+    api.desk.catalog().then((data) => { if (active) { setCatalog(data); setCatalogFetchedAt(Date.now()); } })
       .catch((error) => { if (active) setLoadError(deskErrorKey(error)); });
     api.desk.runs().then((data) => { if (active) setRuns(data); })
       .catch((error) => { if (active) setRunError(deskErrorKey(error)); });
@@ -200,6 +202,7 @@ export function Desk() {
       <header className="space-y-1 border-b pb-4">
         <h1 className="text-2xl font-semibold tracking-tight">{t("desk.title")}</h1>
         <p className="text-[13px] text-muted-foreground">{t("desk.description")}</p>
+        {catalog ? <DataProvenance source="Desk catalog" asOf={catalogFetchedAt} /> : null}
       </header>
       <div className="grid min-w-0 gap-5 md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
         <div className="min-w-0 space-y-5">

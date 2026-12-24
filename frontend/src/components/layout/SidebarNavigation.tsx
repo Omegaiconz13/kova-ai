@@ -88,8 +88,8 @@ export function SidebarNavigation({
               title={`${label} — ${t(`navigation.descriptions.${itemId}`)}`}
               onClick={handleNavigate}
               className={cn(
-                "group relative flex h-9 items-center rounded-md text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                isDrawer ? "gap-2.5 px-2.5" : "w-full",
+                "group relative flex items-center rounded-md text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                isDrawer ? "h-11 gap-2.5 px-2.5" : "h-9 w-full",
                 active
                   ? "font-medium text-foreground"
                   : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
@@ -112,8 +112,8 @@ export function SidebarNavigation({
               ) : null}
               <span
                 className={cn(
-                  "relative z-10 flex h-9 shrink-0 items-center justify-center",
-                  isDrawer ? "w-4" : "w-11",
+                  "relative z-10 flex shrink-0 items-center justify-center",
+                  isDrawer ? "h-11 w-4" : "h-9 w-11",
                 )}
               >
                 <Icon
@@ -156,7 +156,7 @@ export function SidebarNavigation({
             aria-controls="sidebar-feature-menu"
             onClick={() => setMenuOpen((open) => !open)}
             className={cn(
-              "flex h-9 w-full items-center justify-center rounded-md border border-border/70 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+              "flex h-11 w-full items-center justify-center rounded-md border border-border/70 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:h-9",
               !collapsed && "md:hidden",
             )}
           >
@@ -178,7 +178,7 @@ export function SidebarNavigation({
               type="button"
               aria-label={t("navigation.close")}
               onClick={() => { setMenuOpen(false); triggerRef.current?.focus(); }}
-              className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </button>

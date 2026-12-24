@@ -2704,3 +2704,37 @@
     transition: none !important;
   }
 }
+
+
+/* Landing mobile touch targets: 44px minimum on phone-sized viewports. */
+@media (max-width: 639.98px) {
+  .landing-brand {
+    min-height: 44px;
+  }
+
+  .open-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .footer-cols a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .landing-tab {
+    min-height: 44px;
+  }
+
+  .open-copy {
+    min-height: 44px;
+  }
+
+  .landing-mobile-menu a:not(.landing-btn) {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

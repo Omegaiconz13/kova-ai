@@ -162,3 +162,38 @@
 .vt-bidi .katex * {
   direction: ltr;
 }
+
+
+/* ===== Mobile touch targets =====
+   Phone-sized viewports get 44px minimum hit areas on interactive controls.
+   Unlayered on purpose so it wins over Tailwind height/width utilities. */
+@media (max-width: 639.98px) {
+  button:not(.sr-only):not([hidden]),
+  [role="button"]:not(.sr-only),
+  [role="tab"]:not(.sr-only),
+  [role="switch"]:not(.sr-only),
+  select,
+  input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),
+  textarea {
+    min-height: 44px !important;
+  }
+
+  button:not(.sr-only):not([hidden]),
+  [role="button"]:not(.sr-only),
+  [role="tab"]:not(.sr-only),
+  [role="switch"]:not(.sr-only) {
+    min-width: 44px;
+  }
+
+  nav a,
+  header a,
+  footer a,
+  main a {
+    min-height: 44px;
+  }
+
+  label:has(> input[type="checkbox"]),
+  label:has(> input[type="radio"]) {
+    min-height: 44px;
+  }
+}

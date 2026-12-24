@@ -43,6 +43,7 @@ import {
 } from "@/lib/strategyCatalog";
 import { buildPresetLegs } from "@/lib/options";
 import { formatVaultCount, type VaultCoverage } from "@/lib/vault";
+import { DataProvenance } from "@/components/common/DataProvenance";
 
 type StrategiesTab = "studio" | "vault" | "paper";
 type PlatformFilter = "all" | StrategyPlatformId;
@@ -86,6 +87,7 @@ export function StrategiesPage() {
   const [outlook, setOutlook] = useState<OutlookFilter>("all");
   const [factorCount, setFactorCount] = useState<number | null>(null);
   const [vaultCoverage, setVaultCoverage] = useState<VaultCoverage | null>(null);
+  const [sourcesFetchedAt, setSourcesFetchedAt] = useState<number | null>(null);
   const composerRef = useRef<StrategyComposerHandle>(null);
   const libraryRef = useRef<HTMLElement>(null);
 
@@ -94,7 +96,10 @@ export function StrategiesPage() {
     api
       .listAlphas({ limit: 1 })
       .then((response) => {
-        if (active) setFactorCount(response.total);
+        if (active) {
+          setFactorCount(response.total);
+          setSourcesFetchedAt(Date.now());
+        }
       })
       .catch(() => {
         /* the factor link still works when the count is unavailable */
@@ -102,7 +107,10 @@ export function StrategiesPage() {
     api
       .getVaultCoverage()
       .then((response) => {
-        if (active) setVaultCoverage(response);
+        if (active) {
+          setVaultCoverage(response);
+          setSourcesFetchedAt(Date.now());
+        }
       })
       .catch(() => {
         /* the vault link still works when coverage is unavailable */
@@ -278,6 +286,7 @@ export function StrategiesPage() {
             <aside className="flex flex-col gap-3">
               <section className="flex flex-1 flex-col rounded-2xl border border-border bg-card p-4">
                 <h2 className="text-sm font-semibold">{t("strategies.sourcesTitle")}</h2>
+                {sourcesFetchedAt ? <DataProvenance className="mt-1" source="Strategy catalog" asOf={sourcesFetchedAt} /> : null}
                 <div className="mt-3 space-y-2">
                   <SourceRow
                     to="/strategies?tab=vault"
@@ -358,7 +367,7 @@ export function StrategiesPage() {
                 </span>
                 <Link
                   to="/options"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs transition-colors hover:border-[#38BDF8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs transition-colors hover:border-[#38BDF8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <Sliders className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
                   {t("strategies.openInOptionsLab")}

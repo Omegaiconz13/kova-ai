@@ -184,7 +184,7 @@ describe("StrategiesPage studio", () => {
     expect(vaultLink).toHaveAttribute("href", "/strategies?tab=vault");
     expect(await screen.findByText("5,806 strategies · 4,514 translated")).toBeInTheDocument();
     expect(await screen.findByText("1,580 factors")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Open in Options Lab/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Open in Options/ })).toHaveAttribute(
       "href",
       "/options",
     );

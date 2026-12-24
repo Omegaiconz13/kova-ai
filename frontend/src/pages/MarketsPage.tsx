@@ -23,10 +23,20 @@ import { cn } from "@/lib/utils";
 import { symbolIconUrl } from "@/lib/velaKovaIcons";
 import { KovaMarketTicker } from "@/components/ultrafinance/KovaMarketTicker";
 import {
+  KOVA_STATUS_EVENT,
   KovaMarketProvider,
   dropFormingBars,
   getKovaLastPrice,
 } from "@/lib/velaKovaProvider";
+import { ChartAccessibilityLayer } from "@/components/charts/ChartAccessibilityLayer";
+import {
+  MAX_VISIBLE_CANDLES,
+  clampVisibleRange,
+  resetRange,
+  zoomRange,
+  type ChartBar,
+  type TimeRange,
+} from "@/lib/chartAccessibility";
 import {
   ReplayTradingEngine,
   runSmaBacktest,
@@ -342,6 +352,10 @@ export function MarketsPage() {
     }
   }, [activeTabId, tabs]);
   const [chartError, setChartError] = useState<string | null>(null);
+  const [chartBars, setChartBars] = useState<ChartBar[]>([]);
+  const [visibleRange, setVisibleRange] = useState<TimeRange | null>(null);
+  const [chartSource, setChartSource] = useState<string | null>(null);
+  const [chartAsOf, setChartAsOf] = useState<number | null>(null);
   const [quickBar, setQuickBar] = useState(() => loadPaperAccount().quickBar);
   const [quickBarBusy, setQuickBarBusy] = useState(false);
   const [quickBarStatus, setQuickBarStatus] = useState<string | null>(null);
@@ -1179,6 +1193,68 @@ export function MarketsPage() {
     setTemplateStatus(`Deleted “${entry.name}”.`);
   };
 
+  useEffect(() => {
+    if (!chartReady) return;
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.setPriceStyle?.("hollow");
+    const refresh = () => {
+      const next = chart.getBars?.() ?? [];
+      setChartBars(next);
+      const range = chart.getVisibleRange?.() ?? null;
+      const clamped = clampVisibleRange(next, range, MAX_VISIBLE_CANDLES);
+      if (clamped && range && (clamped.from !== range.from || clamped.to !== range.to)) {
+        chart.setVisibleRange?.(clamped);
+      }
+      setVisibleRange(clamped ?? range);
+    };
+    refresh();
+    const offBars = chart.subscribeBars?.(refresh) ?? (() => {});
+    const offViewport = chart.subscribeViewport?.((range) => {
+      const bars = chart.getBars?.() ?? [];
+      const clamped = clampVisibleRange(bars, range, MAX_VISIBLE_CANDLES);
+      if (clamped && (clamped.from !== range.from || clamped.to !== range.to)) {
+        chart.setVisibleRange?.(clamped);
+      }
+      setVisibleRange(clamped ?? range);
+    }) ?? (() => {});
+    return () => {
+      offBars();
+      offViewport();
+    };
+  }, [chartReady]);
+
+  useEffect(() => {
+    const onStatus = (event: Event) => {
+      const detail = (event as CustomEvent<{ source?: string; sourceLabel?: string; updatedAt?: number }>).detail;
+      if (!detail) return;
+      const label = detail.sourceLabel || detail.source;
+      if (label) setChartSource(label);
+      if (typeof detail.updatedAt === "number" && Number.isFinite(detail.updatedAt)) {
+        setChartAsOf(detail.updatedAt);
+      }
+    };
+    window.addEventListener(KOVA_STATUS_EVENT, onStatus);
+    return () => window.removeEventListener(KOVA_STATUS_EVENT, onStatus);
+  }, []);
+
+  const zoomChart = (factor: number) => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const bars = chart.getBars?.() ?? [];
+    const current = chart.getVisibleRange?.() ?? null;
+    const next = zoomRange(bars, current, factor, MAX_VISIBLE_CANDLES);
+    if (next && chart.setVisibleRange?.(next)) setVisibleRange(next);
+  };
+
+  const resetChartView = () => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const bars = chart.getBars?.() ?? [];
+    const next = resetRange(bars, MAX_VISIBLE_CANDLES);
+    if (next && chart.setVisibleRange?.(next)) setVisibleRange(next);
+  };
+
   const addFavoriteIndicator = (item: FavoriteIndicator) => {
     const chart = chartRef.current;
     if (!chart) {
@@ -1200,7 +1276,7 @@ export function MarketsPage() {
           <div
             role="tablist"
             aria-label="Chart tabs"
-            className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-[#232329] bg-[#0B0B0D] px-2"
+            className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b border-[#232329] bg-[#0B0B0D] px-2 sm:h-8"
           >
             {tabs.map((tab) => {
               const selected = tab.id === activeTabId;
@@ -1212,7 +1288,7 @@ export function MarketsPage() {
                   aria-selected={selected}
                   onClick={() => switchChartTab(tab.id)}
                   className={cn(
-                    "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 font-mono text-[11px] font-medium transition-colors",
+                    "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md border px-2 font-mono text-[11px] font-medium transition-colors sm:h-7",
                     selected
                       ? "border-[#38BDF8]/35 bg-[#38BDF8]/10 text-[#F5F5F7]"
                       : "border-transparent bg-transparent text-[#8E8E95] hover:border-[#232329] hover:bg-[#141418] hover:text-[#F5F5F7]",
@@ -1237,23 +1313,35 @@ export function MarketsPage() {
               onClick={addChartTab}
               aria-label="New chart tab"
               title="New chart tab"
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-transparent text-[14px] leading-none text-[#8E8E95] transition-colors hover:border-[#232329] hover:bg-[#141418] hover:text-[#F5F5F7]"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-transparent text-[14px] leading-none text-[#8E8E95] transition-colors hover:border-[#232329] hover:bg-[#141418] hover:text-[#F5F5F7] sm:h-6 sm:w-6"
             >
               +
             </button>
           </div>
-          <div className="kova-chart-shell relative min-h-0 flex-1 bg-black">
-            <VelaPineChart
-              ref={chartRef}
-              symbol={initialActiveTab.symbol}
-              timeframe={initialActiveTab.timeframe}
-              className="h-full w-full"
-              onReady={() => { setChartReady(true); setChartError(null); }}
-              onError={(message) => setChartError(message)}
-              onMarketChange={handleMarketChange}
-            />
+          <div className="kova-chart-shell relative flex min-h-0 flex-1 flex-col bg-black">
+            <ChartAccessibilityLayer
+              symbol={symbol}
+              timeframe={activeTimeframe}
+              bars={chartBars}
+              visibleRange={visibleRange}
+              source={chartSource ?? "Kova market feed"}
+              asOf={chartAsOf ?? (chartBars.length ? chartBars[chartBars.length - 1].time : null)}
+              onZoomIn={() => zoomChart(0.8)}
+              onZoomOut={() => zoomChart(1.25)}
+              onReset={resetChartView}
+            >
+              <VelaPineChart
+                ref={chartRef}
+                symbol={initialActiveTab.symbol}
+                timeframe={initialActiveTab.timeframe}
+                bars={500}
+                className="h-full w-full"
+                onReady={() => { setChartReady(true); setChartError(null); }}
+                onError={(message) => setChartError(message)}
+                onMarketChange={handleMarketChange}
+              />
 
-            <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+              <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
             <button
               type="button"
               aria-label="Add alert at current price"
@@ -2054,7 +2142,8 @@ export function MarketsPage() {
               )}
 
             </AnimatePresence>
-            </div>
+              </div>
+            </ChartAccessibilityLayer>
           </div>
         </div>
       </div>

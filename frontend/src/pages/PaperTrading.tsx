@@ -290,7 +290,7 @@ export function PaperTrading({
                   {o.from_ccy} → {o.to_ccy} · {o.status}
                 </p>
               ))}
-              <section className="overflow-auto">
+              <section className="overflow-x-auto">
                 <h2 className="font-semibold">{t("paper.positions")}</h2>
                 <table className={table}>
                   <thead>
@@ -311,7 +311,7 @@ export function PaperTrading({
                   </tbody>
                 </table>
               </section>
-              <section className="overflow-auto">
+              <section className="overflow-x-auto">
                 <h2 className="font-semibold">{t("paper.orders")}</h2>
                 <table className={table}>
                   <tbody>
@@ -328,7 +328,7 @@ export function PaperTrading({
                   </tbody>
                 </table>
               </section>
-              <section className="overflow-auto">
+              <section className="overflow-x-auto">
                 <h2 className="font-semibold">{t("paper.fills")}</h2>
                 <table className={table}>
                   <thead>

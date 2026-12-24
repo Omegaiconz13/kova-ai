@@ -29,11 +29,11 @@ it("retains labels and help in a compact sidebar, including nested factor routes
   expect(screen.getByRole("navigation").querySelectorAll('[aria-current="page"]')).toHaveLength(1);
 });
 
-it("explains the research playbook and links to the research assistant", () => {
+it("explains the research playbook and links to Chat", () => {
   renderNavigation("/reports");
   fireEvent.click(screen.getByText("How to use Desk"));
   expect(screen.getByText(/Describe the research goal and start a playbook/)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Start with the research assistant" })).toHaveAttribute("href", "/app");
+  expect(screen.getByRole("link", { name: "Open Chat" })).toHaveAttribute("href", "/app");
 });
 
 it("resets page help on navigation and states the scheduler prerequisite", () => {

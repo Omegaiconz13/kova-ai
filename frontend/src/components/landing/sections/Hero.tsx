@@ -158,7 +158,7 @@ export function Hero({ summary }: { summary: LiveResource<LandingSummary> }) {
 
             <div className="hero-actions">
               <Link to="/app" className="landing-btn landing-btn--primary">
-                Launch the agent
+                Open Chat
               </Link>
             </div>
           </motion.div>

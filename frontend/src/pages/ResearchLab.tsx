@@ -3,11 +3,13 @@ import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Download, FlaskConical, Loader2 } from "lucide-react";
 import { LinkedProjects } from "@/components/projects/LinkedProjects";
+import { DataProvenance } from "@/components/common/DataProvenance";
+import { formatNumber, formatPercent } from "@/lib/format";
 import { api, type LabCatalog, type LabJob, type LabResult, type LabAction } from "@/lib/api";
 
 const field = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
-const percent = (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(2)}%` : "—";
-const number = (value: unknown) => typeof value === "number" ? value.toFixed(3) : "—";
+const percent = (value: unknown) => typeof value === "number" ? formatPercent(value) : "—";
+const number = (value: unknown) => typeof value === "number" ? formatNumber(value, { digits: 3 }) : "—";
 
 function splitChoices(text: string): string[] {
   const tokens: string[] = [];
@@ -90,6 +92,7 @@ export function ResearchLab() {
   const [alphaIds, setAlphaIds] = useState("");
   const [caseId, setCaseId] = useState("");
   const [job, setJob] = useState<LabJob | null>(null);
+  const [completedAt, setCompletedAt] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
@@ -112,6 +115,7 @@ export function ResearchLab() {
 
   function restoreJob(value: LabJob, catalogData: LabCatalog) {
     setJob(value); setAction(value.action);
+    if (value.status === "completed") setCompletedAt(Date.now());
     const saved = value.request;
     if (!saved) return;
     if (typeof saved.run_dir === "string") {
@@ -152,7 +156,7 @@ export function ResearchLab() {
     if (!job || !["pending", "running"].includes(job.status)) return;
     let active = true;
     const timer = window.setInterval(() => {
-      api.getResearchLabJob(job.id).then((next) => { if (active) { setJob(next); setError(null); } })
+      api.getResearchLabJob(job.id).then((next) => { if (active) { setJob(next); setError(null); if (next.status === "completed") setCompletedAt(Date.now()); } })
         .catch((err: Error) => { if (active) setError(err.message); });
     }, 1000);
     return () => { active = false; clearInterval(timer); };
@@ -234,7 +238,7 @@ export function ResearchLab() {
     </form>
     {(error || job?.error || restoreNotice) && <p role="alert" className="rounded-lg border border-danger/40 p-4 text-sm text-danger">{error || job?.error || restoreNotice}</p>}
     {busy && <p role="status" className="text-sm text-muted-foreground">{t("researchLab.running")} {job?.progress && `${job.progress.completed} / ${job.progress.total}`}</p>}
-    {job?.result && <section className="space-y-4 rounded-xl border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">{t("researchLab.report")}</h2><div className="flex flex-wrap justify-end gap-2">{job.action === "walk_forward" && <><button type="button" onClick={() => void downloadOosEquity()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Download className="h-4 w-4" /> {t("researchLab.downloadOosCsv")}</button><button type="button" onClick={() => void downloadFoldSummary()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Download className="h-4 w-4" /> {t("researchLab.downloadFoldsCsv")}</button></>}<button type="button" onClick={download} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Download className="h-4 w-4" />{t("researchLab.download")}</button></div></div>{typeof job.request?.run_dir === "string" && <p className="text-xs text-muted-foreground">{t("researchLab.sourceRun")}: {job.request.run_dir}</p>}<LinkedProjects studyId={job.id} /><LabReport result={job.result} /></section>}
+    {job?.result && <section className="space-y-4 rounded-xl border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">{t("researchLab.report")}</h2><div className="flex flex-wrap justify-end gap-2">{job.action === "walk_forward" && <><button type="button" onClick={() => void downloadOosEquity()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Download className="h-4 w-4" /> {t("researchLab.downloadOosCsv")}</button><button type="button" onClick={() => void downloadFoldSummary()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Download className="h-4 w-4" /> {t("researchLab.downloadFoldsCsv")}</button></>}<button type="button" onClick={download} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Download className="h-4 w-4" />{t("researchLab.download")}</button></div></div><div className="flex flex-wrap items-center gap-x-3 gap-y-1">{typeof job.request?.run_dir === "string" && <p className="text-xs text-muted-foreground">{t("researchLab.sourceRun")}: {job.request.run_dir}</p>}<DataProvenance source="Research Lab" asOf={completedAt} /></div><LinkedProjects studyId={job.id} /><LabReport result={job.result} /></section>}
   </div>;
 }
 
