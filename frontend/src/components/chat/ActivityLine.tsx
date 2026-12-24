@@ -165,7 +165,7 @@ export const ActivityLine = memo(function ActivityLine({
           <button
             type="button"
             onClick={action.onClick}
-            className="h-7 shrink-0 rounded-md border border-border/80 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
+            className="h-7 shrink-0 rounded-md border border-border/80 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             {action.label}
           </button>
@@ -189,7 +189,7 @@ export const ActivityLine = memo(function ActivityLine({
         aria-controls={detailsId}
         aria-expanded={expanded}
         onClick={() => setUserOpen(!expanded)}
-        className="flex min-h-9 w-full min-w-0 items-center gap-2 px-3 py-2 text-[13px] transition-colors hover:bg-muted/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-info/40"
+        className="flex min-h-9 w-full min-w-0 items-center gap-2 px-3 py-2 text-[13px] transition-colors hover:bg-muted/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         <span className="flex h-4 w-4 shrink-0 items-center justify-center">
           <StateIcon state={activity.state} />
@@ -222,7 +222,7 @@ export const ActivityLine = memo(function ActivityLine({
             <button
               type="button"
               onClick={onContinue}
-              className="h-7 rounded-md border border-border/80 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
+              className="h-7 rounded-md border border-border/80 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {t("agent.activity.continue" as never)}
             </button>
@@ -233,7 +233,7 @@ export const ActivityLine = memo(function ActivityLine({
             <button
               type="button"
               onClick={onReattach}
-              className="h-7 rounded-md border border-border/80 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
+              className="h-7 rounded-md border border-border/80 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {t("agent.activity.reattach" as never)}
             </button>

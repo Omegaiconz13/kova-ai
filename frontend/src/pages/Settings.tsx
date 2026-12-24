@@ -88,7 +88,7 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
     else window.history.replaceState(null, "", target);
   };
 
-  const panelClass = "min-w-0 focus-visible:outline-none";
+  const panelClass = "min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 
   return (
     <div className="dark min-h-[calc(100vh-3rem)] bg-black text-foreground">
@@ -117,7 +117,7 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
                     aria-controls={`settings-panel-${id}`}
                     onClick={() => selectTab(id)}
                     className={cn(
-                      "inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-start text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 lg:w-full",
+                      "inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-start text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:w-full",
                       selected
                         ? "bg-muted font-medium text-foreground"
                         : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",

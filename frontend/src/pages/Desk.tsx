@@ -244,7 +244,7 @@ export function Desk() {
                         { const next = new URLSearchParams(query); next.set("definition", id); setQuery(next); }
                         planHeading.current?.focus();
                       }}
-                      className="min-h-10 w-full px-3 py-2 text-start text-[13px] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-info/50 aria-pressed:bg-info/10">
+                      className="min-h-10 w-full px-3 py-2 text-start text-[13px] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-pressed:bg-info/10">
                       <bdi className={`break-words font-medium ${displayName || template ? "" : "capitalize"}`}>
                         {displayName ?? template?.title ?? definitionName(id)}
                       </bdi>

@@ -261,7 +261,7 @@ export function Layout() {
                   onKeyDown={(e) => { if (e.key === "Enter") renameSession(s.session_id); if (e.key === "Escape") setRenameTarget(null); }}
                   onBlur={() => renameSession(s.session_id)}
                   aria-label={`${t('layout.rename')}: ${s.title || s.session_id}`}
-                  className="flex-1 min-w-0 ps-3 pe-2 py-1.5 rounded-md text-xs border border-primary bg-background outline-none focus:ring-2 focus:ring-primary/40"
+                  className="flex-1 min-w-0 ps-3 pe-2 py-1.5 rounded-md text-xs border border-primary bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 />
               ) : (
                 <Link
@@ -324,7 +324,7 @@ export function Layout() {
     <div className="flex h-screen bg-background">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-[70] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-primary/40"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-[70] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         {t('layout.skipToMain', { defaultValue: 'Skip to main content' })}
       </a>
@@ -367,7 +367,7 @@ export function Layout() {
               aria-label="Expand sidebar"
               title="Expand sidebar"
               onClick={() => { setIsHovered(false); setSessionsOpen(false); setNavMode("pinned"); }}
-              className="flex h-full w-[60px] shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="flex h-full w-[60px] shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <BrandMark className="h-5 w-5 shrink-0" />
             </button>
@@ -476,7 +476,7 @@ export function Layout() {
                     : "Show navigation"
             }
             onClick={cycleNavMode}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <Menu className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>

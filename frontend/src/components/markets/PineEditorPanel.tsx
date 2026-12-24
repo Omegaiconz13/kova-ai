@@ -555,7 +555,7 @@ export function PineEditorPanel({
           value={activeId}
           onChange={(event) => selectScript(event.target.value)}
           aria-label="Pine script"
-          className="h-7 min-w-[150px] flex-1 basis-[150px] rounded-md border border-[#232329] bg-[#141418] px-2 text-[11px] font-semibold text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+          className="h-7 min-w-[150px] flex-1 basis-[150px] rounded-md border border-[#232329] bg-[#141418] px-2 text-[11px] font-semibold text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-[#38BDF8]"
         >
           <optgroup label="Built-in presets">
             {PRESETS.map((preset) => (
@@ -688,7 +688,7 @@ export function PineEditorPanel({
             }}
             placeholder="My indicator"
             aria-label="Script name"
-            className="h-7 min-w-0 flex-1 basis-[160px] rounded-md border border-[#232329] bg-[#141418] px-2 text-[11px] font-medium text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+            className="h-7 min-w-0 flex-1 basis-[160px] rounded-md border border-[#232329] bg-[#141418] px-2 text-[11px] font-medium text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-[#38BDF8]"
           />
           <button
             type="button"

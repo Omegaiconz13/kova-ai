@@ -293,8 +293,8 @@ export function WelcomeScreen({ onExample }: Props) {
                 }}
                 className={
                   isActive
-                    ? "group flex h-11 items-center justify-between gap-2 rounded-lg border border-info/40 bg-info/[0.08] px-3 text-start text-[13px] font-medium text-primary !text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:!ring-info/40"
-                    : "group flex h-11 items-center justify-between gap-2 rounded-lg border border-border/80 bg-card px-3 text-start text-[13px] text-foreground/90 transition-colors hover:border-border hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
+                    ? "group flex h-11 items-center justify-between gap-2 rounded-lg border border-info/40 bg-info/[0.08] px-3 text-start text-[13px] font-medium text-primary !text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    : "group flex h-11 items-center justify-between gap-2 rounded-lg border border-border/80 bg-card px-3 text-start text-[13px] text-foreground/90 transition-colors hover:border-border hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 }
               >
                 <span className="flex min-w-0 items-center gap-2.5">
@@ -326,7 +326,7 @@ export function WelcomeScreen({ onExample }: Props) {
               <button
                 type="button"
                 onClick={() => onExample(t(example.promptKey as any))}
-                className="group flex w-full flex-col rounded-lg border border-border/80 bg-card p-3.5 text-start transition-colors hover:border-border hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
+                className="group flex w-full flex-col rounded-lg border border-border/80 bg-card p-3.5 text-start transition-colors hover:border-border hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <span className="text-[11px] text-muted-foreground">{t(category.labelKey as any)}</span>
                 <span className="mt-1 text-[13px] font-medium leading-5 text-foreground">{t(example.titleKey as any)}</span>
@@ -344,7 +344,7 @@ export function WelcomeScreen({ onExample }: Props) {
           aria-expanded={isExamplesOpen}
           aria-controls="welcome-example-library"
           onClick={() => setIsExamplesOpen((open) => !open)}
-          className="inline-flex h-8 items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
+          className="inline-flex h-8 items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <span>{t("welcome.browseAllExamples" as any)}</span>
           <ChevronDown
@@ -402,7 +402,7 @@ export function WelcomeScreen({ onExample }: Props) {
                     type="button"
                     tabIndex={isExamplesOpen ? 0 : -1}
                     onClick={() => onExample(t(ex.promptKey as any))}
-                    className="block w-full rounded-lg border border-border/70 px-3 py-2.5 text-start transition-colors hover:border-border hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:!ring-info/40"
+                    className="block w-full rounded-lg border border-border/70 px-3 py-2.5 text-start transition-colors hover:border-border hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <span className="text-[13px] font-medium leading-snug text-foreground">{t(ex.titleKey as any)}</span>
                     <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{t(ex.descKey as any)}</span>

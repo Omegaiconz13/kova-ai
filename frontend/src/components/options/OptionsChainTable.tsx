@@ -200,7 +200,7 @@ export function OptionsChainTable() {
             onChange={(e) => setTickerInput(e.target.value)}
             placeholder={DEFAULT_TICKER}
             aria-label={t("options.chain.ticker")}
-            className="w-24 rounded-md border border-border/60 bg-background px-2 py-1.5 text-sm uppercase outline-none focus:ring-2 focus:ring-primary/40"
+            className="w-24 rounded-md border border-border/60 bg-background px-2 py-1.5 text-sm uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           />
           <select
             value={data?.expiration ?? ""}
@@ -210,7 +210,7 @@ export function OptionsChainTable() {
             }}
             disabled={!data || loading}
             aria-label={t("options.chain.expiration")}
-            className="rounded-md border border-border/60 bg-background px-2 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50"
+            className="rounded-md border border-border/60 bg-background px-2 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
           >
             {(data?.expirations ?? []).map((exp) => (
               <option key={exp} value={exp}>

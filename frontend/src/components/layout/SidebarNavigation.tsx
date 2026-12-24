@@ -88,7 +88,7 @@ export function SidebarNavigation({
               title={`${label} — ${t(`navigation.descriptions.${itemId}`)}`}
               onClick={handleNavigate}
               className={cn(
-                "group relative flex h-9 items-center rounded-md text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                "group relative flex h-9 items-center rounded-md text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                 isDrawer ? "gap-2.5 px-2.5" : "w-full",
                 active
                   ? "font-medium text-foreground"
@@ -156,7 +156,7 @@ export function SidebarNavigation({
             aria-controls="sidebar-feature-menu"
             onClick={() => setMenuOpen((open) => !open)}
             className={cn(
-              "flex h-9 w-full items-center justify-center rounded-md border border-border/70 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+              "flex h-9 w-full items-center justify-center rounded-md border border-border/70 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
               !collapsed && "md:hidden",
             )}
           >

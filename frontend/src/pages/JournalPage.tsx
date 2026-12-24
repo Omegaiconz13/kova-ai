@@ -721,7 +721,7 @@ function ReflectionPanel({
           rows={6}
           placeholder={selectedDay ? "What did you see? What did you break?" : "Select a day to write notes."}
           aria-label="Daily reflection notes"
-          className="min-h-[120px] w-full flex-1 resize-none rounded-md border p-3 text-sm outline-none transition focus:border-[#38BDF8] disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-h-[120px] w-full flex-1 resize-none rounded-md border p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition focus:border-[#38BDF8] disabled:cursor-not-allowed disabled:opacity-50"
           style={{ borderColor: BORDER, backgroundColor: INPUT, color: TEXT }}
         />
 
@@ -1024,7 +1024,7 @@ function TradeModal({
     });
   }
 
-  const field = "w-full rounded-md border px-2.5 py-1.5 text-sm outline-none transition focus:border-[#38BDF8]";
+  const field = "w-full rounded-md border px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition focus:border-[#38BDF8]";
   const fieldStyle = { borderColor: BORDER, backgroundColor: INPUT, color: TEXT };
 
   return (

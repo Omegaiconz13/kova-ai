@@ -160,7 +160,7 @@ export const GoalPanel = memo(function GoalPanel({
                 onChange={(event) => setEditValue(event.target.value)}
                 rows={3}
                 aria-label={t("agent.editGoalObjectiveLabel")}
-                className="w-full rounded-lg border bg-background px-3 py-2 text-xs leading-relaxed text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-xs leading-relaxed text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               />
               <div className="flex justify-end gap-2">
                 <button

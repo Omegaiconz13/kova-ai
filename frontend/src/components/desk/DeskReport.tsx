@@ -141,7 +141,7 @@ export function DeskReport({ runId, markdown, debates, leadEvidence }: Props) {
   }, [runId, selection]);
 
   function cite(id: string, nodeId?: string, snapshotId?: string, label?: React.ReactNode) {
-    return <button key={id} type="button" className="inline min-h-8 break-all rounded px-1 text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-primary"
+    return <button key={id} type="button" className="inline min-h-8 break-all rounded px-1 text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       aria-label={t("desk.openEvidence", { id })}
       onClick={() => setSelection({ id, nodeId, snapshotId })}><bdi>{label ?? id}</bdi></button>;
   }

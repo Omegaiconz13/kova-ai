@@ -78,7 +78,7 @@ function SelectionPopover({
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40"
+        className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         title={t("agent.changeModel")}
         aria-label={`${t("agent.changeModel")}: ${providerLabel}`}
       >
@@ -99,7 +99,7 @@ function SelectionPopover({
         <label className="block text-[11px] text-muted-foreground">
           {t("agent.provider")}
           <select
-            className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-info"
+            className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-info"
             value={providerId}
             onChange={(event) => {
               const nextProvider = settings.providers.find((item) => item.name === event.target.value);
@@ -113,7 +113,7 @@ function SelectionPopover({
         <label className="block text-[11px] text-muted-foreground">
           {t("agent.model")}
           <select
-            className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-info"
+            className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-info"
             value={model}
             onChange={(event) => onSelectionChange?.({ provider: providerId, model: event.target.value, reasoning_effort: reasoningEffort || "" })}
           >
@@ -123,7 +123,7 @@ function SelectionPopover({
         <label className="block text-[11px] text-muted-foreground">
           {t("agent.reasoningStrength")}
           <select
-            className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-info"
+            className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-info"
             value={reasoningEffort || ""}
             onChange={(event) => onSelectionChange?.({ provider: providerId, model, reasoning_effort: event.target.value })}
           >

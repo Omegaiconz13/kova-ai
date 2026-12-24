@@ -478,7 +478,7 @@ export function BalancedSettingsMenu({
                   <select
                     value={providerId}
                     onChange={(event) => selectProvider(event.target.value)}
-                    className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-info"
+                    className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-info"
                   >
                     {settings.providers.map((item) => (
                       <option key={item.name} value={item.name}>
@@ -492,7 +492,7 @@ export function BalancedSettingsMenu({
                   <select
                     value={model}
                     onChange={(event) => selectModel(event.target.value)}
-                    className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-info"
+                    className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-info"
                   >
                     {modelOptions.map((item) => (
                       <option key={item} value={item}>

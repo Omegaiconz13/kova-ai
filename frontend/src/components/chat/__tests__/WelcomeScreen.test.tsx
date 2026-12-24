@@ -143,7 +143,8 @@ describe("WelcomeScreen", () => {
     expect(within(library!).getAllByRole("button")).toHaveLength(4);
     expect(within(library!).getAllByRole("button")[0]).toHaveClass(
       "focus-visible:ring-2",
-      "focus-visible:ring-primary/40",
+      "focus-visible:ring-ring",
+      "focus-visible:ring-offset-2",
     );
     for (const category of [
       "A-Share Backtest",

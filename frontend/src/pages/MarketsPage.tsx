@@ -143,7 +143,7 @@ function loadChartTabsState(): { activeTabId: string; tabs: ChartTab[] } {
 }
 
 const fieldClass =
-  "w-full rounded-md border border-[#232329] bg-[#141418] px-2.5 py-1.5 text-[13px] text-[#F5F5F7] outline-none transition-colors placeholder:text-[#8E8E95] focus:border-[#38BDF8]";
+  "w-full rounded-md border border-[#232329] bg-[#141418] px-2.5 py-1.5 text-[13px] text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition-colors placeholder:text-[#8E8E95] focus:border-[#38BDF8]";
 
 function readStoredList<T>(key: string): T[] {
   try {
@@ -309,7 +309,7 @@ function ToolButton({
       title={label}
       onClick={onClick}
       className={cn(
-        "inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#232329] bg-[#141418] text-[#8E8E95] transition-colors hover:border-[#3A3A44] hover:text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E50914]/60",
+        "inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#232329] bg-[#141418] text-[#8E8E95] transition-colors hover:border-[#3A3A44] hover:text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         className,
       )}
     >
@@ -1315,7 +1315,7 @@ export function MarketsPage() {
                           aria-label="Replay speed"
                           value={replaySpeed}
                           onChange={(event) => replayChangeSpeed(Number(event.target.value))}
-                          className="rounded border border-[#232329] bg-[#141418] px-1 py-0.5 text-[10px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                          className="rounded border border-[#232329] bg-[#141418] px-1 py-0.5 text-[10px] text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-[#38BDF8]"
                         >
                           <option value={400}>0.5×</option>
                           <option value={800}>1×</option>
@@ -1423,7 +1423,7 @@ export function MarketsPage() {
                         aria-label="Replay order type"
                         value={replayOrderType}
                         onChange={(event) => setReplayOrderType(event.target.value as "market" | "limit" | "stop")}
-                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-[#38BDF8]"
                       >
                         <option value="market">Market</option>
                         <option value="limit">Limit</option>
@@ -1439,7 +1439,7 @@ export function MarketsPage() {
                         step="any"
                         value={replayQty}
                         onChange={(event) => setReplayQty(event.target.value)}
-                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-[#38BDF8]"
                       />
                     </label>
                     {replayOrderType !== "market" && (
@@ -1453,7 +1453,7 @@ export function MarketsPage() {
                           value={replayOrderPrice}
                           onChange={(event) => setReplayOrderPrice(event.target.value)}
                           placeholder={replayAccount?.lastPrice ? formatPrice(replayAccount.lastPrice) : "Price"}
-                          className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                          className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-[#38BDF8]"
                         />
                       </label>
                     )}
@@ -1467,7 +1467,7 @@ export function MarketsPage() {
                         value={replaySl}
                         onChange={(event) => setReplaySl(event.target.value)}
                         placeholder="Optional"
-                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-[#38BDF8]"
                       />
                     </label>
                     <label className="flex flex-col gap-0.5 text-[10px] text-[#8E8E95]">
@@ -1480,7 +1480,7 @@ export function MarketsPage() {
                         value={replayTp}
                         onChange={(event) => setReplayTp(event.target.value)}
                         placeholder="Optional"
-                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] outline-none focus:border-[#38BDF8]"
+                        className="rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-[11px] text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-[#38BDF8]"
                       />
                     </label>
                   </div>

@@ -153,8 +153,9 @@ describe("Layout accessibility", () => {
     fireEvent.click(renameButton);
 
     expect(screen.getByRole("textbox", { name: `Rename: ${sessions[0].title}` })).toHaveClass(
-      "focus:ring-2",
-      "focus:ring-primary/40",
+      "focus-visible:ring-2",
+      "focus-visible:ring-ring",
+      "focus-visible:ring-offset-2",
     );
   });
 

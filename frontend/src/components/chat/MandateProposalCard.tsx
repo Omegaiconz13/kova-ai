@@ -150,7 +150,7 @@ function ProfileTile({
               }
             }}
             placeholder={i18n.t("mandate.adjustPlaceholder")}
-            className="w-full rounded-lg border bg-background px-3 py-1.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+            className="w-full rounded-lg border bg-background px-3 py-1.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           />
           <div className="flex justify-end gap-2">
             <button

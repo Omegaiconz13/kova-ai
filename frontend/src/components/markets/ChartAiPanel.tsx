@@ -1068,7 +1068,7 @@ function ChartAiPanel() {
           tabIndex={-1}
           role="region"
           aria-label="Drawing templates"
-          className="min-h-0 flex-1 overflow-y-auto bg-[#0D0D10] p-2 outline-none"
+          className="min-h-0 flex-1 overflow-y-auto bg-[#0D0D10] p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <div className="mb-2 flex items-center justify-between gap-2 px-1">
             <div className="flex min-w-0 items-baseline gap-2">

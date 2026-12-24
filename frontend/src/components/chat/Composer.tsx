@@ -343,8 +343,8 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
       )}
       <LiveRuntimeControl />
       {/* Input box: the textarea sits on top; attach (+), permissions, model controls,
-          voice input, export and the red send button share the bottom row. */}
-      <div className="rounded-xl border border-border bg-card p-2 transition-colors focus-within:border-info/60 focus-within:ring-2 focus-within:ring-info/15">
+          voice input, export and the primary send button share the bottom row. */}
+      <div className="rounded-xl border border-border bg-card p-2 transition-colors focus-within:border-info/60">
         <input
           ref={fileInputRef}
           type="file"
@@ -400,7 +400,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
           aria-label={t("agent.messageInputLabel")}
           aria-readonly={inputLocked}
           className={[
-            "block max-h-32 min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-2 py-2.5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground/80",
+            "block max-h-32 min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-2 py-2.5 text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 placeholder:text-muted-foreground/80",
             inputLocked ? "cursor-not-allowed text-muted-foreground/70" : "",
           ].join(" ")}
           readOnly={inputLocked}

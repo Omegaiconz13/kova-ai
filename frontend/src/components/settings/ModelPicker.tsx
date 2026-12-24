@@ -80,7 +80,7 @@ export function ModelPicker({
           onClick={openList}
           onFocus={openList}
           onKeyDown={onKeyDown}
-          className="w-full rounded-md border bg-background py-2 pl-3 pr-10 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+          className="w-full rounded-md border bg-background py-2 pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition focus:border-primary"
           role="combobox"
           aria-label={ariaLabel}
           aria-expanded={open}
@@ -92,7 +92,7 @@ export function ModelPicker({
         <button
           type="button"
           onClick={() => open ? setOpen(false) : openList()}
-          className="absolute inset-y-0 right-0 inline-flex w-10 items-center justify-center rounded-r-md text-muted-foreground transition hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
+          className="absolute inset-y-0 right-0 inline-flex w-10 items-center justify-center rounded-r-md text-muted-foreground transition hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           aria-label={optionsAriaLabel}
           aria-expanded={open}
           aria-controls={listId}

@@ -13,7 +13,7 @@ import {
 } from "@/lib/strategyRuns";
 
 const inputCls =
-  "w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs tabular-nums outline-none focus:border-primary focus:ring-2 focus:ring-primary/30";
+  "w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-primary";
 
 function money(value: number): string {
   return new Intl.NumberFormat("en-US", {
