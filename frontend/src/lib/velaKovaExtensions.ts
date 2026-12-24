@@ -29,6 +29,7 @@ import {
   type SeriesSpec,
 } from "@luxalgo/vela/plugin";
 import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
+import { LUX_INDICATORS } from "@/lib/kovaLuxIndicators";
 
 const GREEN = "#22C55E";
 const RED = "#E50914";
@@ -1517,6 +1518,7 @@ export function registerKovaExtensions(): void {
     obiDescriptor,
     microDescriptor,
     spcvdDescriptor,
+    ...LUX_INDICATORS,
   ]) {
     try {
       registerNativeIndicator(descriptor);
