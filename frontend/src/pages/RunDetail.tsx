@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { copyText } from "@/components/common/CopyButton";
 import { api, type BacktestMetrics, type EquityPoint, type FactorReportPayload, type RebalanceNotesPayload, type RiskXRayPayload, type RunCard, type RunData, type ValidationData } from "@/lib/api";
 import {
   computeAnnualReturns,
@@ -1225,10 +1226,9 @@ function CodeTab({ code }: { code: Record<string, string> }) {
   const activeCode = code[active] || "";
   const lineCount = activeCode ? activeCode.split("\n").length : 0;
   const copyActive = () => {
-    navigator.clipboard.writeText(activeCode).then(
-      () => toast.success(i18n.t("runDetail.codeCopied")),
-      () => {},
-    );
+    void copyText(activeCode).then((ok) => {
+      if (ok) toast.success(i18n.t("runDetail.codeCopied"));
+    });
   };
 
   return (

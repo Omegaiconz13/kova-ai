@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { copyText } from "@/components/common/CopyButton";
 import { runPineScript } from "@/lib/velaKova";
 import { subscribePineLogs, type PineLogEntry } from "@/lib/kovaPineLogs";
 import { notifyPineScriptsChanged } from "@/lib/kovaPineScripts";
@@ -468,23 +469,8 @@ export function PineEditorPanel({
   };
 
   const copy = async () => {
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(code);
-      } else {
-        const area = document.createElement("textarea");
-        area.value = code;
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand("copy");
-        area.remove();
-      }
-      addLog("info", "Copied script to clipboard.");
-    } catch {
-      addLog("error", "Could not copy the script.");
-    }
+    if (await copyText(code)) addLog("info", "Copied script to clipboard.");
+    else addLog("error", "Could not copy the script.");
   };
 
   const openSaveDialog = () => {

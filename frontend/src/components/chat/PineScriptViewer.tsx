@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Copy, Check, ExternalLink } from "lucide-react";
+import { useCopy } from "@/components/common/CopyButton";
 
 interface Props {
   code: string;
@@ -10,7 +11,7 @@ interface Props {
 
 export const PineScriptViewer = memo(function PineScriptViewer({ code, onClose }: Props) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopy(code, 2000);
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -27,24 +28,6 @@ export const PineScriptViewer = memo(function PineScriptViewer({ code, onClose }
       if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
     };
   }, [onClose]);
-
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Fallback for older browsers
-      const textarea = document.createElement("textarea");
-      textarea.value = code;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textarea);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  }, [code]);
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={onClose}>
@@ -63,7 +46,7 @@ export const PineScriptViewer = memo(function PineScriptViewer({ code, onClose }
           </div>
           <div className="flex items-center gap-1.5">
             <button
-              onClick={handleCopy}
+              onClick={() => void copy()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
             >
               {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
