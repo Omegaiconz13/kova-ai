@@ -13,7 +13,7 @@ function Bars({ rows }: {
   if (!rows.length) return <p className="text-sm text-muted-foreground">{t("shannon.noData")}</p>;
   const max = Math.max(...rows.map(r => Math.abs(r.value)), .000001);
   const signed = rows.some(r => r.value < 0);
-  return <table className="w-full table-fixed border-separate border-spacing-y-3 text-sm">
+  return <div className="overflow-x-auto"><table className="w-full table-fixed border-separate border-spacing-y-3 text-sm">
     <colgroup><col className="w-16 sm:w-20" /><col className="w-14 sm:w-16" /><col /><col className="w-16 sm:w-20" /></colgroup>
     <thead className="text-xs text-muted-foreground"><tr><th className="pr-2 text-left font-normal">{t("shannon.colStock")}</th><th className="pr-2 text-right font-normal">{t("shannon.colAllocation")}</th><th className="text-center font-normal">{t("shannon.colContribution")}</th><th className="whitespace-pre-line pl-2 text-right font-normal" aria-label={t("shannon.colShareLabel")}>{t("shannon.colShare")}</th></tr></thead>
     <tbody>{rows.map((r, i) => <tr key={`${r.label}-${i}`}>
@@ -25,7 +25,7 @@ function Bars({ rows }: {
       </div></td>
       <td className="break-words pl-2 text-right align-middle text-xs tabular-nums"><span className="block">{r.text}</span>{r.detail && <span className="mt-0.5 block text-muted-foreground">{r.detail}</span>}</td>
     </tr>)}</tbody>
-  </table>;
+  </table></div>;
 }
 
 export function ShannonPortfolio() {

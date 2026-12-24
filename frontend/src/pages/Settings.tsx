@@ -15,6 +15,7 @@ import { DataMarketsPanel } from "@/components/settings/DataMarketsPanel";
 import { ChannelSettings } from "@/components/settings/ChannelSettings";
 import { SystemStoragePanel } from "@/components/settings/SystemStoragePanel";
 import { CustomProviderManager } from "@/components/settings/CustomProviderManager";
+import { PageHelp } from "@/components/layout/PageHelp";
 import { cn } from "@/lib/utils";
 
 const SETTINGS_TABS = [
@@ -102,6 +103,8 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{t("settings.subtitle")}</p>
         </header>
 
+        <PageHelp className="mt-4 rounded-xl border border-border bg-card/40" />
+
         <div className="mt-6 lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10">
           <nav
             aria-label={t("settings.tabs.label")}
@@ -113,7 +116,7 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
             <div
               role="tablist"
               aria-label={t("settings.tabs.label")}
-              className="flex gap-2 overflow-x-auto lg:flex-col lg:gap-2 lg:overflow-visible lg:border-e lg:border-border lg:pe-6"
+              className="flex flex-wrap gap-2 lg:flex-col lg:gap-2 lg:overflow-visible lg:border-e lg:border-border lg:pe-6"
             >
               {SETTINGS_TABS.map(({ id, labelKey, icon: Icon }) => {
                 const selected = activeTab === id;

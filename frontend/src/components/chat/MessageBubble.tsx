@@ -160,7 +160,7 @@ function CopyButton({ text, className }: { text: string; className?: string }) {
   }, [text]);
   const label = copied ? i18n.t("messageBubble.copied") : i18n.t("messageBubble.copy");
   const placementClassName = className
-    ?? "absolute top-2 end-2 bg-muted/80 hover:bg-muted opacity-0 group-hover:opacity-100";
+    ?? "absolute top-2 end-2 bg-muted/80 hover:bg-muted opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100";
 
   return (
     <button
@@ -243,7 +243,7 @@ export const MessageBubble = memo(function MessageBubble({ msg, onRetry }: Props
           </div>
           <CopyButton
             text={msg.content}
-            className="absolute end-1.5 top-1.5 bg-background/70 opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+            className="absolute end-1.5 top-1.5 bg-background/70 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
           />
         </div>
       </div>

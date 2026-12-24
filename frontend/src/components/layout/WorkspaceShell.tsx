@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { PageHelp } from "./PageHelp";
 
 export type WorkspaceTab<T extends string> = {
   id: T;
@@ -36,6 +37,8 @@ export function WorkspaceShell<T extends string>({
           ) : null}
         </header>
 
+        <PageHelp className="mt-4 rounded-xl border border-border bg-card/40" />
+
         <div
           role="tablist"
           aria-label={`${title} tabs`}
@@ -51,7 +54,7 @@ export function WorkspaceShell<T extends string>({
                 aria-selected={selected}
                 onClick={() => onChange(tab.id)}
                 className={cn(
-                  "relative -mb-px inline-flex h-9 items-center whitespace-nowrap border-b-2 px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                  "relative -mb-px inline-flex h-11 items-center whitespace-nowrap border-b-2 px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:h-9",
                   selected
                     ? "border-[#38BDF8] font-medium text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground",

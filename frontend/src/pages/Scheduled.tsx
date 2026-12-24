@@ -5,6 +5,7 @@ import { Link, useInRouterContext } from "react-router";
 import { useTranslation } from "react-i18next";
 import { CalendarClock, FolderKanban, Loader2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageHelp } from "@/components/layout/PageHelp";
 import { api, ApiError, type ChannelAdapterStatus, type ProjectSummary, type ScheduledRun } from "@/lib/api";
 import {
   describeCadence,
@@ -449,6 +450,8 @@ export function Scheduled() {
           <p className={hintClass}>{t("scheduled.subtitle")}</p>
         </div>
       </header>
+
+      <PageHelp className="rounded-lg border border-border bg-card/40" />
 
       <TaskInbox />
       <AutomationPanel />

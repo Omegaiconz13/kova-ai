@@ -82,7 +82,7 @@ function buildMarkets(quotes: Record<string, Quote>): Market[] {
   })
 }
 
-/** Scrolling market band for the landing page, wired to Kova's shared quote loader. */
+/** Scrolling market band for the Charts page, wired to Kova's shared quote loader. */
 export function KovaMarketTicker({ className }: { className?: string }) {
   const navigate = useNavigate()
   const [markets, setMarkets] = useState<Market[]>([])

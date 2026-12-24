@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DataProvenance } from "@/components/common/DataProvenance";
 import { api } from "@/lib/api";
 import {
   formatVaultCount,
@@ -61,6 +62,7 @@ export function VaultBrowser() {
   const initialQuery = searchParams.get("q") ?? "";
 
   const [coverage, setCoverage] = useState<VaultCoverage | null>(null);
+  const [coverageFetchedAt, setCoverageFetchedAt] = useState<number | null>(null);
   const [coverageLoading, setCoverageLoading] = useState(true);
   const [coverageError, setCoverageError] = useState<string | null>(null);
   const [coverageNonce, setCoverageNonce] = useState(0);
@@ -89,6 +91,7 @@ export function VaultBrowser() {
       .then((response) => {
         if (!active) return;
         setCoverage(response);
+        setCoverageFetchedAt(Date.now());
       })
       .catch((cause) => {
         if (!active || controller.signal.aborted) return;
@@ -283,6 +286,13 @@ export function VaultBrowser() {
               <p className="mt-1 font-mono text-[10px] text-muted-foreground/80">
                 {t("strategies.vault.pinned", { commit: coverage.vault.commit.slice(0, 10) })}
               </p>
+            ) : null}
+            {coverage ? (
+              <DataProvenance
+                className="mt-1"
+                source={`Quant Vault${coverage.vault?.commit ? ` @ ${coverage.vault.commit.slice(0, 10)}` : ""}`}
+                asOf={coverageFetchedAt}
+              />
             ) : null}
             {coverageError && !coverage ? (
               <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-danger">

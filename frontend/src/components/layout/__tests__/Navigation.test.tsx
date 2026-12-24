@@ -29,11 +29,11 @@ it("retains labels and help in a compact sidebar, including nested factor routes
   expect(screen.getByRole("navigation").querySelectorAll('[aria-current="page"]')).toHaveLength(1);
 });
 
-it("explains the research playbook and links to the research assistant", () => {
+it("explains the research playbook and links to Chat", () => {
   renderNavigation("/reports");
   fireEvent.click(screen.getByText("How to use Desk"));
   expect(screen.getByText(/Describe the research goal and start a playbook/)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Start with the research assistant" })).toHaveAttribute("href", "/app");
+  expect(screen.getByRole("link", { name: "Open Chat" })).toHaveAttribute("href", "/app");
 });
 
 it("resets page help on navigation and states the scheduler prerequisite", () => {
@@ -67,6 +67,25 @@ it("closes the feature menu after selecting a destination", () => {
   fireEvent.click(within(menu).getByRole("link", { name: "Desk" }));
   expect(screen.queryByRole("navigation", { name: "Browse features" })).not.toBeInTheDocument();
   expect(screen.getByText("How to use Desk")).toBeInTheDocument();
+});
+
+it("hides page help on chat and charts and stays safe outside a router", () => {
+  const chat = render(<MemoryRouter initialEntries={["/app"]}><PageHelp /></MemoryRouter>);
+  expect(screen.queryByText(/How to use/)).not.toBeInTheDocument();
+  chat.unmount();
+  const charts = render(<MemoryRouter initialEntries={["/charts"]}><PageHelp /></MemoryRouter>);
+  expect(screen.queryByText(/How to use/)).not.toBeInTheDocument();
+  charts.unmount();
+  expect(() => render(<PageHelp />)).not.toThrow();
+  expect(screen.queryByText(/How to use/)).not.toBeInTheDocument();
+});
+
+it("shows page help on settings and options", () => {
+  const settings = render(<MemoryRouter initialEntries={["/settings"]}><PageHelp /></MemoryRouter>);
+  expect(screen.getByText("How to use Settings")).toBeInTheDocument();
+  settings.unmount();
+  render(<MemoryRouter initialEntries={["/options"]}><PageHelp /></MemoryRouter>);
+  expect(screen.getByText("How to use Options")).toBeInTheDocument();
 });
 
 it("links paper accounts and explains completed-session simulation", () => {

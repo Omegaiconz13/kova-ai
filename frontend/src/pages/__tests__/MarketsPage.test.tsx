@@ -164,6 +164,11 @@ const chartMock = vi.hoisted(() => {
       calls.clearReplayMarkers += 1;
     },
     getVisibleRange: () => null,
+    getBars: () => state.bars.map((bar) => ({ ...bar, volume: bar.volume ?? 0 })),
+    setVisibleRange: vi.fn(() => true),
+    setPriceStyle: vi.fn(() => true),
+    subscribeBars: () => () => {},
+    subscribeViewport: () => () => {},
     getDrawings: () => ({ version: 1, drawings: [] }),
     applyDrawingPlan: () => ({ ok: true, addedDrawings: 0, addedIndicators: 0 }),
     restoreDrawings: () => true,
@@ -522,6 +527,43 @@ describe("MarketsPage chart chrome", () => {
     expect(getActiveRightPanel()).toBe("alerts");
     expect(takePendingAlertPrice()).toBe(47000);
     act(() => resetActiveRightPanel());
+  });
+});
+
+describe("MarketsPage chart accessibility", () => {
+  it("offers zoom, reset and an OHLC table fallback with direction text", async () => {
+    chartMock.state.bars = makeBars(650).map((bar, index) =>
+      index % 2 === 0 ? bar : { ...bar, close: bar.open - 0.2 },
+    );
+    renderPage();
+    await screen.findByTestId("mock-vela-chart");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset chart view" }));
+    expect(chartMock.handle.setVisibleRange).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Data table" }));
+    const table = screen.getByRole("table");
+    expect(table).toHaveAccessibleName(/OHLC candles for BTCUSDT 60/);
+    expect(within(table).getAllByRole("row")).toHaveLength(501);
+    expect(within(table).getAllByText("Hollow").length).toBeGreaterThan(0);
+    expect(within(table).getAllByText("Filled").length).toBeGreaterThan(0);
+  });
+
+  it("reveals candle values when the chart is focused and moved with the keyboard", async () => {
+    renderPage();
+    await screen.findByTestId("mock-vela-chart");
+    const chart = screen.getByTestId("chart-focusable");
+    chart.focus();
+    expect(chart).toHaveFocus();
+    const readout = screen.getByTestId("chart-candle-readout");
+    expect(readout).toHaveTextContent(/O /);
+    expect(readout).toHaveTextContent(/H /);
+    expect(readout).toHaveTextContent(/L /);
+    expect(readout).toHaveTextContent(/C /);
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    expect(readout).toHaveTextContent(/Up|Down|Flat/);
   });
 });
 

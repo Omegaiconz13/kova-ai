@@ -317,7 +317,7 @@ describe("LandingPage", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: /ask in plain english\s+backtest the idea/i }),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /launch the agent/i })[0]).toHaveAttribute("href", "/app");
+    expect(screen.getAllByRole("link", { name: /open chat/i })[0]).toHaveAttribute("href", "/app");
     expect(screen.queryByRole("link", { name: /open the terminal/i })).not.toBeInTheDocument();
     expect(document.querySelector(".landing-kicker")).not.toBeInTheDocument();
     expect(screen.queryByText(/contour desk/i)).not.toBeInTheDocument();
@@ -357,7 +357,8 @@ describe("LandingPage", () => {
     expect(screen.queryByRole("img", { name: /US equities, lse/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/\bLSE\b/)).not.toBeInTheDocument();
     expect(screen.getByText("Optional data keys")).toBeInTheDocument();
-    expect(screen.getByText("Provider keys are optional and managed in the main dashboard.")).toBeInTheDocument();
+    expect(screen.getByText(/Provider keys are optional and managed in the/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "main dashboard" })).toHaveAttribute("href", "/settings?tab=data");
     expect(screen.queryByText(/Open the terminal/i)).not.toBeInTheDocument();
 
     expect(await screen.findByText("4 agents")).toBeInTheDocument();

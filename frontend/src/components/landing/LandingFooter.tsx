@@ -29,11 +29,12 @@ export function LandingFooter() {
           <div className="footer-cols">
             <div>
               <h3>Product</h3>
-              <Link to="/app">Agent</Link>
+              <Link to="/app">Chat</Link>
               <Link to="/desk">Desk</Link>
               <Link to="/charts">Charts</Link>
               <Link to="/journal">Journal</Link>
               <Link to="/quant-lab">Quant Lab</Link>
+              <Link to="/about">About</Link>
             </div>
             <div>
               <h3>Open source</h3>

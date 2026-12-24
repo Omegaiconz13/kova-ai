@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { Activity, BarChart3, Database, Gauge, Loader2, Play, Upload } from "lucide-react";
+import { Activity, Database, Gauge, Loader2, Play, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatedNumber } from "@/components/common/AnimatedNumber";
+import { DataProvenance } from "@/components/common/DataProvenance";
+import { formatCurrency, formatNumber, formatPercent } from "@/lib/format";
 import { api } from "@/lib/api";
 import {
   DEFAULT_EDGE_PARAMS,
@@ -43,22 +44,16 @@ const BLUE = "#38BDF8";
 const GREEN = "#22C55E";
 const MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
 
-type TabId = "edge" | "prop";
-
 function pct(value: number | null, digits = 1): string {
-  if (value === null || !Number.isFinite(value)) return "—";
-  return `${(value * 100).toFixed(digits)}%`;
+  return formatPercent(value, { digits });
 }
 
 function num(value: number | null, digits = 2): string {
-  if (value === null || !Number.isFinite(value)) return "—";
-  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return formatNumber(value, { digits });
 }
 
 function money(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return "—";
-  const sign = value < 0 ? "-" : "";
-  return `${sign}$${Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  return formatCurrency(value, { digits: 0 });
 }
 
 /** Keep a finite number inside a range; a cleared field falls back. */
@@ -348,6 +343,11 @@ export function EdgeStatsTab() {
                 {dataset.source === "sample" ? "sample" : dataset.source === "gateway" ? "backend" : "upload"}
               </span>
             </p>
+            <DataProvenance
+              className="mt-1"
+              source={dataset.source === "sample" ? "sample data" : dataset.source === "gateway" ? "backend" : "CSV upload"}
+              asOf={dataset.bars.length ? dataset.bars[dataset.bars.length - 1].ts : null}
+            />
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button
@@ -551,6 +551,11 @@ export function EdgeStatsTab() {
       </Card>
 
       <Card>
+        <DataProvenance
+          className="mb-3"
+          source={dataset.source === "sample" ? "sample data" : dataset.source === "gateway" ? "backend" : "CSV upload"}
+          asOf={dataset.bars.length ? dataset.bars[dataset.bars.length - 1].ts : null}
+        />
         <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
           <Kpi label="Sample size (N)" value={result.n.toLocaleString()} hint={`${dataset.symbol} sessions`} />
           <Kpi
@@ -644,6 +649,7 @@ export function PropFirmTab() {
   const [trader, setTrader] = useState<TraderStats>(DEFAULT_TRADER);
   const [paths, setPaths] = useState(4_000);
   const [result, setResult] = useState<LabResult | null>(null);
+  const [computedAt, setComputedAt] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
   const workerRef = useRef<Worker | null>(null);
 
@@ -656,6 +662,7 @@ export function PropFirmTab() {
       window.setTimeout(() => {
         try {
           setResult(runLab(rulesArg, traderArg, 42, pathsArg));
+          setComputedAt(Date.now());
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "The simulation failed.");
         } finally {
@@ -693,8 +700,10 @@ export function PropFirmTab() {
       clearTimeout(timer);
       worker.terminate();
       if (workerRef.current === worker) workerRef.current = null;
-      if (event.data && event.data.ok) setResult(event.data.result);
-      else toast.error(event.data?.error ?? "The simulation failed.");
+      if (event.data && event.data.ok) {
+        setResult(event.data.result);
+        setComputedAt(Date.now());
+      } else toast.error(event.data?.error ?? "The simulation failed.");
       setRunning(false);
     };
     const fail = () => {
@@ -890,6 +899,7 @@ export function PropFirmTab() {
           <p style={{ color: MUTED, fontSize: 12 }}>Run a simulation to see your odds.</p>
         ) : (
           <div style={{ display: "grid", gap: 12 }}>
+            <DataProvenance source="Prop-firm simulator" asOf={computedAt} />
             <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
               <Kpi
                 label="Pass probability"
@@ -951,69 +961,6 @@ export function PropFirmTab() {
           </div>
         )}
       </Card>
-    </div>
-  );
-}
-
-// ── page ───────────────────────────────────────────────────────
-
-export function EdgeLabPage() {
-  const [tab, setTab] = useState<TabId>("edge");
-
-  const tabs: Array<{ id: TabId; label: string; hint: string; icon: typeof BarChart3 }> = [
-    { id: "edge", label: "Edge Stats", hint: "Conditional probabilities", icon: BarChart3 },
-    { id: "prop", label: "Prop-Firm Simulator", hint: "Monte Carlo challenge odds", icon: Gauge },
-  ];
-
-  return (
-    <div className="min-h-[calc(100vh-3rem)] bg-black text-[#F5F5F7]">
-      <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
-        <header className="border-b pb-4" style={{ borderColor: BORDER }}>
-          <h1 className="text-2xl font-semibold tracking-tight">Edge Lab</h1>
-          <p className="mt-1 text-[13px]" style={{ color: MUTED }}>
-            Test your setup as a probability, then price the challenge fee against it.
-          </p>
-        </header>
-
-        <div role="tablist" aria-label="Edge Lab tabs" className="flex flex-wrap items-center gap-1 border-b" style={{ borderColor: BORDER }}>
-          {tabs.map(({ id, label, hint, icon: Icon }) => {
-            const active = tab === id;
-            return (
-              <button
-                key={id}
-                role="tab"
-                aria-selected={active}
-                type="button"
-                onClick={() => setTab(id)}
-                className="relative -mb-px inline-flex h-9 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-[13px] transition-colors"
-                style={{
-                  borderColor: active ? BLUE : "transparent",
-                  color: active ? TEXT : MUTED,
-                  fontWeight: active ? 500 : 400,
-                }}
-              >
-                <Icon size={15} strokeWidth={1.75} color={active ? BLUE : MUTED} />
-                <span>{label}</span>
-                <span className="hidden text-[11px] sm:inline" style={{ color: MUTED }}>
-                  {hint}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={tab}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-          >
-            {tab === "edge" ? <EdgeStatsTab /> : <PropFirmTab />}
-          </motion.div>
-        </AnimatePresence>
-      </div>
     </div>
   );
 }
