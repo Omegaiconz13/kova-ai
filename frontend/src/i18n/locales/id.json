@@ -1273,7 +1273,7 @@
     "subtitle": "Konfigurasikan kredensial model dan token sumber data pasar untuk proyek lokal ini.",
     "unavailable": "Pengaturan tidak tersedia",
     "llmSettings": "Pengaturan LLM",
-    "llmSettingsDesc": "Pilih model yang digunakan oleh Agent dan simpan ke ~/.vibe-trading/.env.",
+    "llmSettingsDesc": "Pilih model yang digunakan oleh Agent.",
     "connection": "Koneksi",
     "model": "Model",
     "useProviderDefaults": "Gunakan pengaturan bawaan provider",
@@ -1932,6 +1932,11 @@
       "local": "Zona waktu saya ({{zone}})",
       "exchange": "Waktu bursa"
     },
+    "appearance": {
+      "title": "Tampilan",
+      "description": "Pilih tema aplikasi dan bahasa antarmuka. Preferensi ini berlaku di seluruh aplikasi.",
+      "theme": "Tema"
+    },
     "tabs": {
       "label": "Settings sections",
       "models": "Models & AI",
@@ -1945,7 +1950,6 @@
       "description": "Aktifkan atau nonaktifkan penyedia. Penyedia yang aktif dicoba otomatis secara berurutan; jika satu tidak tersedia atau gagal, penyedia berikutnya yang berfungsi akan dipakai.",
       "keysHint": "Masukkan kunci API atau token di bawah lalu klik Simpan. Kunci yang disimpan tetap di perangkat ini dan tidak akan ditampilkan lagi.",
       "keyedGroup": "Penyedia berkunci",
-      "builtInGroup": "Penyedia bawaan",
       "toggle": "Aktifkan atau nonaktifkan {{name}}",
       "statusReady": "Siap",
       "statusNeedsKey": "Perlu kunci API",

@@ -1273,7 +1273,7 @@
     "subtitle": "Configura las credenciales del modelo y los tokens de fuentes de datos de mercado para este proyecto local.",
     "unavailable": "La configuración no está disponible",
     "llmSettings": "Configuración del LLM",
-    "llmSettingsDesc": "Elige el modelo que usará el agente y guárdalo en ~/.vibe-trading/.env.",
+    "llmSettingsDesc": "Elige el modelo que usará el agente.",
     "connection": "Conexión",
     "model": "Modelo",
     "useProviderDefaults": "Usar valores predeterminados del proveedor",
@@ -1932,6 +1932,11 @@
       "local": "Mi zona horaria ({{zone}})",
       "exchange": "Hora de la bolsa"
     },
+    "appearance": {
+      "title": "Apariencia",
+      "description": "Elige el tema de la aplicación y el idioma de la interfaz. Estas preferencias se aplican en toda la aplicación.",
+      "theme": "Tema"
+    },
     "tabs": {
       "label": "Settings sections",
       "models": "Models & AI",
@@ -1945,7 +1950,6 @@
       "description": "Activa o desactiva proveedores. Los proveedores activos se prueban automáticamente en orden; si uno no está disponible o falla, se usa el siguiente que funcione.",
       "keysHint": "Introduce una clave API o un token abajo y pulsa Guardar. Las claves guardadas se quedan en este equipo y no se vuelven a mostrar.",
       "keyedGroup": "Proveedores con clave",
-      "builtInGroup": "Proveedores integrados",
       "toggle": "Activar o desactivar {{name}}",
       "statusReady": "Listo",
       "statusNeedsKey": "Requiere clave API",

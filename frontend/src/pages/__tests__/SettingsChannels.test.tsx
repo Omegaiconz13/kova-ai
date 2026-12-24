@@ -279,7 +279,33 @@ describe("Settings IM channels panel", () => {
     render(<Settings />);
 
     expect(await screen.findByText(/MiB used/)).toBeInTheDocument();
-    expect(screen.getByText("Custom OpenAI-compatible providers")).toBeInTheDocument();
+    expect(screen.queryByText("Custom OpenAI-compatible providers")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the custom provider manager only when a custom provider option is selected", async () => {
+    render(<Settings />);
+    const providerSelect = await screen.findByDisplayValue("OpenRouter");
+
+    expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
+
+    fireEvent.change(providerSelect, { target: { value: "custom:new" } });
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save tested provider" })).toBeInTheDocument();
+
+    fireEvent.change(providerSelect, { target: { value: "openrouter" } });
+    expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the backend env path out of the models and data panels", async () => {
+    render(<Settings />);
+    await screen.findByText("LLM Settings");
+
+    expect(screen.getByText("Settings saved")).toBeInTheDocument();
+    expect(screen.queryByText("agent/.env")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Data & Markets" }));
+    expect(screen.getByText("Data Source Settings")).toBeInTheDocument();
+    expect(screen.queryByText("agent/.env")).not.toBeInTheDocument();
   });
 });

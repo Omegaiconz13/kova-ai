@@ -1273,7 +1273,7 @@
     "subtitle": "Konfigurieren Sie Modell-Anmeldeinformationen und Marktdaten-Tokens für dieses lokale Projekt.",
     "unavailable": "Einstellungen sind nicht verfügbar",
     "llmSettings": "LLM-Einstellungen",
-    "llmSettingsDesc": "Wählen Sie das vom Agenten verwendete Modell und speichern Sie es in ~/.vibe-trading/.env.",
+    "llmSettingsDesc": "Wählen Sie das vom Agenten verwendete Modell.",
     "connection": "Verbindung",
     "model": "Modell",
     "useProviderDefaults": "Anbieterstandards verwenden",
@@ -1932,6 +1932,11 @@
       "local": "Meine Zeitzone ({{zone}})",
       "exchange": "Börsenzeit"
     },
+    "appearance": {
+      "title": "Darstellung",
+      "description": "Wählen Sie das App-Design und die Oberflächensprache. Diese Einstellungen gelten in der gesamten App.",
+      "theme": "Design"
+    },
     "tabs": {
       "label": "Settings sections",
       "models": "Models & AI",
@@ -1945,7 +1950,6 @@
       "description": "Anbieter ein- oder ausschalten. Aktivierte Anbieter werden automatisch der Reihe nach versucht; ist einer nicht verfügbar oder schlägt fehl, übernimmt der nächste funktionierende Anbieter.",
       "keysHint": "Gib unten einen API-Schlüssel oder Token ein und klicke auf Speichern. Gespeicherte Schlüssel bleiben auf diesem Gerät und werden nie wieder angezeigt.",
       "keyedGroup": "Anbieter mit Schlüssel",
-      "builtInGroup": "Integrierte Anbieter",
       "toggle": "{{name}} ein- oder ausschalten",
       "statusReady": "Bereit",
       "statusNeedsKey": "API-Schlüssel erforderlich",

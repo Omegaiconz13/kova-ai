@@ -1267,7 +1267,7 @@
     "subtitle": "이 로컬 프로젝트의 모델 자격 증명과 마켓 데이터 소스 토큰을 구성합니다.",
     "unavailable": "설정을 사용할 수 없습니다",
     "llmSettings": "LLM 설정",
-    "llmSettingsDesc": "에이전트가 사용할 모델을 선택하고 ~/.vibe-trading/.env에 저장합니다.",
+    "llmSettingsDesc": "에이전트가 사용할 모델을 선택합니다.",
     "connection": "연결",
     "model": "모델",
     "useProviderDefaults": "프로바이더 기본값 사용",
@@ -1926,6 +1926,11 @@
       "local": "내 시간대({{zone}})",
       "exchange": "거래소 시간"
     },
+    "appearance": {
+      "title": "모양",
+      "description": "앱 테마와 인터페이스 언어를 선택합니다. 이 설정은 앱 전체에 적용됩니다.",
+      "theme": "테마"
+    },
     "tabs": {
       "label": "Settings sections",
       "models": "Models & AI",
@@ -1939,7 +1944,6 @@
       "description": "공급자를 켜거나 끕니다. 활성화된 공급자는 자동으로 순서대로 시도되며, 사용할 수 없거나 실패하면 다음 작동하는 공급자로 넘어갑니다.",
       "keysHint": "아래에 API 키 또는 토큰을 입력하고 저장을 클릭하세요. 저장된 키는 이 기기에 보관되며 다시 표시되지 않습니다.",
       "keyedGroup": "키가 필요한 공급자",
-      "builtInGroup": "기본 제공 공급자",
       "toggle": "{{name}} 켜기 또는 끄기",
       "statusReady": "준비됨",
       "statusNeedsKey": "API 키 필요",

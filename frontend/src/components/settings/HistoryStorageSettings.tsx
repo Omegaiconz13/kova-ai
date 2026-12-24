@@ -122,7 +122,7 @@ export function HistoryStorageSettings() {
   const change = (set: (value: string) => void, value: string) => { set(value); setPlan(null); setPendingJobId(null); };
 
   return (
-    <section className="scroll-mt-4 space-y-6 rounded-xl border border-border bg-card p-5 sm:p-6" id="history-storage">
+    <section className="scroll-mt-24 space-y-6 rounded-xl border border-border bg-card p-5 sm:p-6 lg:scroll-mt-4" id="history-storage">
       <header className="space-y-1">
         <h2 className={sectionHeadingClass}>{t("history.title")}</h2>
         <p className={hintClass}>{t("history.description")}</p>
