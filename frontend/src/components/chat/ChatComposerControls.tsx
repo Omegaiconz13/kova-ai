@@ -6,6 +6,7 @@ import {
   useComposerPreferences,
   type ComposerModelChoice,
 } from "@/components/chat/ComposerMenus";
+import { ModelRuntimeBar } from "@/components/chat/ModelRuntimeBar";
 
 interface Props {
   settings: LLMSettings | null;
@@ -49,7 +50,7 @@ export function ChatComposerControls({
 
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-      <PermissionSelector permission={permission} onChange={setPermission} />
+      <PermissionSelector permission={permission} onChange={setPermission} compact />
       <BalancedSettingsMenu
         settings={settings}
         selection={selection}
@@ -58,6 +59,15 @@ export function ChatComposerControls({
         sessionModel={sessionModel}
         style={style}
         onStyleChange={setStyle}
+        compact
+      />
+      <ModelRuntimeBar
+        variant="composer"
+        settings={settings}
+        runtimeProvider={runtimeProvider}
+        runtimeModel={runtimeModel}
+        runtimeReasoningEffort={runtimeReasoningEffort}
+        sessionModel={sessionModel}
       />
       <div className="ml-auto flex items-center">
         <ComposerMicButton onTranscript={onTranscript} disabled={voiceDisabled} />
