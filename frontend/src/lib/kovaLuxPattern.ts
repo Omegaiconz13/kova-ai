@@ -118,21 +118,19 @@ export const abandonedBabyDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "requirePriorTrend", title: "Require Prior Trend", type: "bool", defval: true },
     { key: "trendEmaLength", title: "Trend EMA Length", type: "int", defval: 10, min: 2, max: 100 },
   ],
-  { gapRule: "Strict", dojiBodyPct: 10, bodyAvgLength: 10, firstBodyMult: 1, thirdPenetration: 30, requirePriorTrend: true, trendEmaLength: 10 },
   (bars, inputs) => {
     const result = computeAbandonedBaby(bars, {
-      gapRule: inputString(inputs, "gapRule", "Strict"),
-      dojiBodyPct: clamp(inputNumber(inputs, "dojiBodyPct", 10), 1, 50),
-      bodyAvgLength: Math.max(2, Math.round(inputNumber(inputs, "bodyAvgLength", 10))),
-      firstBodyMult: Math.max(0.5, inputNumber(inputs, "firstBodyMult", 1)),
-      thirdPenetration: clamp(inputNumber(inputs, "thirdPenetration", 30), 10, 90),
-      requirePriorTrend: inputBool(inputs, "requirePriorTrend", true),
-      trendEmaLength: Math.max(2, Math.round(inputNumber(inputs, "trendEmaLength", 10))),
+      gapRule: inputString(inputs, "gapRule"),
+      dojiBodyPct: inputNumber(inputs, "dojiBodyPct"),
+      bodyAvgLength: inputNumber(inputs, "bodyAvgLength"),
+      firstBodyMult: inputNumber(inputs, "firstBodyMult"),
+      thirdPenetration: inputNumber(inputs, "thirdPenetration"),
+      requirePriorTrend: inputBool(inputs, "requirePriorTrend"),
+      trendEmaLength: inputNumber(inputs, "trendEmaLength"),
     });
     const series = result.markers.length ? [markersSeries("ab-markers", "Abandoned Baby", result.markers, true)] : [];
     return { series, boxes: result.boxes };
-  },
-);
+  });
 
 // ── 2. Internal Candle Strength ─────────────────────────────────────────────
 
@@ -190,15 +188,13 @@ export const internalCandleStrengthDescriptor: NativeIndicatorDescriptor = makeN
     { key: "maxBars", title: "Max Bars", type: "int", defval: 40, min: 5, max: 200 },
     { key: "maxRows", title: "Max Rows", type: "int", defval: 8, min: 2, max: 20 },
   ],
-  { autoRowSize: true, rowSize: 0, maxBars: 40, maxRows: 8 },
   (bars, inputs) => {
-    const autoRowSize = inputBool(inputs, "autoRowSize", true);
-    const rowSize = Math.max(0, inputNumber(inputs, "rowSize", 0));
-    const maxBars = Math.max(5, Math.round(inputNumber(inputs, "maxBars", 40)));
-    const maxRows = Math.max(2, Math.round(inputNumber(inputs, "maxRows", 8)));
+    const autoRowSize = inputBool(inputs, "autoRowSize");
+    const rowSize = inputNumber(inputs, "rowSize");
+    const maxBars = inputNumber(inputs, "maxBars");
+    const maxRows = inputNumber(inputs, "maxRows");
     return { series: [], boxes: computeInternalCandleStrength(bars, autoRowSize, rowSize, maxBars, maxRows) };
-  },
-);
+  });
 
 // ── 3. Range Breakout Signals (Intrabar) ────────────────────────────────────
 
@@ -292,26 +288,17 @@ export const rangeBreakoutSignalsDescriptor: NativeIndicatorDescriptor = makeNat
     { key: "filterSuccessive", title: "Filter Out Successive Signals", type: "bool", defval: true },
     { key: "threshold", title: "Trending Threshold", type: "float", defval: 0.5, min: 0.1, max: 0.9, step: 0.05 },
   ],
-  { mode: "Trend Following", filterSuccessive: true, threshold: 0.5 },
   (bars, inputs) => {
-    const mode = inputString(inputs, "mode", "Trend Following");
-    const filterSuccessive = inputBool(inputs, "filterSuccessive", true);
-    const threshold = clamp(inputNumber(inputs, "threshold", 0.5), 0.1, 0.9);
+    const mode = inputString(inputs, "mode");
+    const filterSuccessive = inputBool(inputs, "filterSuccessive");
+    const threshold = inputNumber(inputs, "threshold");
     const result = computeRangeBreakoutSignals(bars, mode, filterSuccessive, threshold);
     const series = result.markers.length ? [markersSeries("rbs-markers", "Range Breakouts", result.markers, true)] : [];
     return { series, boxes: result.boxes };
-  },
-);
+  });
 
 export const LUX_PATTERN_INDICATORS: NativeIndicatorDescriptor[] = [
   abandonedBabyDescriptor,
   internalCandleStrengthDescriptor,
   rangeBreakoutSignalsDescriptor,
 ];
-
-export const LUX_PATTERN_CATALOG = [
-  { id: "lux-abandoned-baby", name: "Abandoned Baby", type: "lux.abandoned-baby", family: "Pattern" },
-  { id: "lux-internal-candle-strength", name: "Internal Candle Strength", type: "lux.internal-candle-strength", family: "Pattern" },
-  { id: "lux-range-breakout-signals", name: "Range Breakout Signals", type: "lux.range-breakout-signals", family: "Pattern" },
-];
-

@@ -112,6 +112,37 @@ export function formatCurrency(
   return `${signPrefix(value, signed)}${formatted}`;
 }
 
+/** Decimal places a price needs for its magnitude (chart readouts, order book). */
+export function priceDigits(value: number): number {
+  const abs = Math.abs(value);
+  if (abs >= 100) return 2;
+  if (abs >= 1) return 4;
+  if (abs >= 0.01) return 6;
+  return 8;
+}
+
+/** Format a price at the precision of the instrument's price step (book grouping). */
+export function formatStepPrice(value: number, step: number): string {
+  if (!isFiniteNumber(value)) return "—";
+  if (Math.abs(value) >= 1000) {
+    return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  const decimals = Math.min(10, Math.max(2, Math.ceil(-Math.log10(step))));
+  return value.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: decimals });
+}
+
+/** Compact size readout for order book / trade tape quantities. */
+export function formatQuantity(value: number | null | undefined): string {
+  if (!isFiniteNumber(value)) return "—";
+  const trimZeros = (text: string) => (text.includes(".") ? text.replace(/\.?0+$/, "") : text);
+  if (value >= 1_000_000) return `${trimZeros((value / 1_000_000).toFixed(2))}M`;
+  if (value >= 10_000) return `${trimZeros((value / 1_000).toFixed(1))}K`;
+  if (value >= 100) return trimZeros(value.toFixed(1));
+  if (value >= 1) return trimZeros(value.toFixed(3));
+  if (value >= 0.001) return trimZeros(value.toFixed(5));
+  return value.toPrecision(3);
+}
+
 export function formatCompact(
   value: number | null | undefined,
   options: FormatNumberOptions = {},

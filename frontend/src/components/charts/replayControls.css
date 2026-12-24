@@ -1,0 +1,57 @@
+/* ── Bar replay: centered floating control strip ────────────────────────── */
+.kova-replay-strip {
+  min-height: 40px;
+  color: #f5f5f7;
+  font: 500 11px/1 Inter, system-ui, sans-serif;
+}
+.kova-replay-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+  animation: kova-replay-pulse 1.6s ease-in-out infinite;
+}
+@keyframes kova-replay-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.kova-replay-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: #232329;
+}
+.kova-replay-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: #b8b8bf;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.kova-replay-btn:hover { background: rgba(255, 255, 255, 0.07); color: #f5f5f7; }
+.kova-replay-btn:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+.kova-replay-btn.is-primary { background: #38bdf8; color: #000; }
+.kova-replay-btn.is-primary:hover { background: #7dd3fc; color: #000; }
+.kova-replay-btn.is-active {
+  border-color: rgba(56, 189, 248, 0.32);
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+.kova-replay-select {
+  height: 26px;
+  padding: 0 4px 0 8px;
+  border: 1px solid #232329;
+  border-radius: 999px;
+  background: #141418;
+  color: #f5f5f7;
+  font: 600 10.5px/1 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+}
+.kova-replay-select:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+.kova-replay-range { accent-color: #38bdf8; cursor: pointer; }

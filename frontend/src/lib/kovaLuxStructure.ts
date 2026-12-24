@@ -5,6 +5,7 @@
  */
 
 import type { DrawingBox, DrawingLine, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
+import { formatCompact as formatVolumeCompact } from "@/lib/velaKovaMarket";
 import {
   AMBER,
   AMBER_FILL,
@@ -23,15 +24,8 @@ import {
   makeLine,
   makeNative,
   markersSeries,
+  swingPivots,
 } from "./kovaLuxMath";
-
-function formatCompact(value: number): string {
-  const abs = Math.abs(value);
-  if (abs >= 1e9) return `${(value / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${(value / 1e6).toFixed(1)}M`;
-  if (abs >= 1e3) return `${(value / 1e3).toFixed(1)}K`;
-  return value.toFixed(0);
-}
 
 // ── 1. Liquidity Sweeps ─────────────────────────────────────────────────────
 
@@ -63,23 +57,18 @@ export function computeLiquiditySweeps(
   const allowWicks = options !== "Only Outbreaks & Retest";
   const allowRetest = options !== "Only Wicks";
   const maxExtend = Math.max(1, Math.round(maxBars));
+  const pivots = swingPivots(bars, swing);
 
   for (let i = 0; i < n; i += 1) {
     const bar = bars[i]!;
     const p = i - swing;
     if (p >= swing) {
-      let isHigh = true;
-      let isLow = true;
-      for (let j = p - swing; j <= p + swing; j += 1) {
-        if (j === p) continue;
-        if (bars[j]!.high >= bars[p]!.high) isHigh = false;
-        if (bars[j]!.low <= bars[p]!.low) isLow = false;
-      }
-      if (isHigh) {
+      const pivot = pivots[p]!;
+      if (pivot.high) {
         levelId += 1;
         levels.push({ id: levelId, type: "high", price: bars[p]!.high, time: bars[p]!.time, index: p, broken: false, brokenIndex: -1 });
       }
-      if (isLow) {
+      if (pivot.low) {
         levelId += 1;
         levels.push({ id: levelId, type: "low", price: bars[p]!.low, time: bars[p]!.time, index: p, broken: false, brokenIndex: -1 });
       }
@@ -147,19 +136,17 @@ export const liquiditySweepsDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "extend", title: "Extend", type: "bool", defval: true },
     { key: "maxBars", title: "Max Bars", type: "int", defval: 50, min: 5, max: 500 },
   ],
-  { swings: 5, options: "Wicks + Outbreaks & Retest", extend: true, maxBars: 50 },
   (bars, inputs) => {
     const result = computeLiquiditySweeps(
       bars,
-      Math.max(1, Math.round(inputNumber(inputs, "swings", 5))),
-      inputString(inputs, "options", "Wicks + Outbreaks & Retest"),
-      inputBool(inputs, "extend", true),
-      Math.max(5, Math.round(inputNumber(inputs, "maxBars", 50))),
+      inputNumber(inputs, "swings"),
+      inputString(inputs, "options"),
+      inputBool(inputs, "extend"),
+      inputNumber(inputs, "maxBars"),
     );
     const series = result.markers.length ? [markersSeries("ls-markers", "Liquidity Sweeps", result.markers, true)] : [];
     return { series, boxes: result.boxes, lines: result.lines };
-  },
-);
+  });
 
 // ── 2. 3-Step Institutional Trap ────────────────────────────────────────────
 
@@ -296,18 +283,16 @@ export const institutionalTrapDescriptor: NativeIndicatorDescriptor = makeNative
     { key: "maxRejectionBars", title: "Max Bars for Rejection (Step 2)", type: "int", defval: 5, min: 1, max: 30 },
     { key: "maxShiftBars", title: "Max Bars for Shift (Step 3)", type: "int", defval: 5, min: 1, max: 30 },
   ],
-  { lookback: 20, maxRejectionBars: 5, maxShiftBars: 5 },
   (bars, inputs) => {
     const result = computeInstitutionalTrap(
       bars,
-      Math.max(5, Math.round(inputNumber(inputs, "lookback", 20))),
-      Math.max(1, Math.round(inputNumber(inputs, "maxRejectionBars", 5))),
-      Math.max(1, Math.round(inputNumber(inputs, "maxShiftBars", 5))),
+      inputNumber(inputs, "lookback"),
+      inputNumber(inputs, "maxRejectionBars"),
+      inputNumber(inputs, "maxShiftBars"),
     );
     const series = result.markers.length ? [markersSeries("trap-markers", "Institutional Trap", result.markers, true)] : [];
     return { series, boxes: result.boxes };
-  },
-);
+  });
 
 // ── 3. Premium & Discount Dealing Range ─────────────────────────────────────
 
@@ -334,19 +319,14 @@ export function computePremiumDiscount(
   let direction: 1 | -1 = 1;
   let initialized = false;
   let entryMarked = false;
+  const pivots = swingPivots(bars, swing);
 
   for (let i = 0; i < n; i += 1) {
     const bar = bars[i]!;
     const p = i - swing;
     if (p >= swing) {
-      let isHigh = true;
-      let isLow = true;
-      for (let j = p - swing; j <= p + swing; j += 1) {
-        if (j === p) continue;
-        if (bars[j]!.high >= bars[p]!.high) isHigh = false;
-        if (bars[j]!.low <= bars[p]!.low) isLow = false;
-      }
-      if (isHigh) {
+      const pivot = pivots[p]!;
+      if (pivot.high) {
         lastSwingHigh = { index: p, time: bars[p]!.time, price: bars[p]!.high };
         if (lastSwingLow && lastSwingLow.index < p) {
           if (!initialized) {
@@ -366,7 +346,7 @@ export function computePremiumDiscount(
           }
         }
       }
-      if (isLow) {
+      if (pivot.low) {
         lastSwingLow = { index: p, time: bars[p]!.time, price: bars[p]!.low };
         if (lastSwingHigh && lastSwingHigh.index < p) {
           if (!initialized) {
@@ -484,22 +464,20 @@ export const premiumDiscountDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "oteDeep", title: "OTE Deep", type: "float", defval: 0.79, min: 0.5, max: 0.95, step: 0.01 },
     { key: "zoneEntryMarks", title: "Zone Entry Marks", type: "bool", defval: true },
   ],
-  { swingLength: 5, breakConfirmation: "Close", showQuadrants: true, showOte: true, oteShallow: 0.62, oteDeep: 0.79, zoneEntryMarks: true },
   (bars, inputs) => {
     const result = computePremiumDiscount(
       bars,
-      Math.max(1, Math.round(inputNumber(inputs, "swingLength", 5))),
-      inputString(inputs, "breakConfirmation", "Close"),
-      inputBool(inputs, "showQuadrants", true),
-      inputBool(inputs, "showOte", true),
-      inputNumber(inputs, "oteShallow", 0.62),
-      inputNumber(inputs, "oteDeep", 0.79),
-      inputBool(inputs, "zoneEntryMarks", true),
+      inputNumber(inputs, "swingLength"),
+      inputString(inputs, "breakConfirmation"),
+      inputBool(inputs, "showQuadrants"),
+      inputBool(inputs, "showOte"),
+      inputNumber(inputs, "oteShallow"),
+      inputNumber(inputs, "oteDeep"),
+      inputBool(inputs, "zoneEntryMarks"),
     );
     const series = result.markers.length ? [markersSeries("pd-markers", "Structure Events", result.markers, true)] : [];
     return { series, boxes: result.boxes, lines: result.lines };
-  },
-);
+  });
 
 // ── 4. EQH/EQL Liquidity Zones ──────────────────────────────────────────────
 
@@ -575,19 +553,14 @@ export function computeEqhEql(
     }
   };
 
+  const pivots = swingPivots(bars, pivot);
   for (let i = 0; i < n; i += 1) {
     const bar = bars[i]!;
     const p = i - pivot;
     if (p >= pivot) {
-      let isHigh = true;
-      let isLow = true;
-      for (let j = p - pivot; j <= p + pivot; j += 1) {
-        if (j === p) continue;
-        if (bars[j]!.high >= bars[p]!.high) isHigh = false;
-        if (bars[j]!.low <= bars[p]!.low) isLow = false;
-      }
-      if (isHigh) addPivot("EQH", bars[p]!.high, bars[p]!.time, bars[p]!.volume ?? 0, bar.time);
-      if (isLow) addPivot("EQL", bars[p]!.low, bars[p]!.time, bars[p]!.volume ?? 0, bar.time);
+      const swingPoint = pivots[p]!;
+      if (swingPoint.high) addPivot("EQH", bars[p]!.high, bars[p]!.time, bars[p]!.volume ?? 0, bar.time);
+      if (swingPoint.low) addPivot("EQL", bars[p]!.low, bars[p]!.time, bars[p]!.volume ?? 0, bar.time);
     }
     for (const zone of [...zones]) {
       if (zone.swept) continue;
@@ -621,7 +594,7 @@ export function computeEqhEql(
         bottom,
         isEqh ? RED_FILL : GREEN_FILL,
         isEqh ? RED : GREEN,
-        `${zone.count}x ${zone.type}${showVolume ? ` · ${formatCompact(zone.volume)}` : ""}`,
+        `${zone.count}x ${zone.type}${showVolume ? ` · ${formatVolumeCompact(zone.volume)}` : ""}`,
         { borderStyle: zone.swept ? "dotted" : "solid" },
       ),
     );
@@ -646,21 +619,19 @@ export const eqhEqlDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "showVolume", title: "Show Volume", type: "bool", defval: false },
     { key: "deleteOnSweep", title: "Delete on Sweep", type: "bool", defval: true },
   ],
-  { pivotLength: 5, equalityThresholdPct: 0.1, maxActiveZones: 10, showMidline: true, showVolume: false, deleteOnSweep: true },
   (bars, inputs) => {
     const result = computeEqhEql(
       bars,
-      Math.max(1, Math.round(inputNumber(inputs, "pivotLength", 5))),
-      Math.max(0.01, inputNumber(inputs, "equalityThresholdPct", 0.1)),
-      Math.max(1, Math.round(inputNumber(inputs, "maxActiveZones", 10))),
-      inputBool(inputs, "showMidline", true),
-      inputBool(inputs, "showVolume", false),
-      inputBool(inputs, "deleteOnSweep", true),
+      inputNumber(inputs, "pivotLength"),
+      inputNumber(inputs, "equalityThresholdPct"),
+      inputNumber(inputs, "maxActiveZones"),
+      inputBool(inputs, "showMidline"),
+      inputBool(inputs, "showVolume"),
+      inputBool(inputs, "deleteOnSweep"),
     );
     const series = result.markers.length ? [markersSeries("eq-markers", "EQH/EQL Sweeps", result.markers, true)] : [];
     return { series, boxes: result.boxes, lines: result.lines };
-  },
-);
+  });
 
 export const LUX_STRUCTURE_INDICATORS: NativeIndicatorDescriptor[] = [
   liquiditySweepsDescriptor,
@@ -668,11 +639,3 @@ export const LUX_STRUCTURE_INDICATORS: NativeIndicatorDescriptor[] = [
   premiumDiscountDescriptor,
   eqhEqlDescriptor,
 ];
-
-export const LUX_STRUCTURE_CATALOG = [
-  { id: "lux-liquidity-sweeps", name: "Liquidity Sweeps", type: "lux.liquidity-sweeps", family: "Structure" },
-  { id: "lux-institutional-trap", name: "3-Step Institutional Trap", type: "lux.3-step-institutional-trap", family: "Structure" },
-  { id: "lux-premium-discount", name: "Premium & Discount Range", type: "lux.premium-discount", family: "Structure" },
-  { id: "lux-eqh-eql", name: "EQH/EQL Liquidity Zones", type: "lux.eqh-eql", family: "Structure" },
-];
-

@@ -15,13 +15,15 @@ import {
   VIOLET,
   atr,
   cci,
-  clamp,
   ema,
+  emaNum,
   emaNullable,
+  highest,
   inputBool,
   inputNumber,
   inputString,
   lineSeries,
+  lowest,
   makeNative,
   markersSeries,
   pointsFrom,
@@ -37,10 +39,6 @@ import {
   trueRange,
   wmaNullable,
 } from "./kovaLuxMath";
-
-function emaNum(values: readonly number[], period: number): number[] {
-  return ema(values, period).map((value) => value ?? 0);
-}
 
 function smoothSeries(
   values: readonly number[],
@@ -122,17 +120,16 @@ export const waveTrendDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "os2", title: "Oversold 2", type: "float", defval: -60, min: -200, max: -10, step: 1 },
     { key: "showMarkers", title: "Extreme Cross Markers", type: "bool", defval: false },
   ],
-  { source: "hlc3", channelLength: 10, averageLength: 21, signalLength: 4, ob1: 53, ob2: 60, os1: -53, os2: -60, showMarkers: false },
   (bars, inputs) => {
-    const source = inputString(inputs, "source", "hlc3");
-    const channelLength = Math.max(2, Math.round(inputNumber(inputs, "channelLength", 10)));
-    const averageLength = Math.max(2, Math.round(inputNumber(inputs, "averageLength", 21)));
-    const signalLength = Math.max(1, Math.round(inputNumber(inputs, "signalLength", 4)));
-    const ob1 = inputNumber(inputs, "ob1", 53);
-    const ob2 = inputNumber(inputs, "ob2", 60);
-    const os1 = inputNumber(inputs, "os1", -53);
-    const os2 = inputNumber(inputs, "os2", -60);
-    const showMarkers = inputBool(inputs, "showMarkers", false);
+    const source = inputString(inputs, "source");
+    const channelLength = inputNumber(inputs, "channelLength");
+    const averageLength = inputNumber(inputs, "averageLength");
+    const signalLength = inputNumber(inputs, "signalLength");
+    const ob1 = inputNumber(inputs, "ob1");
+    const ob2 = inputNumber(inputs, "ob2");
+    const os1 = inputNumber(inputs, "os1");
+    const os2 = inputNumber(inputs, "os2");
+    const showMarkers = inputBool(inputs, "showMarkers");
     const { wt1, wt2 } = computeWaveTrend(bars, source, channelLength, averageLength, signalLength);
     const markers: MarkerPoint[] = [];
     if (showMarkers) {
@@ -180,8 +177,8 @@ export function computeUltimateRsi(
 ): { ursi: Array<number | null>; signal: Array<number | null> } {
   const src = sourceValues(bars, source);
   const p = Math.max(2, Math.round(length));
-  const upper = highestSeries(src, p);
-  const lower = lowestSeries(src, p);
+  const upper = highest(src, p);
+  const lower = lowest(src, p);
   const d: number[] = new Array(src.length).fill(0);
   for (let i = 0; i < src.length; i += 1) {
     const hi = upper[i];
@@ -205,26 +202,6 @@ export function computeUltimateRsi(
   return { ursi, signal };
 }
 
-function highestSeries(values: readonly number[], period: number): Array<number | null> {
-  const out: Array<number | null> = new Array(values.length).fill(null);
-  for (let i = period - 1; i < values.length; i += 1) {
-    let max = -Infinity;
-    for (let j = i - period + 1; j <= i; j += 1) max = Math.max(max, values[j]!);
-    out[i] = max;
-  }
-  return out;
-}
-
-function lowestSeries(values: readonly number[], period: number): Array<number | null> {
-  const out: Array<number | null> = new Array(values.length).fill(null);
-  for (let i = period - 1; i < values.length; i += 1) {
-    let min = Infinity;
-    for (let j = i - period + 1; j <= i; j += 1) min = Math.min(min, values[j]!);
-    out[i] = min;
-  }
-  return out;
-}
-
 export const ultimateRsiDescriptor: NativeIndicatorDescriptor = makeNative(
   "lux.ultimate-rsi",
   "Ultimate RSI (LuxAlgo)",
@@ -238,13 +215,12 @@ export const ultimateRsiDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "signalSmooth", title: "Smooth (signal)", type: "int", defval: 14, min: 1, max: 100 },
     { key: "signalMethod", title: "Method (signal line)", type: "string", defval: "SMA", options: ["EMA", "SMA", "RMA", "TMA"] },
   ],
-  { length: 14, method: "RMA", source: "close", signalSmooth: 14, signalMethod: "SMA" },
   (bars, inputs) => {
-    const length = Math.max(2, Math.round(inputNumber(inputs, "length", 14)));
-    const method = inputString(inputs, "method", "RMA");
-    const source = inputString(inputs, "source", "close");
-    const signalSmooth = Math.max(1, Math.round(inputNumber(inputs, "signalSmooth", 14)));
-    const signalMethod = inputString(inputs, "signalMethod", "SMA");
+    const length = inputNumber(inputs, "length");
+    const method = inputString(inputs, "method");
+    const source = inputString(inputs, "source");
+    const signalSmooth = inputNumber(inputs, "signalSmooth");
+    const signalMethod = inputString(inputs, "signalMethod");
     const { ursi, signal } = computeUltimateRsi(bars, source, length, method, signalSmooth, signalMethod);
     return {
       series: [
@@ -279,16 +255,15 @@ export const rsi2Descriptor: NativeIndicatorDescriptor = makeNative(
     { key: "exitAverageLength", title: "Exit Average Length", type: "int", defval: 5, min: 1, max: 50 },
     { key: "showMarkers", title: "Setup Markers", type: "bool", defval: true },
   ],
-  { rsiLength: 2, source: "close", overbought: 90, oversold: 10, consecutive: 1, trendFilterLength: 200, exitAverageLength: 5, showMarkers: true },
   (bars, inputs) => {
-    const rsiLength = Math.max(2, Math.round(inputNumber(inputs, "rsiLength", 2)));
-    const source = inputString(inputs, "source", "close");
-    const overbought = inputNumber(inputs, "overbought", 90);
-    const oversold = inputNumber(inputs, "oversold", 10);
-    const consecutive = Math.max(1, Math.round(inputNumber(inputs, "consecutive", 1)));
-    const trendFilterLength = Math.max(10, Math.round(inputNumber(inputs, "trendFilterLength", 200)));
-    const exitAverageLength = Math.max(1, Math.round(inputNumber(inputs, "exitAverageLength", 5)));
-    const showMarkers = inputBool(inputs, "showMarkers", true);
+    const rsiLength = inputNumber(inputs, "rsiLength");
+    const source = inputString(inputs, "source");
+    const overbought = inputNumber(inputs, "overbought");
+    const oversold = inputNumber(inputs, "oversold");
+    const consecutive = inputNumber(inputs, "consecutive");
+    const trendFilterLength = inputNumber(inputs, "trendFilterLength");
+    const exitAverageLength = inputNumber(inputs, "exitAverageLength");
+    const showMarkers = inputBool(inputs, "showMarkers");
     const closes = sourceValues(bars, source);
     const rsiArr = rsi(closes, rsiLength);
     const trendFilter = sma(closes, trendFilterLength);
@@ -384,14 +359,13 @@ export const rmiDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "oversold", title: "Oversold", type: "float", defval: 20, min: 0, max: 50, step: 1 },
     { key: "showMarkers", title: "Zone Exit Markers", type: "bool", defval: false },
   ],
-  { momentumLength: 5, smoothingLength: 14, source: "close", overbought: 80, oversold: 20, showMarkers: false },
   (bars, inputs) => {
-    const momentumLength = Math.max(1, Math.round(inputNumber(inputs, "momentumLength", 5)));
-    const smoothingLength = Math.max(1, Math.round(inputNumber(inputs, "smoothingLength", 14)));
-    const source = inputString(inputs, "source", "close");
-    const overbought = inputNumber(inputs, "overbought", 80);
-    const oversold = inputNumber(inputs, "oversold", 20);
-    const showMarkers = inputBool(inputs, "showMarkers", false);
+    const momentumLength = inputNumber(inputs, "momentumLength");
+    const smoothingLength = inputNumber(inputs, "smoothingLength");
+    const source = inputString(inputs, "source");
+    const overbought = inputNumber(inputs, "overbought");
+    const oversold = inputNumber(inputs, "oversold");
+    const showMarkers = inputBool(inputs, "showMarkers");
     const values = computeRmi(bars, source, momentumLength, smoothingLength);
     const markers: MarkerPoint[] = [];
     if (showMarkers) {
@@ -515,13 +489,12 @@ export const qqeWeightedDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "weight", title: "Weight", type: "float", defval: 2, min: 1, max: 10, step: 0.1 },
     { key: "source", title: "Source", type: "string", defval: "close", options: ["close", "hl2", "hlc3", "ohlc4"] },
   ],
-  { length: 14, factor: 4.236, smooth: 5, weight: 2, source: "close" },
   (bars, inputs) => {
-    const length = Math.max(2, Math.round(inputNumber(inputs, "length", 14)));
-    const factor = Math.max(0.5, inputNumber(inputs, "factor", 4.236));
-    const smooth = Math.max(1, Math.round(inputNumber(inputs, "smooth", 5)));
-    const weight = Math.max(1, inputNumber(inputs, "weight", 2));
-    const source = inputString(inputs, "source", "close");
+    const length = inputNumber(inputs, "length");
+    const factor = inputNumber(inputs, "factor");
+    const smooth = inputNumber(inputs, "smooth");
+    const weight = inputNumber(inputs, "weight");
+    const source = inputString(inputs, "source");
     const { rsi: rsiArr, ts } = computeQqeWeighted(bars, source, length, factor, smooth, weight);
     const tsBull: Array<number | null> = new Array(bars.length).fill(null);
     const tsBear: Array<number | null> = new Array(bars.length).fill(null);
@@ -588,12 +561,11 @@ export const centerOfGravityDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "centerOnZero", title: "Center on Zero", type: "bool", defval: true },
     { key: "showMarkers", title: "Trigger Cross Markers", type: "bool", defval: false },
   ],
-  { length: 10, source: "hl2", centerOnZero: true, showMarkers: false },
   (bars, inputs) => {
-    const length = Math.max(2, Math.round(inputNumber(inputs, "length", 10)));
-    const source = inputString(inputs, "source", "hl2");
-    const centerOnZero = inputBool(inputs, "centerOnZero", true);
-    const showMarkers = inputBool(inputs, "showMarkers", false);
+    const length = inputNumber(inputs, "length");
+    const source = inputString(inputs, "source");
+    const centerOnZero = inputBool(inputs, "centerOnZero");
+    const showMarkers = inputBool(inputs, "showMarkers");
     const { cg, trigger } = computeCenterOfGravity(bars, source, length, centerOnZero);
     const markers: MarkerPoint[] = [];
     if (showMarkers) {
@@ -674,17 +646,16 @@ export const inverseFisherDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "lower", title: "Lower Threshold", type: "float", defval: -0.5, min: -0.95, max: -0.1, step: 0.05 },
     { key: "showMarkers", title: "Trigger Markers", type: "bool", defval: false },
   ],
-  { base: "RSI", length: 5, source: "close", smiSmoothing: 3, scale: 0.1, smoothing: 9, upper: 0.5, lower: -0.5, showMarkers: false },
   (bars, inputs) => {
-    const base = inputString(inputs, "base", "RSI");
-    const length = Math.max(2, Math.round(inputNumber(inputs, "length", 5)));
-    const source = inputString(inputs, "source", "close");
-    const smiSmoothing = Math.max(1, Math.round(inputNumber(inputs, "smiSmoothing", 3)));
-    const scale = clamp(inputNumber(inputs, "scale", 0.1), 0.01, 1);
-    const smoothing = Math.max(1, Math.round(inputNumber(inputs, "smoothing", 9)));
-    const upper = inputNumber(inputs, "upper", 0.5);
-    const lower = inputNumber(inputs, "lower", -0.5);
-    const showMarkers = inputBool(inputs, "showMarkers", false);
+    const base = inputString(inputs, "base");
+    const length = inputNumber(inputs, "length");
+    const source = inputString(inputs, "source");
+    const smiSmoothing = inputNumber(inputs, "smiSmoothing");
+    const scale = inputNumber(inputs, "scale");
+    const smoothing = inputNumber(inputs, "smoothing");
+    const upper = inputNumber(inputs, "upper");
+    const lower = inputNumber(inputs, "lower");
+    const showMarkers = inputBool(inputs, "showMarkers");
     const values = computeInverseFisher(bars, base, source, length, smiSmoothing, scale, smoothing);
     const markers: MarkerPoint[] = [];
     if (showMarkers) {
@@ -753,13 +724,12 @@ export const zeroLagMacdDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "signalLength", title: "Signal Length", type: "int", defval: 9, min: 1, max: 100 },
     { key: "delagSignal", title: "De-lag Signal Line", type: "bool", defval: true },
   ],
-  { source: "close", fastLength: 12, slowLength: 26, signalLength: 9, delagSignal: true },
   (bars, inputs) => {
-    const source = inputString(inputs, "source", "close");
-    const fastLength = Math.max(1, Math.round(inputNumber(inputs, "fastLength", 12)));
-    const slowLength = Math.max(2, Math.round(inputNumber(inputs, "slowLength", 26)));
-    const signalLength = Math.max(1, Math.round(inputNumber(inputs, "signalLength", 9)));
-    const delagSignal = inputBool(inputs, "delagSignal", true);
+    const source = inputString(inputs, "source");
+    const fastLength = inputNumber(inputs, "fastLength");
+    const slowLength = inputNumber(inputs, "slowLength");
+    const signalLength = inputNumber(inputs, "signalLength");
+    const delagSignal = inputBool(inputs, "delagSignal");
     const { macd, signal, hist } = computeZeroLagMacd(bars, source, fastLength, slowLength, signalLength, delagSignal);
     const histPos = hist.map((value) => (value >= 0 ? value : null));
     const histNeg = hist.map((value) => (value < 0 ? value : null));
@@ -818,17 +788,16 @@ export const macdVDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "neutralHigh", title: "Neutral Zone +", type: "float", defval: 50, min: 5, max: 200, step: 5 },
     { key: "neutralLow", title: "Neutral Zone -", type: "float", defval: -50, min: -200, max: -5, step: 5 },
   ],
-  { source: "close", fastLength: 12, slowLength: 26, atrLength: 26, signalLength: 9, overbought: 150, oversold: -150, neutralHigh: 50, neutralLow: -50 },
   (bars, inputs) => {
-    const source = inputString(inputs, "source", "close");
-    const fastLength = Math.max(1, Math.round(inputNumber(inputs, "fastLength", 12)));
-    const slowLength = Math.max(2, Math.round(inputNumber(inputs, "slowLength", 26)));
-    const atrLength = Math.max(2, Math.round(inputNumber(inputs, "atrLength", 26)));
-    const signalLength = Math.max(1, Math.round(inputNumber(inputs, "signalLength", 9)));
-    const overbought = inputNumber(inputs, "overbought", 150);
-    const oversold = inputNumber(inputs, "oversold", -150);
-    const neutralHigh = inputNumber(inputs, "neutralHigh", 50);
-    const neutralLow = inputNumber(inputs, "neutralLow", -50);
+    const source = inputString(inputs, "source");
+    const fastLength = inputNumber(inputs, "fastLength");
+    const slowLength = inputNumber(inputs, "slowLength");
+    const atrLength = inputNumber(inputs, "atrLength");
+    const signalLength = inputNumber(inputs, "signalLength");
+    const overbought = inputNumber(inputs, "overbought");
+    const oversold = inputNumber(inputs, "oversold");
+    const neutralHigh = inputNumber(inputs, "neutralHigh");
+    const neutralLow = inputNumber(inputs, "neutralLow");
     const { macdv, signal, hist } = computeMacdV(bars, source, fastLength, slowLength, atrLength, signalLength);
     const histPos = hist.map((value) => (value != null && value >= 0 ? value : null));
     const histNeg = hist.map((value) => (value != null && value < 0 ? value : null));
@@ -869,16 +838,15 @@ export const tdiDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "overbought", title: "Overbought", type: "float", defval: 68, min: 50, max: 100, step: 1 },
     { key: "oversold", title: "Oversold", type: "float", defval: 32, min: 0, max: 50, step: 1 },
   ],
-  { rsiLength: 13, source: "close", priceLineLength: 2, signalLineLength: 7, bandsLength: 34, bandsMultiplier: 1.6185, overbought: 68, oversold: 32 },
   (bars, inputs) => {
-    const rsiLength = Math.max(2, Math.round(inputNumber(inputs, "rsiLength", 13)));
-    const source = inputString(inputs, "source", "close");
-    const priceLineLength = Math.max(1, Math.round(inputNumber(inputs, "priceLineLength", 2)));
-    const signalLineLength = Math.max(1, Math.round(inputNumber(inputs, "signalLineLength", 7)));
-    const bandsLength = Math.max(2, Math.round(inputNumber(inputs, "bandsLength", 34)));
-    const bandsMultiplier = Math.max(0.5, inputNumber(inputs, "bandsMultiplier", 1.6185));
-    const overbought = inputNumber(inputs, "overbought", 68);
-    const oversold = inputNumber(inputs, "oversold", 32);
+    const rsiLength = inputNumber(inputs, "rsiLength");
+    const source = inputString(inputs, "source");
+    const priceLineLength = inputNumber(inputs, "priceLineLength");
+    const signalLineLength = inputNumber(inputs, "signalLineLength");
+    const bandsLength = inputNumber(inputs, "bandsLength");
+    const bandsMultiplier = inputNumber(inputs, "bandsMultiplier");
+    const overbought = inputNumber(inputs, "overbought");
+    const oversold = inputNumber(inputs, "oversold");
     const src = sourceValues(bars, source);
     const rsiArr = rsi(src, rsiLength);
     const tdiPrice = smaNullable(rsiArr, priceLineLength);
@@ -949,13 +917,12 @@ export const prettyGoodDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "upper", title: "Upper Threshold", type: "float", defval: 3, min: 0.5, max: 10, step: 0.5 },
     { key: "lower", title: "Lower Threshold", type: "float", defval: -3, min: -10, max: -0.5, step: 0.5 },
   ],
-  { length: 89, source: "close", trSmoothing: "EMA", upper: 3, lower: -3 },
   (bars, inputs) => {
-    const length = Math.max(2, Math.round(inputNumber(inputs, "length", 89)));
-    const source = inputString(inputs, "source", "close");
-    const trSmoothing = inputString(inputs, "trSmoothing", "EMA");
-    const upper = inputNumber(inputs, "upper", 3);
-    const lower = inputNumber(inputs, "lower", -3);
+    const length = inputNumber(inputs, "length");
+    const source = inputString(inputs, "source");
+    const trSmoothing = inputString(inputs, "trSmoothing");
+    const upper = inputNumber(inputs, "upper");
+    const lower = inputNumber(inputs, "lower");
     const values = computePrettyGood(bars, source, length, trSmoothing);
     return {
       series: [lineSeries("pgo", "PGO", pointsFrom(bars, values), ICE, { width: 2 })],
@@ -982,18 +949,3 @@ export const LUX_MOMENTUM_INDICATORS: NativeIndicatorDescriptor[] = [
   tdiDescriptor,
   prettyGoodDescriptor,
 ];
-
-export const LUX_MOMENTUM_CATALOG = [
-  { id: "lux-wave-trend", name: "Wave Trend Oscillator", type: "lux.wave-trend", family: "Momentum" },
-  { id: "lux-ultimate-rsi", name: "Ultimate RSI", type: "lux.ultimate-rsi", family: "Momentum" },
-  { id: "lux-rsi-2", name: "RSI-2", type: "lux.rsi-2", family: "Momentum" },
-  { id: "lux-rmi", name: "Relative Momentum Index", type: "lux.relative-momentum-index", family: "Momentum" },
-  { id: "lux-qqe-weighted", name: "QQE Weighted Oscillator", type: "lux.qqe-weighted", family: "Momentum" },
-  { id: "lux-cog", name: "Center of Gravity", type: "lux.center-of-gravity", family: "Momentum" },
-  { id: "lux-inverse-fisher", name: "Inverse Fisher Transform", type: "lux.inverse-fisher", family: "Momentum" },
-  { id: "lux-zero-lag-macd", name: "Zero-lag MACD", type: "lux.zero-lag-macd", family: "Momentum" },
-  { id: "lux-macd-v", name: "MACD-V", type: "lux.macd-v", family: "Momentum" },
-  { id: "lux-tdi", name: "Traders Dynamic Index", type: "lux.traders-dynamic-index", family: "Momentum" },
-  { id: "lux-pgo", name: "Pretty Good Oscillator", type: "lux.pretty-good-oscillator", family: "Momentum" },
-];
-

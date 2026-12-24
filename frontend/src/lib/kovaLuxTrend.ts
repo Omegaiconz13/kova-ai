@@ -13,8 +13,10 @@ import {
   ICE_FILL,
   RED,
   atr,
+  cci,
   clamp,
   ema,
+  emaNum,
   highest,
   inputBool,
   inputNumber,
@@ -28,10 +30,6 @@ import {
   sma,
   sourceValues,
 } from "./kovaLuxMath";
-
-function emaNum(values: readonly number[], period: number): number[] {
-  return ema(values, period).map((value) => value ?? 0);
-}
 
 // ── 1. Halftrend ────────────────────────────────────────────────────────────
 
@@ -152,11 +150,10 @@ export const halftrendDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "channelDeviation", title: "Channel Deviation", type: "float", defval: 2, min: 0.1, max: 10, step: 0.1 },
     { key: "atrLength", title: "ATR Length", type: "int", defval: 100, min: 10, max: 500 },
   ],
-  { amplitude: 2, channelDeviation: 2, atrLength: 100 },
   (bars, inputs) => {
-    const amplitude = Math.max(1, Math.round(inputNumber(inputs, "amplitude", 2)));
-    const channelDeviation = Math.max(0.1, inputNumber(inputs, "channelDeviation", 2));
-    const atrLength = Math.max(10, Math.round(inputNumber(inputs, "atrLength", 100)));
+    const amplitude = inputNumber(inputs, "amplitude");
+    const channelDeviation = inputNumber(inputs, "channelDeviation");
+    const atrLength = inputNumber(inputs, "atrLength");
     const result = computeHalftrend(bars, amplitude, channelDeviation, atrLength);
     const series = [
       lineSeries("halftrend-up", "Halftrend Up", pointsFrom(bars, result.up), GREEN, { width: 2, overlay: true }),
@@ -254,11 +251,10 @@ export const gannHiLoDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "averageType", title: "Average Type", type: "string", defval: "SMA", options: ["SMA", "EMA", "VWMA"] },
     { key: "showMarkers", title: "Flip Markers", type: "bool", defval: true },
   ],
-  { length: 3, averageType: "SMA", showMarkers: true },
   (bars, inputs) => {
-    const length = Math.max(1, Math.round(inputNumber(inputs, "length", 3)));
-    const averageType = inputString(inputs, "averageType", "SMA");
-    const showMarkers = inputBool(inputs, "showMarkers", true);
+    const length = inputNumber(inputs, "length");
+    const averageType = inputString(inputs, "averageType");
+    const showMarkers = inputBool(inputs, "showMarkers");
     const result = computeGannHiLo(bars, length, averageType);
     const series = [
       lineSeries("gann-hilo-up", "HiLo Up", pointsFrom(bars, result.up), GREEN, { width: 2, overlay: true }),
@@ -282,7 +278,7 @@ export function computeTrendMagic(
   const n = bars.length;
   const highs = bars.map((bar) => bar.high);
   const lows = bars.map((bar) => bar.low);
-  const cciArr = cciSeries(bars, cciLength, cciSource);
+  const cciArr = cci(bars, cciLength, cciSource);
   const atrArr = atr(bars, atrLength);
   const up: Array<number | null> = new Array(n).fill(null);
   const down: Array<number | null> = new Array(n).fill(null);
@@ -317,22 +313,6 @@ export function computeTrendMagic(
   return { up, down, markers };
 }
 
-function cciSeries(bars: readonly OHLCV[], period: number, source: string): Array<number | null> {
-  const p = Math.max(2, Math.round(period));
-  const tp = sourceValues(bars, source);
-  const basis = sma(tp, p);
-  const out: Array<number | null> = new Array(bars.length).fill(null);
-  for (let i = p - 1; i < bars.length; i += 1) {
-    const mean = basis[i];
-    if (mean == null) continue;
-    let dev = 0;
-    for (let j = i - p + 1; j <= i; j += 1) dev += Math.abs(tp[j]! - mean);
-    dev /= p;
-    out[i] = dev === 0 ? 0 : (tp[i]! - mean) / (0.015 * dev);
-  }
-  return out;
-}
-
 export const trendMagicDescriptor: NativeIndicatorDescriptor = makeNative(
   "lux.trend-magic",
   "Trend Magic (LuxAlgo)",
@@ -345,12 +325,11 @@ export const trendMagicDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "atrLength", title: "ATR Length", type: "int", defval: 5, min: 1, max: 100 },
     { key: "atrMult", title: "ATR Multiplier", type: "float", defval: 1, min: 0.1, max: 10, step: 0.1 },
   ],
-  { cciLength: 20, cciSource: "hlc3", atrLength: 5, atrMult: 1 },
   (bars, inputs) => {
-    const cciLength = Math.max(2, Math.round(inputNumber(inputs, "cciLength", 20)));
-    const cciSource = inputString(inputs, "cciSource", "hlc3");
-    const atrLength = Math.max(1, Math.round(inputNumber(inputs, "atrLength", 5)));
-    const atrMult = Math.max(0.1, inputNumber(inputs, "atrMult", 1));
+    const cciLength = inputNumber(inputs, "cciLength");
+    const cciSource = inputString(inputs, "cciSource");
+    const atrLength = inputNumber(inputs, "atrLength");
+    const atrMult = inputNumber(inputs, "atrMult");
     const result = computeTrendMagic(bars, cciLength, cciSource, atrLength, atrMult);
     const series = [
       lineSeries("trend-magic-up", "Trend Magic Up", pointsFrom(bars, result.up), GREEN, { width: 2, overlay: true }),
@@ -436,12 +415,11 @@ export const framaDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "flatThreshold", title: "Flat Threshold", type: "float", defval: 0.05, min: 0, max: 1, step: 0.01 },
     { key: "atrLength", title: "ATR Normalization Length", type: "int", defval: 14, min: 2, max: 100 },
   ],
-  { source: "hl2", window: 16, flatThreshold: 0.05, atrLength: 14 },
   (bars, inputs) => {
-    const source = inputString(inputs, "source", "hl2");
-    const window = Math.max(4, Math.round(inputNumber(inputs, "window", 16)));
-    const flatThreshold = inputNumber(inputs, "flatThreshold", 0.05);
-    const atrLength = Math.max(2, Math.round(inputNumber(inputs, "atrLength", 14)));
+    const source = inputString(inputs, "source");
+    const window = inputNumber(inputs, "window");
+    const flatThreshold = inputNumber(inputs, "flatThreshold");
+    const atrLength = inputNumber(inputs, "atrLength");
     const result = computeFrama(bars, source, window, flatThreshold, atrLength);
     const bull = result.values.map((value, i) => (result.regime[i] === 1 ? value : null));
     const bear = result.values.map((value, i) => (result.regime[i] === -1 ? value : null));
@@ -490,13 +468,12 @@ export const t3Descriptor: NativeIndicatorDescriptor = makeNative(
     { key: "showFast", title: "Fast T3", type: "bool", defval: false },
     { key: "fastLength", title: "Fast T3 Length", type: "int", defval: 5, min: 1, max: 100 },
   ],
-  { source: "close", length: 14, volumeFactor: 0.7, showFast: false, fastLength: 5 },
   (bars, inputs) => {
-    const source = inputString(inputs, "source", "close");
-    const length = Math.max(1, Math.round(inputNumber(inputs, "length", 14)));
-    const volumeFactor = clamp(inputNumber(inputs, "volumeFactor", 0.7), 0, 1);
-    const showFast = inputBool(inputs, "showFast", false);
-    const fastLength = Math.max(1, Math.round(inputNumber(inputs, "fastLength", 5)));
+    const source = inputString(inputs, "source");
+    const length = inputNumber(inputs, "length");
+    const volumeFactor = inputNumber(inputs, "volumeFactor");
+    const showFast = inputBool(inputs, "showFast");
+    const fastLength = inputNumber(inputs, "fastLength");
     const src = sourceValues(bars, source);
     const series = [lineSeries("t3", "T3", pointsFrom(bars, computeT3(src, length, volumeFactor)), ICE, { width: 2, overlay: true })];
     if (showFast) {
@@ -521,12 +498,11 @@ export const coralTrendDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "constantD", title: "Constant D", type: "float", defval: 0.4, min: 0, max: 1, step: 0.05 },
     { key: "showFlips", title: "Flip Markers", type: "bool", defval: true },
   ],
-  { source: "close", period: 21, constantD: 0.4, showFlips: true },
   (bars, inputs) => {
-    const source = inputString(inputs, "source", "close");
-    const period = Math.max(1, Math.round(inputNumber(inputs, "period", 21)));
-    const constantD = clamp(inputNumber(inputs, "constantD", 0.4), 0, 1);
-    const showFlips = inputBool(inputs, "showFlips", true);
+    const source = inputString(inputs, "source");
+    const period = inputNumber(inputs, "period");
+    const constantD = inputNumber(inputs, "constantD");
+    const showFlips = inputBool(inputs, "showFlips");
     const src = sourceValues(bars, source);
     const coral = computeT3(src, period, constantD);
     const up: Array<number | null> = new Array(bars.length).fill(null);
@@ -612,11 +588,10 @@ export const superSmootherDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "cutoff", title: "Cutoff Period", type: "int", defval: 10, min: 2, max: 200 },
     { key: "poles", title: "Poles", type: "int", defval: 2, min: 2, max: 3, step: 1 },
   ],
-  { source: "close", cutoff: 10, poles: 2 },
   (bars, inputs) => {
-    const source = inputString(inputs, "source", "close");
-    const cutoff = Math.max(2, Math.round(inputNumber(inputs, "cutoff", 10)));
-    const poles = Math.max(2, Math.min(3, Math.round(inputNumber(inputs, "poles", 2))));
+    const source = inputString(inputs, "source");
+    const cutoff = inputNumber(inputs, "cutoff");
+    const poles = inputNumber(inputs, "poles");
     const src = sourceValues(bars, source);
     const values = computeSuperSmoother(src, cutoff, poles);
     const up: Array<number | null> = new Array(bars.length).fill(null);
@@ -677,12 +652,11 @@ export const polynomialRegressionBandDescriptor: NativeIndicatorDescriptor = mak
     { key: "degree", title: "Degree", type: "int", defval: 2, min: 1, max: 4 },
     { key: "bandMult", title: "Band Multiplier", type: "float", defval: 2, min: 0.5, max: 5, step: 0.1 },
   ],
-  { source: "close", length: 100, degree: 2, bandMult: 2 },
   (bars, inputs) => {
-    const source = inputString(inputs, "source", "close");
-    const length = Math.max(10, Math.round(inputNumber(inputs, "length", 100)));
-    const degree = Math.max(1, Math.min(4, Math.round(inputNumber(inputs, "degree", 2))));
-    const bandMult = Math.max(0.5, inputNumber(inputs, "bandMult", 2));
+    const source = inputString(inputs, "source");
+    const length = inputNumber(inputs, "length");
+    const degree = inputNumber(inputs, "degree");
+    const bandMult = inputNumber(inputs, "bandMult");
     const src = sourceValues(bars, source);
     const result = computePolynomialRegressionBand(src, length, degree, bandMult);
     const markers: MarkerPoint[] = [];
@@ -720,15 +694,3 @@ export const LUX_TREND_INDICATORS: NativeIndicatorDescriptor[] = [
   superSmootherDescriptor,
   polynomialRegressionBandDescriptor,
 ];
-
-export const LUX_TREND_CATALOG = [
-  { id: "lux-halftrend", name: "Halftrend", type: "lux.halftrend", family: "Trend" },
-  { id: "lux-gann-hilo", name: "Gann HiLo Activator", type: "lux.gann-hilo", family: "Trend" },
-  { id: "lux-trend-magic", name: "Trend Magic", type: "lux.trend-magic", family: "Trend" },
-  { id: "lux-frama", name: "FRAMA", type: "lux.frama", family: "Trend" },
-  { id: "lux-t3", name: "T3", type: "lux.t3", family: "Trend" },
-  { id: "lux-coral-trend", name: "Coral Trend", type: "lux.coral-trend", family: "Trend" },
-  { id: "lux-supersmoother", name: "Ehlers SuperSmoother", type: "lux.supersmoother", family: "Trend" },
-  { id: "lux-poly-reg-band", name: "Polynomial Regression Band", type: "lux.polynomial-regression-band", family: "Trend" },
-];
-

@@ -18,7 +18,11 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-/** Keep valid OHLC bars in chronological order. */
+/**
+ * Keep valid OHLC bars in chronological order. Call this once at the boundary
+ * (chart bar adapter, accessibility layer) — every range/zoom helper below
+ * takes already-normalized bars.
+ */
 export function normalizeBars(bars: readonly ChartBar[]): ChartBar[] {
   return bars
     .filter(
@@ -40,13 +44,12 @@ export function visibleBars(
   range: TimeRange | null,
   maxBars = MAX_VISIBLE_CANDLES,
 ): ChartBar[] {
-  const sorted = normalizeBars(bars);
-  if (sorted.length === 0) return [];
+  if (bars.length === 0) return [];
   if (!range || !isFiniteNumber(range.from) || !isFiniteNumber(range.to) || range.to <= range.from) {
-    return sorted.slice(-maxBars);
+    return bars.slice(-maxBars);
   }
-  const inRange = sorted.filter((bar) => bar.time >= range.from && bar.time <= range.to);
-  if (inRange.length === 0) return sorted.slice(-maxBars);
+  const inRange = bars.filter((bar) => bar.time >= range.from && bar.time <= range.to);
+  if (inRange.length === 0) return bars.slice(-maxBars);
   return inRange.slice(-maxBars);
 }
 
@@ -55,9 +58,8 @@ export function resetRange(
   bars: readonly ChartBar[],
   maxBars = MAX_VISIBLE_CANDLES,
 ): TimeRange | null {
-  const sorted = normalizeBars(bars);
-  if (sorted.length === 0) return null;
-  const kept = sorted.slice(-maxBars);
+  if (bars.length === 0) return null;
+  const kept = bars.slice(-maxBars);
   return { from: kept[0].time, to: kept[kept.length - 1].time };
 }
 
@@ -70,13 +72,12 @@ export function clampVisibleRange(
   range: TimeRange | null,
   maxBars = MAX_VISIBLE_CANDLES,
 ): TimeRange | null {
-  const sorted = normalizeBars(bars);
-  if (sorted.length === 0) return null;
+  if (bars.length === 0) return null;
   if (!range || !isFiniteNumber(range.from) || !isFiniteNumber(range.to) || range.to <= range.from) {
-    return resetRange(sorted, maxBars);
+    return resetRange(bars, maxBars);
   }
-  const inRange = sorted.filter((bar) => bar.time >= range.from && bar.time <= range.to);
-  if (inRange.length === 0) return resetRange(sorted, maxBars);
+  const inRange = bars.filter((bar) => bar.time >= range.from && bar.time <= range.to);
+  if (inRange.length === 0) return resetRange(bars, maxBars);
   if (inRange.length <= maxBars) return range;
   const kept = inRange.slice(-maxBars);
   return { from: kept[0].time, to: range.to };
@@ -92,20 +93,19 @@ export function zoomRange(
   factor: number,
   maxBars = MAX_VISIBLE_CANDLES,
 ): TimeRange | null {
-  const sorted = normalizeBars(bars);
-  if (sorted.length === 0) return null;
-  if (!isFiniteNumber(factor) || factor <= 0) return clampVisibleRange(sorted, current, maxBars);
-  const base = clampVisibleRange(sorted, current, maxBars) ?? resetRange(sorted, maxBars);
+  if (bars.length === 0) return null;
+  if (!isFiniteNumber(factor) || factor <= 0) return clampVisibleRange(bars, current, maxBars);
+  const base = clampVisibleRange(bars, current, maxBars) ?? resetRange(bars, maxBars);
   if (!base) return null;
-  const inRange = sorted.filter((bar) => bar.time >= base.from && bar.time <= base.to);
-  if (inRange.length < 2) return resetRange(sorted, maxBars);
+  const inRange = bars.filter((bar) => bar.time >= base.from && bar.time <= base.to);
+  if (inRange.length < 2) return resetRange(bars, maxBars);
   const currentCount = inRange.length;
   const minCount = Math.min(5, currentCount);
   const nextCount = Math.max(minCount, Math.min(maxBars, Math.round(currentCount * factor)));
-  if (nextCount >= sorted.length) return resetRange(sorted, maxBars);
-  const endIndex = sorted.findIndex((bar) => bar.time === inRange[inRange.length - 1].time);
+  if (nextCount >= bars.length) return resetRange(bars, maxBars);
+  const endIndex = bars.findIndex((bar) => bar.time === inRange[inRange.length - 1].time);
   const startIndex = Math.max(0, endIndex - nextCount + 1);
-  const kept = sorted.slice(startIndex, endIndex + 1);
+  const kept = bars.slice(startIndex, endIndex + 1);
   return { from: kept[0].time, to: kept[kept.length - 1].time };
 }
 

@@ -19,189 +19,39 @@ import {
   type InputSchema,
   type InputValue,
   type MarkerPoint,
-  type NativeIndicator,
-  type NativeIndicatorContext,
-  type NativeIndicatorDescriptor,
-  type NativeIndicatorOutput,
   type OHLCV,
   type RendererLayerArgs,
-  type SeriesPoint,
-  type SeriesSpec,
 } from "@luxalgo/vela/plugin";
 import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
 import { LUX_INDICATORS } from "@/lib/kovaLuxIndicators";
+import {
+  AMBER,
+  GREEN,
+  ICE,
+  RED,
+  VIOLET,
+  ema,
+  inputBool,
+  inputNumber,
+  lineSeries,
+  makeBox,
+  makeNative,
+  markersSeries,
+  num,
+  pointsFrom,
+  rsi,
+  sessionDayKey,
+  sma,
+} from "@/lib/nativeIndicatorKit";
 
-const GREEN = "#22C55E";
-const RED = "#E50914";
-const ICE = "#38BDF8";
-const AMBER = "#F59E0B";
-const VIOLET = "#A78BFA";
+export { ema, rsi as rsiSeries, sessionDayKey, sma };
 
 let registered = false;
-
-function num(value: unknown, fallback = 0): number {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
 
 function finiteNumber(value: unknown): number | null {
   if (value == null || value === "") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
-}
-
-function inputNumber(inputs: Record<string, InputValue>, key: string, fallback: number): number {
-  return num(inputs[key], fallback);
-}
-
-function inputBool(inputs: Record<string, InputValue>, key: string, fallback: boolean): boolean {
-  const value = inputs[key];
-  return typeof value === "boolean" ? value : fallback;
-}
-
-export function sma(values: number[], period: number): Array<number | null> {
-  const out: Array<number | null> = new Array(values.length).fill(null);
-  let sum = 0;
-  for (let i = 0; i < values.length; i += 1) {
-    sum += values[i]!;
-    if (i >= period) sum -= values[i - period]!;
-    if (i >= period - 1) out[i] = sum / period;
-  }
-  return out;
-}
-
-export function ema(values: number[], period: number): Array<number | null> {
-  const out: Array<number | null> = new Array(values.length).fill(null);
-  if (!values.length) return out;
-  const k = 2 / (period + 1);
-  let prev = values[0]!;
-  out[0] = prev;
-  for (let i = 1; i < values.length; i += 1) {
-    prev = values[i]! * k + prev * (1 - k);
-    out[i] = prev;
-  }
-  return out;
-}
-
-export function rsiSeries(closes: number[], period: number): Array<number | null> {
-  const out: Array<number | null> = new Array(closes.length).fill(null);
-  if (closes.length <= period) return out;
-  let gain = 0;
-  let loss = 0;
-  for (let i = 1; i <= period; i += 1) {
-    const delta = closes[i]! - closes[i - 1]!;
-    gain += Math.max(delta, 0);
-    loss += Math.max(-delta, 0);
-  }
-  let avgGain = gain / period;
-  let avgLoss = loss / period;
-  out[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
-  for (let i = period + 1; i < closes.length; i += 1) {
-    const delta = closes[i]! - closes[i - 1]!;
-    avgGain = (avgGain * (period - 1) + Math.max(delta, 0)) / period;
-    avgLoss = (avgLoss * (period - 1) + Math.max(-delta, 0)) / period;
-    out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
-  }
-  return out;
-}
-
-function lineSeries(
-  id: string,
-  title: string,
-  points: SeriesPoint[],
-  color: string,
-  options: { width?: number; lineStyle?: "solid" | "dashed" | "dotted"; kind?: "line" | "histogram" | "columns" | "step" | "area"; base?: number; overlay?: boolean } = {},
-): SeriesSpec {
-  return {
-    id,
-    title,
-    paneId: "",
-    kind: options.kind ?? "line",
-    points,
-    style: {
-      color,
-      width: options.width ?? 1,
-      lineStyle: options.lineStyle ?? "solid",
-      ...(options.base != null ? { base: options.base } : {}),
-    },
-    ...(options.overlay ? { overlay: true } : {}),
-  };
-}
-
-function markersSeries(id: string, title: string, markers: MarkerPoint[], overlay = true): SeriesSpec {
-  return { id, title, paneId: "", kind: "markers", markers, ...(overlay ? { overlay: true } : {}) };
-}
-
-function pointsFrom(bars: readonly OHLCV[], values: Array<number | null>): SeriesPoint[] {
-  return bars.map((bar, index) => ({ time: bar.time, value: values[index] ?? null }));
-}
-
-function makeNative(
-  type: string,
-  title: string,
-  shortTitle: string,
-  paneHint: "price" | "new",
-  overlay: boolean,
-  inputsSchema: InputSchema[],
-  defaultInputs: Record<string, InputValue>,
-  compute: (bars: readonly OHLCV[], inputs: Record<string, InputValue>, meta: unknown) => NativeIndicatorOutput,
-  loadMeta?: (ctx: NativeIndicatorContext) => Promise<unknown>,
-): NativeIndicatorDescriptor {
-  return {
-    type,
-    title,
-    shortTitle,
-    paneHint,
-    overlay,
-    inputsSchema: () => inputsSchema,
-    defaultInputs: () => ({ ...defaultInputs }),
-    create: (): NativeIndicator => {
-      let ctx: NativeIndicatorContext | null = null;
-      let inputs: Record<string, InputValue> = { ...defaultInputs };
-      let meta: unknown = null;
-      let metaRequest = 0;
-      const emit = () => {
-        if (!ctx) return;
-        const bars = ctx.bars();
-        if (!bars.length) return;
-        ctx.emit(compute(bars, inputs, meta));
-      };
-      return {
-        start(context, initialInputs) {
-          ctx = context;
-          inputs = { ...defaultInputs, ...initialInputs };
-          meta = null;
-          emit();
-          if (loadMeta) {
-            const current = context;
-            const request = ++metaRequest;
-            void loadMeta(current)
-              .then((value) => {
-                if (ctx !== current || request !== metaRequest) return;
-                meta = value;
-                emit();
-              })
-              .catch(() => {});
-          }
-        },
-        onBars() {
-          emit();
-        },
-        onViewport() {},
-        setInputs(nextInputs) {
-          inputs = { ...defaultInputs, ...nextInputs };
-          emit();
-        },
-        suspend() {},
-        resume() {
-          emit();
-        },
-        stop() {
-          ctx = null;
-        },
-      };
-    },
-  };
 }
 
 // ── Chart types: Hollow Candles and Renko ───────────────────────────────────
@@ -410,11 +260,10 @@ const kdjDescriptor = makeNative(
     { key: "kSmooth", title: "K Smooth", type: "int", defval: 3, min: 1, max: 20 },
     { key: "dSmooth", title: "D Smooth", type: "int", defval: 3, min: 1, max: 20 },
   ],
-  { length: 9, kSmooth: 3, dSmooth: 3 },
   (bars, inputs) => {
-    const length = Math.max(2, Math.round(inputNumber(inputs, "length", 9)));
-    const kSmooth = Math.max(1, Math.round(inputNumber(inputs, "kSmooth", 3)));
-    const dSmooth = Math.max(1, Math.round(inputNumber(inputs, "dSmooth", 3)));
+    const length = inputNumber(inputs, "length");
+    const kSmooth = inputNumber(inputs, "kSmooth");
+    const dSmooth = inputNumber(inputs, "dSmooth");
     const kValues: Array<number | null> = new Array(bars.length).fill(null);
     const dValues: Array<number | null> = new Array(bars.length).fill(null);
     const jValues: Array<number | null> = new Array(bars.length).fill(null);
@@ -446,8 +295,7 @@ const kdjDescriptor = makeNative(
         { id: "kdj-20", paneId: "", price: 20, color: "rgba(34,197,94,0.45)", lineStyle: "dashed", width: 1, title: "20" },
       ],
     };
-  },
-);
+  });
 
 const amoDescriptor = makeNative(
   "amo",
@@ -458,9 +306,8 @@ const amoDescriptor = makeNative(
   [
     { key: "maLength", title: "MA Length", type: "int", defval: 5, min: 1, max: 60 },
   ],
-  { maLength: 5 },
   (bars, inputs) => {
-    const maLength = Math.max(1, Math.round(inputNumber(inputs, "maLength", 5)));
+    const maLength = inputNumber(inputs, "maLength");
     const amounts = bars.map((bar) => ((bar.high + bar.low + bar.close) / 3) * (bar.volume ?? 0));
     const ma = sma(amounts, maLength);
     const points = bars.map((bar, index) => ({ time: bar.time, value: amounts[index] ?? 0 }));
@@ -471,8 +318,7 @@ const amoDescriptor = makeNative(
         lineSeries("amo-ma", `AMO MA${maLength}`, maPoints, AMBER, { width: 1 }),
       ],
     };
-  },
-);
+  });
 
 const smcDescriptor = makeNative(
   "smc",
@@ -485,11 +331,10 @@ const smcDescriptor = makeNative(
     { key: "showFvg", title: "Show FVG", type: "bool", defval: true },
     { key: "showOb", title: "Show Order Blocks", type: "bool", defval: true },
   ],
-  { pivot: 5, showFvg: true, showOb: true },
   (bars, inputs) => {
-    const pivot = Math.max(2, Math.round(inputNumber(inputs, "pivot", 5)));
-    const showFvg = inputBool(inputs, "showFvg", true);
-    const showOb = inputBool(inputs, "showOb", true);
+    const pivot = inputNumber(inputs, "pivot");
+    const showFvg = inputBool(inputs, "showFvg");
+    const showOb = inputBool(inputs, "showOb");
     const markers: MarkerPoint[] = [];
     const boxes: DrawingBox[] = [];
     let lastHigh: { index: number; price: number } | null = null;
@@ -539,8 +384,7 @@ const smcDescriptor = makeNative(
       series: markers.length ? [markersSeries("smc-markers", "SMC", markers, true)] : [],
       boxes: boxes.slice(-40),
     };
-  },
-);
+  });
 
 function findOrderBlock(bars: readonly OHLCV[], breakIndex: number, direction: 1 | -1): { index: number; high: number; low: number } | null {
   for (let i = breakIndex - 1; i >= Math.max(0, breakIndex - 12); i -= 1) {
@@ -553,33 +397,6 @@ function findOrderBlock(bars: readonly OHLCV[], breakIndex: number, direction: 1
   return null;
 }
 
-function makeBox(id: string, left: number, right: number, top: number, bottom: number, bgColor: string, borderColor: string, text: string): DrawingBox {
-  return {
-    id,
-    paneId: "",
-    xloc: "bar_time",
-    left,
-    right: Math.max(right, left + 1),
-    top: Math.max(top, bottom),
-    bottom: Math.min(top, bottom),
-    extend: "none",
-    bgColor,
-    borderColor,
-    borderWidth: 1,
-    borderStyle: "solid",
-    text,
-    textColor: borderColor,
-    textSize: "tiny",
-    hAlign: "left",
-    vAlign: "top",
-    wrap: false,
-    fontFamily: "default",
-    bold: false,
-    italic: false,
-    overlay: true,
-  };
-}
-
 const patternsDescriptor = makeNative(
   "candlestick-patterns",
   "Candlestick Patterns",
@@ -590,10 +407,9 @@ const patternsDescriptor = makeNative(
     { key: "showLabels", title: "Show Labels", type: "bool", defval: true },
     { key: "maxBars", title: "Scan Last Bars", type: "int", defval: 300, min: 30, max: 2000 },
   ],
-  { showLabels: true, maxBars: 300 },
   (bars, inputs) => {
-    const showLabels = inputBool(inputs, "showLabels", true);
-    const maxBars = Math.max(30, Math.round(inputNumber(inputs, "maxBars", 300)));
+    const showLabels = inputBool(inputs, "showLabels");
+    const maxBars = inputNumber(inputs, "maxBars");
     const markers: MarkerPoint[] = [];
     const start = Math.max(0, bars.length - maxBars);
     for (let i = start; i < bars.length; i += 1) {
@@ -631,8 +447,7 @@ const patternsDescriptor = makeNative(
       }
     }
     return { series: markers.length ? [markersSeries("patterns", "Patterns", markers, true)] : [] };
-  },
-);
+  });
 
 function prev2Bull(bar: OHLCV): boolean {
   return bar.close >= bar.open;
@@ -648,17 +463,16 @@ const rsiDivergenceDescriptor = makeNative(
     { key: "length", title: "RSI Length", type: "int", defval: 14, min: 2, max: 100 },
     { key: "pivot", title: "Pivot Length", type: "int", defval: 5, min: 2, max: 30 },
   ],
-  { length: 14, pivot: 5 },
   (bars, inputs) => {
-    const length = Math.max(2, Math.round(inputNumber(inputs, "length", 14)));
-    const pivot = Math.max(2, Math.round(inputNumber(inputs, "pivot", 5)));
+    const length = inputNumber(inputs, "length");
+    const pivot = inputNumber(inputs, "pivot");
     const closes = bars.map((bar) => bar.close);
-    const rsi = rsiSeries(closes, length);
+    const rsiValues = rsi(closes, length);
     const markers: MarkerPoint[] = [];
     const lows: Array<{ index: number; price: number; rsi: number }> = [];
     const highs: Array<{ index: number; price: number; rsi: number }> = [];
     for (let i = pivot; i < bars.length - pivot; i += 1) {
-      const value = rsi[i];
+      const value = rsiValues[i];
       if (value == null) continue;
       let isLow = true;
       let isHigh = true;
@@ -686,7 +500,7 @@ const rsiDivergenceDescriptor = makeNative(
     }
     return {
       series: [
-        lineSeries("rsi", `RSI ${length}`, pointsFrom(bars, rsi), ICE, { width: 1 }),
+        lineSeries("rsi", `RSI ${length}`, pointsFrom(bars, rsiValues), ICE, { width: 1 }),
         ...(markers.length ? [markersSeries("rsi-div", "Divergence", markers, false)] : []),
       ],
       priceLines: [
@@ -694,8 +508,7 @@ const rsiDivergenceDescriptor = makeNative(
         { id: "rsi-30", paneId: "", price: 30, color: "rgba(34,197,94,0.45)", lineStyle: "dashed", width: 1, title: "30" },
       ],
     };
-  },
-);
+  });
 
 const regressionDescriptor = makeNative(
   "linear-regression-channel",
@@ -707,10 +520,9 @@ const regressionDescriptor = makeNative(
     { key: "length", title: "Length", type: "int", defval: 100, min: 10, max: 1000 },
     { key: "mult", title: "Std Dev Multiplier", type: "float", defval: 2, min: 0.5, max: 5, step: 0.1 },
   ],
-  { length: 100, mult: 2 },
   (bars, inputs) => {
-    const length = Math.max(10, Math.round(inputNumber(inputs, "length", 100)));
-    const mult = Math.max(0.5, inputNumber(inputs, "mult", 2));
+    const length = inputNumber(inputs, "length");
+    const mult = inputNumber(inputs, "mult");
     const mid: Array<number | null> = new Array(bars.length).fill(null);
     const upper: Array<number | null> = new Array(bars.length).fill(null);
     const lower: Array<number | null> = new Array(bars.length).fill(null);
@@ -748,8 +560,7 @@ const regressionDescriptor = makeNative(
         { id: "linreg-fill", paneId: "", fromSeriesId: "linreg-upper", toSeriesId: "linreg-lower", color: "rgba(56,189,248,0.08)", overlay: true },
       ],
     };
-  },
-);
+  });
 
 const cvdDescriptor = makeNative(
   "cvd",
@@ -758,7 +569,6 @@ const cvdDescriptor = makeNative(
   "new",
   false,
   [],
-  {},
   (bars) => {
     let cumulative = 0;
     const values = bars.map((bar) => {
@@ -768,8 +578,7 @@ const cvdDescriptor = makeNative(
       return cumulative;
     });
     return { series: [lineSeries("cvd", "CVD", pointsFrom(bars, values), ICE, { width: 1 })] };
-  },
-);
+  });
 
 const volzDescriptor = makeNative(
   "volz",
@@ -778,9 +587,8 @@ const volzDescriptor = makeNative(
   "new",
   false,
   [{ key: "length", title: "Length", type: "int", defval: 20, min: 5, max: 200 }],
-  { length: 20 },
   (bars, inputs) => {
-    const length = Math.max(5, Math.round(inputNumber(inputs, "length", 20)));
+    const length = inputNumber(inputs, "length");
     const volumes = bars.map((bar) => bar.volume ?? 0);
     const values: Array<number | null> = new Array(bars.length).fill(null);
     for (let i = length - 1; i < bars.length; i += 1) {
@@ -797,56 +605,7 @@ const volzDescriptor = makeNative(
         { id: "volz--2", paneId: "", price: -2, color: "rgba(34,197,94,0.4)", lineStyle: "dashed", width: 1, title: "-2" },
       ],
     };
-  },
-);
-
-const sessionDayFormatters = new Map<string, Intl.DateTimeFormat>();
-
-export function sessionDayKey(time: number, timezone: string, session: string): string {
-  const match = /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(session);
-  if (!match) return new Date(time).toISOString().slice(0, 10);
-  const startMinutes = Number(match[1]) * 60 + Number(match[2]);
-  let formatter = sessionDayFormatters.get(timezone);
-  if (!formatter) {
-    try {
-      formatter = new Intl.DateTimeFormat("en-CA", {
-        timeZone: timezone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      });
-    } catch {
-      formatter = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Etc/UTC",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      });
-    }
-    sessionDayFormatters.set(timezone, formatter);
-  }
-  let year = 0;
-  let month = 0;
-  let dayOfMonth = 0;
-  let hour = 0;
-  let minute = 0;
-  for (const part of formatter.formatToParts(new Date(time))) {
-    if (part.type === "year") year = Number(part.value);
-    else if (part.type === "month") month = Number(part.value);
-    else if (part.type === "day") dayOfMonth = Number(part.value);
-    else if (part.type === "hour") hour = Number(part.value);
-    else if (part.type === "minute") minute = Number(part.value);
-  }
-  const date = new Date(Date.UTC(year, month - 1, dayOfMonth));
-  if (hour * 60 + minute < startMinutes) date.setUTCDate(date.getUTCDate() - 1);
-  return date.toISOString().slice(0, 10);
-}
+  });
 
 const svwapDescriptor = makeNative(
   "svwap",
@@ -855,7 +614,6 @@ const svwapDescriptor = makeNative(
   "price",
   true,
   [],
-  {},
   (bars, _inputs, meta) => {
     const info = meta as { timezone?: string; session?: string } | null;
     const timezone = info?.timezone || "Etc/UTC";
@@ -882,6 +640,7 @@ const svwapDescriptor = makeNative(
     }
     return { series: [lineSeries("svwap", "SVWAP", pointsFrom(bars, values), VIOLET, { width: 2, overlay: true })] };
   },
+  {},
   async (ctx) => {
     const info = await ctx.data.symbolInfo(ctx.symbol);
     if (!info) return null;
@@ -892,8 +651,7 @@ const svwapDescriptor = makeNative(
           ? info.session_extended ?? info.session
           : info.session;
     return { timezone: info.timezone ?? "Etc/UTC", session: session ?? "" };
-  },
-);
+  });
 
 const bigTradesDescriptor = makeNative(
   "bigtrades",
@@ -905,10 +663,9 @@ const bigTradesDescriptor = makeNative(
     { key: "length", title: "Average Length", type: "int", defval: 20, min: 5, max: 200 },
     { key: "mult", title: "Volume Multiple", type: "float", defval: 3, min: 1.2, max: 20, step: 0.1 },
   ],
-  { length: 20, mult: 3 },
   (bars, inputs) => {
-    const length = Math.max(5, Math.round(inputNumber(inputs, "length", 20)));
-    const mult = Math.max(1.2, inputNumber(inputs, "mult", 3));
+    const length = inputNumber(inputs, "length");
+    const mult = inputNumber(inputs, "mult");
     const volumes = bars.map((bar) => bar.volume ?? 0);
     const avg = sma(volumes, length);
     const markers: MarkerPoint[] = [];
@@ -921,8 +678,7 @@ const bigTradesDescriptor = makeNative(
       }
     }
     return { series: markers.length ? [markersSeries("bigtrades", "Big Trades", markers, true)] : [] };
-  },
-);
+  });
 
 const obiDescriptor = makeNative(
   "obi",
@@ -931,9 +687,8 @@ const obiDescriptor = makeNative(
   "new",
   false,
   [{ key: "smooth", title: "Smoothing", type: "int", defval: 5, min: 1, max: 50 }],
-  { smooth: 5 },
   (bars, inputs) => {
-    const smooth = Math.max(1, Math.round(inputNumber(inputs, "smooth", 5)));
+    const smooth = inputNumber(inputs, "smooth");
     const raw = bars.map((bar) => {
       const range = bar.high - bar.low;
       if (range <= 0) return 0;
@@ -941,8 +696,7 @@ const obiDescriptor = makeNative(
     });
     const values = ema(raw, smooth);
     return { series: [lineSeries("obi", "OBI", pointsFrom(bars, values), ICE, { width: 1 })], priceLines: [{ id: "obi-0", paneId: "", price: 0, color: "rgba(142,142,149,0.4)", lineStyle: "dashed", width: 1 }] };
-  },
-);
+  });
 
 const microDescriptor = makeNative(
   "micro",
@@ -951,17 +705,15 @@ const microDescriptor = makeNative(
   "new",
   false,
   [{ key: "smooth", title: "Smoothing", type: "int", defval: 5, min: 1, max: 50 }],
-  { smooth: 5 },
   (bars, inputs) => {
-    const smooth = Math.max(1, Math.round(inputNumber(inputs, "smooth", 5)));
+    const smooth = inputNumber(inputs, "smooth");
     const raw = bars.map((bar) => {
       const range = bar.high - bar.low;
       return range > 0 ? (bar.close - bar.open) / range : 0;
     });
     const values = ema(raw, smooth);
     return { series: [lineSeries("micro", "Micro", pointsFrom(bars, values), AMBER, { width: 1 })], priceLines: [{ id: "micro-0", paneId: "", price: 0, color: "rgba(142,142,149,0.4)", lineStyle: "dashed", width: 1 }] };
-  },
-);
+  });
 
 const spcvdDescriptor = makeNative(
   "spcvd",
@@ -970,7 +722,6 @@ const spcvdDescriptor = makeNative(
   "new",
   false,
   [],
-  {},
   (bars) => {
     let cumulativeDelta = 0;
     let cumulativeVolume = 0;
@@ -983,8 +734,7 @@ const spcvdDescriptor = makeNative(
       return cumulativeVolume > 0 ? cumulativeDelta / cumulativeVolume : 0;
     });
     return { series: [lineSeries("spcvd", "SPCVD", pointsFrom(bars, values), VIOLET, { width: 1 })], priceLines: [{ id: "spcvd-0", paneId: "", price: 0, color: "rgba(142,142,149,0.4)", lineStyle: "dashed", width: 1 }] };
-  },
-);
+  });
 
 // ── Heatmaps ────────────────────────────────────────────────────────────────
 

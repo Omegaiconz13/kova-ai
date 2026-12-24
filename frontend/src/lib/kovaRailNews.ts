@@ -6,7 +6,7 @@
 
 import type { WidgetContext } from "@luxalgo/vela/plugin";
 import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
-import { KOVA_MARKET_EVENT, bareSymbol, el } from "@/lib/velaKovaMarket";
+import { KOVA_MARKET_EVENT, bareSymbol, el, timeAgo } from "@/lib/velaKovaMarket";
 
 type NewsItem = {
   title?: string | null;
@@ -45,10 +45,7 @@ function formatWhen(value: number | null | undefined): string {
   const date = new Date(ms);
   if (!Number.isFinite(date.getTime())) return "";
   const delta = Date.now() - ms;
-  if (delta >= 0 && delta < 60_000) return "just now";
-  if (delta >= 0 && delta < 3_600_000) return `${Math.floor(delta / 60_000)}m ago`;
-  if (delta >= 0 && delta < 86_400_000) return `${Math.floor(delta / 3_600_000)}h ago`;
-  if (delta >= 0 && delta < 7 * 86_400_000) return `${Math.floor(delta / 86_400_000)}d ago`;
+  if (delta >= 0 && delta < 7 * 86_400_000) return timeAgo(ms);
   return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 

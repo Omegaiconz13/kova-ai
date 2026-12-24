@@ -13,6 +13,7 @@
 
 import type { WidgetContext } from "@luxalgo/vela/plugin";
 import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
+import { formatQuantity, formatStepPrice } from "@/lib/format";
 import { KOVA_MARKET_EVENT, bareSymbol, el } from "@/lib/velaKovaMarket";
 
 type DepthPayload = {
@@ -77,27 +78,6 @@ function aggregate(levels: Level[], step: number): Level[] {
   return [...buckets.entries()]
     .map(([price, qty]) => [price, qty] as Level)
     .sort((a, b) => a[0] - b[0]);
-}
-
-function formatBookPrice(value: number, step: number): string {
-  if (!Number.isFinite(value)) return "—";
-  if (Math.abs(value) >= 1000) return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const decimals = Math.min(10, Math.max(2, Math.ceil(-Math.log10(step))));
-  return value.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: decimals });
-}
-
-function trimZeros(text: string): string {
-  return text.includes(".") ? text.replace(/\.?0+$/, "") : text;
-}
-
-function formatQty(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  if (value >= 1_000_000) return `${trimZeros((value / 1_000_000).toFixed(2))}M`;
-  if (value >= 10_000) return `${trimZeros((value / 1_000).toFixed(1))}K`;
-  if (value >= 100) return trimZeros(value.toFixed(1));
-  if (value >= 1) return trimZeros(value.toFixed(3));
-  if (value >= 0.001) return trimZeros(value.toFixed(5));
-  return value.toPrecision(3);
 }
 
 export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
@@ -249,9 +229,9 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
       const node = el("div", `kova-ob-row is-${side === "bid" ? "up" : "down"}`);
       const bar = el("span", "kova-ob-bar");
       bar.style.width = `${Math.min(100, (row.total / maxTotal) * 100)}%`;
-      const priceEl = el("span", "kova-ob-price", formatBookPrice(row.price, step));
-      const qtyEl = el("span", "kova-ob-qty", formatQty(row.qty));
-      const totalEl = el("span", "kova-ob-total", formatQty(row.total));
+      const priceEl = el("span", "kova-ob-price", formatStepPrice(row.price, step));
+      const qtyEl = el("span", "kova-ob-qty", formatQuantity(row.qty));
+      const totalEl = el("span", "kova-ob-total", formatQuantity(row.total));
       node.append(bar, priceEl, qtyEl, totalEl);
       return node;
     };
@@ -269,7 +249,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
 
     spread.replaceChildren();
     if (mid != null && spreadValue != null) {
-      const midEl = el("span", "kova-ob-mid", formatBookPrice(mid, step));
+      const midEl = el("span", "kova-ob-mid", formatStepPrice(mid, step));
       if (lastMid != null && mid !== lastMid) {
         midEl.classList.add(mid > lastMid ? "is-up" : "is-down");
       }
@@ -278,8 +258,8 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
         "span",
         "kova-ob-spread-pct",
         spreadPct != null
-          ? `${formatBookPrice(spreadValue, step)} · ${spreadPct.toFixed(3)}%`
-          : formatBookPrice(spreadValue, step),
+          ? `${formatStepPrice(spreadValue, step)} · ${spreadPct.toFixed(3)}%`
+          : formatStepPrice(spreadValue, step),
       );
       const top = el("div", "kova-ob-spread-top");
       top.append(spreadLabel, midEl, spreadPctEl);
@@ -295,7 +275,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
         el("span", "is-down", `Asks ${100 - bidPct}%`),
       );
       spread.append(top, pressure, pressureMeta);
-      spread.title = `Best bid ${formatBookPrice(bestBid ?? 0, step)} · Best ask ${formatBookPrice(bestAsk ?? 0, step)} · Spread ${formatBookPrice(spreadValue, step)}`;
+      spread.title = `Best bid ${formatStepPrice(bestBid ?? 0, step)} · Best ask ${formatStepPrice(bestAsk ?? 0, step)} · Spread ${formatStepPrice(spreadValue, step)}`;
       lastMid = mid;
     } else {
       spread.appendChild(el("span", "kova-ob-spread-label", "Waiting for depth…"));
@@ -308,12 +288,11 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
       trades.replaceChildren(el("p", "kova-panel-empty", "Waiting for trades…"));
       return;
     }
-    const step = grouping ?? groupingBase;
     const rows = lastTrades.slice(0, 40).map((trade) => {
       const row = el("div", `kova-trade-row ${trade.buyerMaker ? "is-down" : "is-up"}`);
       row.append(
-        el("span", "kova-trade-price", formatBookPrice(trade.price, step)),
-        el("span", "kova-trade-qty", formatQty(trade.qty)),
+        el("span", "kova-trade-price", formatStepPrice(trade.price, groupingBase)),
+        el("span", "kova-trade-qty", formatQuantity(trade.qty)),
         el("span", "kova-trade-time", new Date(trade.time).toLocaleTimeString(undefined, { hour12: false })),
       );
       return row;

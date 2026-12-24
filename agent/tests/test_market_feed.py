@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from src.market_feed import analytics, crypto, equities, public_endpoints, schema, service, timeframes
+from src.market_feed import analytics, calendar, crypto, equities, news, public_endpoints, schema, service, timeframes
 from src.market_feed.http import FeedError
 
 
@@ -513,10 +513,10 @@ def test_analytics_gex_footprint_liquidations_orderflow():
 
 
 def test_yahoo_symbol_maps_a_share_and_hk_suffixes(monkeypatch):
-    assert equities._yahoo_symbol("600519.SH") == "600519.SS"
-    assert equities._yahoo_symbol("00700.HK") == "0700.HK"
-    assert equities._yahoo_symbol("00005.HK") == "0005.HK"
-    assert equities._yahoo_symbol("09988.HK") == "9988.HK"
+    assert equities.yahoo_symbol("600519.SH") == "600519.SS"
+    assert equities.yahoo_symbol("00700.HK") == "0700.HK"
+    assert equities.yahoo_symbol("00005.HK") == "0005.HK"
+    assert equities.yahoo_symbol("09988.HK") == "9988.HK"
     assert equities._canonical_symbol("600519.SS") == "600519.SH"
     assert equities._canonical_symbol("0700.HK") == "00700.HK"
 
@@ -1060,11 +1060,11 @@ def test_bare_fx_symbol_resolution_and_bars(monkeypatch):
     assert inst.symbol == "EURUSD"
     assert inst.asset_class == "forex" and inst.market == "forex"
     assert inst.description == "Euro / US Dollar"
-    assert equities._yahoo_symbol("EURUSD") == "EURUSD=X"
+    assert equities.yahoo_symbol("EURUSD") == "EURUSD=X"
     assert equities.instrument_for("EURUSD=X").symbol == "EURUSD"
     assert equities.instrument_for("EUR/USD").symbol == "EURUSD"
     assert equities.instrument_for("XAUUSD").asset_class == "futures"
-    assert equities._yahoo_symbol("XAUUSD") == "GC=F"
+    assert equities.yahoo_symbol("XAUUSD") == "GC=F"
 
     svc = service.MarketFeedService()
     payload = svc.get_bars("EURUSD", "60", limit=10)
@@ -1116,9 +1116,9 @@ def test_catalog_includes_etfs_commodities_and_full_forex():
     assert "EURHUF" in by_type["forex"] and "USDKES" in by_type["forex"]
     assert equities.instrument_for("GOLD").asset_class == "commodity"
     assert equities.instrument_for("SPY").asset_class == "etf"
-    assert equities._yahoo_symbol("GOLD") == "GC=F"
-    assert equities._yahoo_symbol("WTI") == "CL=F"
-    assert equities._yahoo_symbol("EURHUF") == "EURHUF=X"
+    assert equities.yahoo_symbol("GOLD") == "GC=F"
+    assert equities.yahoo_symbol("WTI") == "CL=F"
+    assert equities.yahoo_symbol("EURHUF") == "EURHUF=X"
     etfs = svc.list_symbols("", limit=2000, asset_class="etf")
     assert etfs and all(item["type"] == "etf" for item in etfs)
 
@@ -1137,7 +1137,7 @@ def test_news_uses_rss_for_crypto_and_yahoo_for_other_assets(monkeypatch):
             "summary": None,
         }]
 
-    monkeypatch.setattr(service, "_rss_news", fake_rss)
+    monkeypatch.setattr(news, "rss_news", fake_rss)
     crypto_news = svc.get_news("BTCUSDT", limit=5)
     assert crypto_news["ok"] is True and crypto_news["source"] == "google-news"
     assert crypto_news["items"][0]["title"] == "Bitcoin rallies"
@@ -1155,14 +1155,14 @@ def test_news_uses_rss_for_crypto_and_yahoo_for_other_assets(monkeypatch):
             "summary": "s",
         }]
 
-    monkeypatch.setattr(svc, "_yahoo_news", fake_yahoo)
+    monkeypatch.setattr(news, "yahoo_news", fake_yahoo)
     gold_news = svc.get_news("GOLD", limit=5)
     assert gold_news["source"] == "yahoo"
     assert yahoo_calls == ["GC=F"]
     assert gold_news["items"][0]["title"] == "Gold steady"
 
 
-def test_calendar_normalizes_and_filters_events(monkeypatch):
+def test_calendar_normalizes_events(monkeypatch):
     import requests
 
     svc = service.MarketFeedService()
@@ -1188,10 +1188,8 @@ def test_calendar_normalizes_and_filters_events(monkeypatch):
     assert payload["ok"] is True and payload["source"] == "forexfactory"
     assert [event["title"] for event in payload["events"]] == ["Retail Sales", "CPI y/y"]
     assert payload["events"][1]["currency"] == "USD"
-    high = svc.get_calendar(impact="high")
-    assert [event["title"] for event in high["events"]] == ["CPI y/y"]
-    usd = svc.get_calendar(currency="usd")
-    assert [event["title"] for event in usd["events"]] == ["CPI y/y"]
+    assert calls == [calendar.CALENDAR_URL]
+    assert svc.get_calendar() == payload
     assert len(calls) == 1
 
 

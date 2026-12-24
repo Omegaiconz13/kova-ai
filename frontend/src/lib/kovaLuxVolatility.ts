@@ -16,7 +16,6 @@ import {
   RED_FILL,
   atr,
   barInterval,
-  clamp,
   highest,
   inputBool,
   inputNumber,
@@ -30,6 +29,7 @@ import {
   pointsFrom,
   sma,
   sourceValues,
+  swingPivots,
   zonedParts,
 } from "./kovaLuxMath";
 
@@ -84,11 +84,10 @@ export const predictiveRangesDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "factor", title: "Factor", type: "float", defval: 6, min: 0.5, max: 20, step: 0.5 },
     { key: "source", title: "Source", type: "string", defval: "close", options: ["close", "hl2", "hlc3", "ohlc4"] },
   ],
-  { length: 200, factor: 6, source: "close" },
   (bars, inputs) => {
-    const length = Math.max(2, Math.round(inputNumber(inputs, "length", 200)));
-    const factor = Math.max(0.5, inputNumber(inputs, "factor", 6));
-    const source = inputString(inputs, "source", "close");
+    const length = inputNumber(inputs, "length");
+    const factor = inputNumber(inputs, "factor");
+    const source = inputString(inputs, "source");
     const result = computePredictiveRanges(bars, source, length, factor);
     return {
       series: [
@@ -188,12 +187,11 @@ export const averageDailyRangeDescriptor: NativeIndicatorDescriptor = makeNative
     { key: "showDailyOpen", title: "Show Daily Open", type: "bool", defval: true },
     { key: "showMidpoint", title: "Show ADR Midpoint", type: "bool", defval: true },
   ],
-  { adrLength: 14, rangeBasis: "Daily", showDailyOpen: true, showMidpoint: true },
   (bars, inputs) => {
-    const adrLength = Math.max(1, Math.round(inputNumber(inputs, "adrLength", 14)));
-    const rangeBasis = inputString(inputs, "rangeBasis", "Daily");
-    const showDailyOpen = inputBool(inputs, "showDailyOpen", true);
-    const showMidpoint = inputBool(inputs, "showMidpoint", true);
+    const adrLength = inputNumber(inputs, "adrLength");
+    const rangeBasis = inputString(inputs, "rangeBasis");
+    const showDailyOpen = inputBool(inputs, "showDailyOpen");
+    const showMidpoint = inputBool(inputs, "showMidpoint");
     const result = computeAverageDailyRange(bars, adrLength, rangeBasis);
     const series = [
       lineSeries("adr-high", "ADR High", pointsFrom(bars, result.high), RED, { width: 1, lineStyle: "dashed", overlay: true }),
@@ -308,15 +306,13 @@ export const nr4Nr7Descriptor: NativeIndicatorDescriptor = makeNative(
     { key: "patternType", title: "Pattern Type", type: "string", defval: "Both", options: ["NR4", "NR7", "Both"] },
     { key: "maxBars", title: "Max Extension Bars", type: "int", defval: 20, min: 1, max: 200 },
   ],
-  { patternType: "Both", maxBars: 20 },
   (bars, inputs) => {
-    const patternType = inputString(inputs, "patternType", "Both");
-    const maxBars = Math.max(1, Math.round(inputNumber(inputs, "maxBars", 20)));
+    const patternType = inputString(inputs, "patternType");
+    const maxBars = inputNumber(inputs, "maxBars");
     const result = computeNrPatterns(bars, patternType, maxBars);
     const series = result.markers.length ? [markersSeries("nr-markers", "NR Breakouts", result.markers, true)] : [];
     return { series, boxes: result.boxes };
-  },
-);
+  });
 
 // ── 4. Volatility Contraction Pattern ───────────────────────────────────────
 
@@ -365,40 +361,35 @@ export function computeVcp(
   const highRange = highest(highs, yearlyLookback);
   const lowRange = lowest(lows, yearlyLookback);
 
-  const pivots: Pivot[] = [];
+  const pivotList: Pivot[] = [];
   const contractions: Contraction[] = [];
   const markers: MarkerPoint[] = [];
   let lastHigh: Pivot | null = null;
   let activeBase: { contractions: Contraction[]; pivot: number; stop: number; startIndex: number; valid: boolean } | null = null;
   let lastBreakoutIndex = -1;
+  const swingFlags = swingPivots(bars, swing);
 
   for (let i = 0; i < n; i += 1) {
     const p = i - swing;
     if (p >= swing) {
-      let isHigh = true;
-      let isLow = true;
-      for (let j = p - swing; j <= p + swing; j += 1) {
-        if (j === p) continue;
-        if (highs[j]! >= highs[p]!) isHigh = false;
-        if (lows[j]! <= lows[p]!) isLow = false;
-      }
-      if (isHigh) {
+      const swingFlag = swingFlags[p]!;
+      if (swingFlag.high) {
         const pivot: Pivot = { index: p, time: bars[p]!.time, price: highs[p]!, type: "H" };
-        pivots.push(pivot);
+        pivotList.push(pivot);
         lastHigh = pivot;
       }
-      if (isLow) {
-        const pivot: Pivot = { index: p, time: bars[p]!.time, price: lows[p]!, type: "L" };
-        pivots.push(pivot);
-        if (lastHigh && lastHigh.index < pivot.index) {
-          const depth = lastHigh.price > 0 ? (lastHigh.price - pivot.price) / lastHigh.price : 0;
+      if (swingFlag.low) {
+        const lowPivot: Pivot = { index: p, time: bars[p]!.time, price: lows[p]!, type: "L" };
+        pivotList.push(lowPivot);
+        if (lastHigh && lastHigh.index < lowPivot.index) {
+          const depth = lastHigh.price > 0 ? (lastHigh.price - lowPivot.price) / lastHigh.price : 0;
           contractions.push({
             highIndex: lastHigh.index,
             highTime: lastHigh.time,
             high: lastHigh.price,
-            lowIndex: pivot.index,
-            lowTime: pivot.time,
-            low: pivot.price,
+            lowIndex: lowPivot.index,
+            lowTime: lowPivot.time,
+            low: lowPivot.price,
             depth,
           });
           if (contractions.length > maxC * 2) contractions.splice(0, contractions.length - maxC * 2);
@@ -488,33 +479,19 @@ export const vcpDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "volumeAvgLength", title: "Volume Average Length", type: "int", defval: 50, min: 5, max: 200 },
     { key: "breakoutVolumeMult", title: "Breakout Volume Multiplier", type: "float", defval: 1.5, min: 1, max: 10, step: 0.1 },
   ],
-  {
-    swingLength: 5,
-    minContractions: 2,
-    maxContractions: 4,
-    maxDepthRatio: 0.75,
-    qualifyUptrend: true,
-    trendSmaLength: 200,
-    yearlyLookback: 252,
-    maxBelowHigh: 25,
-    minAboveLow: 30,
-    requireVolume: true,
-    volumeAvgLength: 50,
-    breakoutVolumeMult: 1.5,
-  },
   (bars, inputs) => {
-    const swingLength = Math.max(1, Math.round(inputNumber(inputs, "swingLength", 5)));
-    const minContractions = Math.max(1, Math.round(inputNumber(inputs, "minContractions", 2)));
-    const maxContractions = Math.max(minContractions, Math.round(inputNumber(inputs, "maxContractions", 4)));
-    const maxDepthRatio = clamp(inputNumber(inputs, "maxDepthRatio", 0.75), 0.1, 1);
-    const qualifyUptrend = inputBool(inputs, "qualifyUptrend", true);
-    const trendSmaLength = Math.max(10, Math.round(inputNumber(inputs, "trendSmaLength", 200)));
-    const yearlyLookback = Math.max(20, Math.round(inputNumber(inputs, "yearlyLookback", 252)));
-    const maxBelowHigh = inputNumber(inputs, "maxBelowHigh", 25);
-    const minAboveLow = inputNumber(inputs, "minAboveLow", 30);
-    const requireVolume = inputBool(inputs, "requireVolume", true);
-    const volumeAvgLength = Math.max(5, Math.round(inputNumber(inputs, "volumeAvgLength", 50)));
-    const breakoutVolumeMult = Math.max(1, inputNumber(inputs, "breakoutVolumeMult", 1.5));
+    const swingLength = inputNumber(inputs, "swingLength");
+    const minContractions = inputNumber(inputs, "minContractions");
+    const maxContractions = Math.max(minContractions, inputNumber(inputs, "maxContractions"));
+    const maxDepthRatio = inputNumber(inputs, "maxDepthRatio");
+    const qualifyUptrend = inputBool(inputs, "qualifyUptrend");
+    const trendSmaLength = inputNumber(inputs, "trendSmaLength");
+    const yearlyLookback = inputNumber(inputs, "yearlyLookback");
+    const maxBelowHigh = inputNumber(inputs, "maxBelowHigh");
+    const minAboveLow = inputNumber(inputs, "minAboveLow");
+    const requireVolume = inputBool(inputs, "requireVolume");
+    const volumeAvgLength = inputNumber(inputs, "volumeAvgLength");
+    const breakoutVolumeMult = inputNumber(inputs, "breakoutVolumeMult");
     const result = computeVcp(
       bars,
       swingLength,
@@ -532,8 +509,7 @@ export const vcpDescriptor: NativeIndicatorDescriptor = makeNative(
     );
     const series = result.markers.length ? [markersSeries("vcp-markers", "VCP Breakouts", result.markers, true)] : [];
     return { series, boxes: result.boxes, lines: result.lines };
-  },
-);
+  });
 
 export const LUX_VOLATILITY_INDICATORS: NativeIndicatorDescriptor[] = [
   predictiveRangesDescriptor,
@@ -541,11 +517,3 @@ export const LUX_VOLATILITY_INDICATORS: NativeIndicatorDescriptor[] = [
   nr4Nr7Descriptor,
   vcpDescriptor,
 ];
-
-export const LUX_VOLATILITY_CATALOG = [
-  { id: "lux-predictive-ranges", name: "Predictive Ranges", type: "lux.predictive-ranges", family: "Volatility" },
-  { id: "lux-adr", name: "Average Daily Range", type: "lux.average-daily-range", family: "Volatility" },
-  { id: "lux-nr4-nr7", name: "NR4 & NR7 with Breakouts", type: "lux.nr4-nr7", family: "Volatility" },
-  { id: "lux-vcp", name: "Volatility Contraction Pattern", type: "lux.volatility-contraction", family: "Volatility" },
-];
-
