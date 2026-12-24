@@ -866,6 +866,7 @@ export function MarketsPage() {
     chartRef.current?.stopReplay();
     setReplayPaperOpen(false);
     setReplayScrubOpen(false);
+    setMarketsPanel(null);
     refreshReplay();
   };
 

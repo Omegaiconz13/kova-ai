@@ -1,7 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetMarketsPanel, setMarketsPanel } from "@/lib/velaKova";
+import {
+  getActiveRightPanel,
+  resetActiveRightPanel,
+  resetMarketsPanel,
+  setMarketsPanel,
+  takePendingAlertPrice,
+} from "@/lib/velaKova";
+import { seedQuoteCache } from "@/lib/velaKovaMarket";
 import { DEFAULT_CHART_TABS, FAVORITE_INDICATORS, MarketsPage } from "../MarketsPage";
 
 type TestBar = { time: number; open: number; high: number; low: number; close: number; volume: number };
@@ -108,6 +115,9 @@ const chartMock = vi.hoisted(() => {
       return true;
     },
     getReplayState: () => ({ ...state.replay }),
+    subscribeReplay: () => () => {},
+    getReplayBounds: () => null,
+    seekReplay: async () => false,
     toggleReplayPlay: (intervalMs?: number) => {
       calls.toggleReplayPlay.push(intervalMs);
       if (state.replay.playing) {
@@ -196,7 +206,7 @@ vi.mock("@/lib/velaKovaProvider", () => ({
     }
   },
   dropFormingBars: (bars: Array<{ closed?: boolean }>) => bars.filter((bar) => bar.closed !== false),
-  getKovaStatus: () => null,
+  getKovaLastPrice: () => null,
 }));
 
 function makeBars(count = 60, stepMs = 3_600_000): TestBar[] {
@@ -222,13 +232,19 @@ function renderPage(path = "/charts") {
   );
 }
 
+async function openReplayPaper() {
+  const toggle = await screen.findByRole("button", { name: "Replay paper account" });
+  fireEvent.click(toggle);
+  await screen.findByRole("button", { name: "Buy / Long" });
+}
+
 async function openReplay() {
   renderPage();
   await screen.findByTestId("mock-vela-chart");
   await act(async () => {
     setMarketsPanel("replay");
   });
-  await screen.findByRole("button", { name: "Buy / Long" });
+  await openReplayPaper();
   await waitFor(() => expect(providerMock.getBars).toHaveBeenCalledTimes(1));
   // The first sync tick after loadBars() draws the empty replay marker set;
   // waiting for it guarantees the engine is synced to the loaded bars.
@@ -284,7 +300,7 @@ describe("MarketsPage replay", () => {
       expect(screen.getByRole("region", { name: "Replay paper trading" }).textContent).toContain("Long 0.1 @");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Close replay controls" }));
+    fireEvent.click(screen.getByRole("button", { name: "Exit replay" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Replay paper trading" })).toBeNull());
     expect(chartMock.calls.stopReplay).toBeGreaterThanOrEqual(1);
 
@@ -294,7 +310,7 @@ describe("MarketsPage replay", () => {
 
     await waitFor(() => expect(chartMock.calls.startReplay).toBe(2));
     await waitFor(() => expect(providerMock.getBars).toHaveBeenCalledTimes(2));
-    await screen.findByRole("button", { name: "Buy / Long" });
+    await openReplayPaper();
     await waitFor(() => {
       const card = screen.getByRole("region", { name: "Replay paper trading" });
       expect(card.textContent).not.toContain("Long 0.1 @");
@@ -376,7 +392,7 @@ describe("MarketsPage replay", () => {
       await act(async () => {
         setMarketsPanel("replay");
       });
-      await screen.findByRole("button", { name: "Buy / Long" }, { timeout: 4000 });
+      await openReplayPaper();
       expect(attempts).toBeGreaterThanOrEqual(2);
       expect(screen.queryByText("No loaded history to replay yet.")).toBeNull();
     } finally {
@@ -418,8 +434,8 @@ describe("MarketsPage favorite indicators", () => {
   });
 });
 
-describe("MarketsPage source badge", () => {
-  it("labels a crypto source error as Kova Unified instead of LSE Data", async () => {
+describe("MarketsPage chart chrome", () => {
+  it("does not render the old source badge over the chart", async () => {
     renderPage();
     await screen.findByTestId("mock-vela-chart");
     act(() => {
@@ -429,51 +445,48 @@ describe("MarketsPage source badge", () => {
         }),
       );
     });
-
-    const badge = await screen.findByTestId("lse-source-badge");
-    expect(badge).toHaveTextContent("Kova Unified");
-    expect(badge).not.toHaveTextContent("LSE Data");
-    expect(screen.queryByTestId("lse-data-banner")).toBeNull();
+    expect(screen.queryByTestId("lse-source-badge")).toBeNull();
   });
 
-  it.each(["XAUUSD", "GC=F", "AAPL"])(
-    "labels %s as Kova Unified before any status arrives",
-    async (symbol) => {
-      renderPage(`/charts?symbol=${encodeURIComponent(symbol)}`);
-      await screen.findByTestId("mock-vela-chart");
-
-      const badge = await screen.findByTestId("lse-source-badge");
-      expect(badge).toHaveTextContent("Kova Unified");
-      expect(badge).not.toHaveTextContent("LSE Data");
-    },
-  );
-
-  it("labels a futures error status as Kova Unified", async () => {
-    renderPage("/charts?symbol=XAUUSD");
+  it("opens the alerts panel from the price-scale + button with the last price", async () => {
+    seedQuoteCache([
+      {
+        symbol: "BTCUSDT",
+        name: "Bitcoin",
+        exchange: "Binance · Spot",
+        group: "crypto",
+        price: 47000,
+        pct: 1,
+        open: 46500,
+        high: 47100,
+        low: 46400,
+        volume: 1000,
+        spark: [46500, 47000],
+        live: true,
+        updatedAt: Date.now(),
+      },
+    ]);
+    renderPage();
     await screen.findByTestId("mock-vela-chart");
-    await waitFor(() => expect(chartMock.handle.setMarket).toHaveBeenCalled());
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent("kova:market-status", {
-          detail: { symbol: "XAUUSD", source: "kova", ok: false, state: "error", updatedAt: Date.now() },
-        }),
-      );
-    });
-
-    const badge = await screen.findByTestId("lse-source-badge");
-    expect(badge).toHaveTextContent("Kova Unified");
-    expect(badge).not.toHaveTextContent("LSE Data");
+    fireEvent.click(screen.getByRole("button", { name: "Add alert at current price" }));
+    expect(getActiveRightPanel()).toBe("alerts");
+    expect(takePendingAlertPrice()).toBe(47000);
+    act(() => resetActiveRightPanel());
   });
+});
 
-  it.each(["BTCUSDT", "EURUSD"])(
-    "keeps the badge hidden for %s until a status arrives",
-    async (symbol) => {
-      renderPage(`/charts?symbol=${symbol}`);
-      await screen.findByTestId("mock-vela-chart");
-      if (symbol !== "BTCUSDT") {
-        await waitFor(() => expect(chartMock.handle.setMarket).toHaveBeenCalled());
-      }
-      expect(screen.queryByTestId("lse-source-badge")).toBeNull();
-    },
-  );
+describe("MarketsPage replay chrome", () => {
+  it("keeps the paper account closed by default and shows the bar countdown", async () => {
+    renderPage();
+    await screen.findByTestId("mock-vela-chart");
+    await act(async () => {
+      setMarketsPanel("replay");
+    });
+    await screen.findByRole("button", { name: "Replay paper account" });
+    expect(screen.queryByRole("region", { name: "Replay paper trading" })).toBeNull();
+    expect(screen.getByText("49 left")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Step one bar back" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Step one bar forward" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose replay start bar" })).toBeInTheDocument();
+  });
 });
