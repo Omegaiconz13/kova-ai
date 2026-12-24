@@ -47,12 +47,12 @@ async function feedGet<T>(path: string): Promise<T> {
 
 function defaultGrouping(price: number): number {
   if (!(price > 0)) return 0.01;
-  if (price >= 10_000) return 10;
-  if (price >= 1_000) return 1;
-  if (price >= 100) return 0.1;
-  if (price >= 10) return 0.01;
-  if (price >= 1) return 0.001;
-  return 0.0001;
+  if (price >= 10_000) return 1;
+  if (price >= 1_000) return 0.1;
+  if (price >= 100) return 0.01;
+  if (price >= 10) return 0.001;
+  if (price >= 1) return 0.0001;
+  return 0.00001;
 }
 
 function groupingOptions(base: number): number[] {
@@ -79,7 +79,7 @@ function aggregate(levels: Level[], step: number): Level[] {
   }
   return [...buckets.entries()]
     .map(([price, qty]) => [price, qty] as Level)
-    .sort((a, b) => b[0] - a[0]);
+    .sort((a, b) => a[0] - b[0]);
 }
 
 function formatQty(value: number): string {
@@ -216,7 +216,9 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
   const renderDepth = () => {
     const step = grouping ?? groupingBase;
     const asksAgg = aggregate(lastAsks, step).slice(0, DEPTH_ROWS);
-    const bidsAgg = aggregate(lastBids, step).slice(0, DEPTH_ROWS);
+    const bidsAgg = aggregate(lastBids, step)
+      .sort((a, b) => b[0] - a[0])
+      .slice(0, DEPTH_ROWS);
     let askTotal = 0;
     const askRows: Array<{ price: number; qty: number; total: number }> = [];
     for (const [price, qty] of asksAgg) {
@@ -263,7 +265,11 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
         midEl.classList.add(mid > lastMid ? "is-up" : "is-down");
       }
       const spreadLabel = el("span", "kova-ob-spread-label", "Spread");
-      const spreadPctEl = el("span", "kova-ob-spread-pct", spreadPct != null ? `${spreadPct.toFixed(3)}%` : "");
+      const spreadPctEl = el(
+        "span",
+        "kova-ob-spread-pct",
+        spreadPct != null ? `${formatPrice(spreadValue)} · ${spreadPct.toFixed(3)}%` : formatPrice(spreadValue),
+      );
       const top = el("div", "kova-ob-spread-top");
       top.append(spreadLabel, midEl, spreadPctEl);
       const pressure = el("div", "kova-ob-pressure");
@@ -316,7 +322,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
     loading = true;
     try {
       const [depth, tradePayload] = await Promise.all([
-        feedGet<DepthPayload>(`/api/markets/feed/depth?symbol=${encodeURIComponent(symbol)}&limit=50`),
+        feedGet<DepthPayload>(`/api/markets/feed/depth?symbol=${encodeURIComponent(symbol)}&limit=100`),
         feedGet<TradesPayload>(`/api/markets/feed/trades?symbol=${encodeURIComponent(symbol)}&limit=40`),
       ]);
       if (disposed || streamSymbol !== symbol) return;

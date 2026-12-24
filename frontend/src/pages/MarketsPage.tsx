@@ -1252,7 +1252,7 @@ export function MarketsPage() {
               aria-label="Add alert at current price"
               title="Add alert"
               onClick={openAlertAtPrice}
-              className="kova-scale-add pointer-events-auto absolute right-1 top-1/2 z-20 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md border border-[#232329] bg-[#0B0B0D]/95 text-[#8E8E95] shadow-lg transition-colors hover:border-[#38BDF8]/60 hover:text-[#38BDF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="kova-scale-add pointer-events-auto absolute right-12 top-1/2 z-20 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md border border-[#232329] bg-[#0B0B0D]/95 text-[#8E8E95] shadow-lg transition-colors hover:border-[#38BDF8]/60 hover:text-[#38BDF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

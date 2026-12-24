@@ -1,11 +1,11 @@
 /**
  * Instrument icons for the chart shell and the watchlist rail.
  *
- * Every catalog symbol maps to a local SVG under `public/symbol-icons` so the
- * icons render offline, inside the chart's PNG export (same-origin, no CORS
- * taint) and without a third-party crypto CDN. Unknown crypto pairs fall back
- * to an inline data-URI monogram; unknown symbols get a generic asset-class
- * glyph instead of a random initial.
+ * Every catalog symbol maps to a local SVG under `public/symbol-icons` when a
+ * logo exists, and to an inline data-URI monogram badge (ticker initials on a
+ * deterministic color) otherwise, so every stock, ETF, forex pair, commodity
+ * and crypto pair has a distinct badge that renders offline and inside the
+ * chart's PNG export (same-origin, no CORS taint).
  */
 
 import { bareSymbol, symbolMeta, type MarketGroup } from "@/lib/velaKovaMarket";
@@ -103,16 +103,24 @@ function cryptoBase(raw: string): string {
   return compact.replace(QUOTE_SUFFIX, "") || compact;
 }
 
-function monogramIcon(base: string): string {
+function monogramIcon(base: string, seed = base): string {
   const label = base.replace(/[^A-Z0-9]/g, "").slice(0, 4) || "?";
   let hash = 0;
-  for (let index = 0; index < label.length; index += 1) {
-    hash = (hash * 31 + label.charCodeAt(index)) >>> 0;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash = (hash * 31 + seed.charCodeAt(index)) >>> 0;
   }
   const fill = MONOGRAM_COLORS[hash % MONOGRAM_COLORS.length];
   const fontSize = label.length <= 2 ? 26 : label.length === 3 ? 22 : 17;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="${fill}"/><text x="32" y="32" text-anchor="middle" dominant-baseline="central" font-family="Inter,Arial,sans-serif" font-size="${fontSize}" font-weight="700" fill="#FFFFFF">${label}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function nonCryptoMonogram(symbol: string): string {
+  const compact = symbol.replace(/=X$/i, "").replace(/[^A-Z0-9]/g, "");
+  if (/^[A-Z]{6}$/.test(compact)) {
+    return monogramIcon(`${compact.slice(0, 2)}${compact.slice(3, 5)}`, compact);
+  }
+  return monogramIcon(compact, compact);
 }
 
 /** Icon URL for a crypto symbol, e.g. `BTCUSDT`, `BTC-USD`, `hyperliquid:BTC`. */
@@ -131,9 +139,8 @@ export function lseIconUrl(raw: string): string {
   if (known) return `${ICON_DIR}/${known}.svg`;
   const meta = symbolMeta(symbol);
   if (meta.group === "crypto") return cryptoIconUrl(symbol);
-  if (meta.group === "forex" || /^[A-Z]{6}$/.test(symbol)) return `${ICON_DIR}/forex.svg`;
-  if (meta.group === "commodities") return `${ICON_DIR}/commodity.svg`;
-  return `${ICON_DIR}/stock.svg`;
+  if (!symbol) return `${ICON_DIR}/stock.svg`;
+  return nonCryptoMonogram(symbol);
 }
 
 /** Icon URL for any symbol; `groupHint` skips the catalog lookup when known. */
