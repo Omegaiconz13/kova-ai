@@ -1273,7 +1273,7 @@
     "subtitle": "Configure credenciais de modelo e tokens de origem de dados de mercado para este projeto local.",
     "unavailable": "As configurações não estão disponíveis",
     "llmSettings": "Configurações de LLM",
-    "llmSettingsDesc": "Escolha o modelo usado pelo agente e salve-o em ~/.vibe-trading/.env.",
+    "llmSettingsDesc": "Escolha o modelo usado pelo agente.",
     "connection": "Conexão",
     "model": "Modelo",
     "useProviderDefaults": "Usar padrões do provedor",
@@ -1932,6 +1932,11 @@
       "local": "Meu fuso horário ({{zone}})",
       "exchange": "Horário da bolsa"
     },
+    "appearance": {
+      "title": "Aparência",
+      "description": "Escolha o tema do aplicativo e o idioma da interface. Essas preferências valem em todo o aplicativo.",
+      "theme": "Tema"
+    },
     "tabs": {
       "label": "Settings sections",
       "models": "Models & AI",
@@ -1945,7 +1950,6 @@
       "description": "Ative ou desative provedores. Os provedores ativos são testados automaticamente em ordem; se um não estiver disponível ou falhar, o próximo que funcionar assume.",
       "keysHint": "Digite uma chave de API ou token abaixo e clique em Salvar. As chaves salvas ficam neste dispositivo e nunca são exibidas novamente.",
       "keyedGroup": "Provedores com chave",
-      "builtInGroup": "Provedores integrados",
       "toggle": "Ativar ou desativar {{name}}",
       "statusReady": "Pronto",
       "statusNeedsKey": "Requer chave de API",
@@ -1953,7 +1957,10 @@
       "automaticDescription": "A prioridade é calculada automaticamente a partir dos provedores ativos e da saúde recente. Provedores desativados nunca são usados e solicitações explícitas de fonte permanecem fixas.",
       "showOrder": "Mostrar ordem de fallback por mercado",
       "hideOrder": "Ocultar ordem de fallback",
-      "noEnabledProviders": "Nenhum provedor ativo para este mercado."
+      "noEnabledProviders": "Nenhum provedor ativo para este mercado.",
+      "disabledBuiltInGroup": "Provedores integrados desativados",
+      "disabledBuiltInHint": "Estes provedores gratuitos foram desativados anteriormente. Reative um para restaurá-lo como fonte de dados de reserva.",
+      "reenable": "Reativar"
     }
   },
   "agent": {

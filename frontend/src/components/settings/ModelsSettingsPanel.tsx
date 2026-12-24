@@ -50,7 +50,8 @@ interface CustomDraft {
 
 type CustomStage = "testing" | "saving" | "activating" | null;
 
-const CUSTOM_PREFIX = "custom:";
+export const CUSTOM_PROVIDER_PREFIX = "custom:";
+const CUSTOM_PREFIX = CUSTOM_PROVIDER_PREFIX;
 const NEW_CUSTOM_VALUE = `${CUSTOM_PREFIX}new`;
 
 function toForm(settings: LLMSettings): LLMFormState {
@@ -88,7 +89,13 @@ function customProfileId(label: string, existing: CustomProviderProfile[]): stri
   return candidate;
 }
 
-export function ModelsSettingsPanel({ refreshToken = 0 }: { refreshToken?: number } = {}) {
+export function ModelsSettingsPanel({
+  refreshToken = 0,
+  onSelectionChange,
+}: {
+  refreshToken?: number;
+  onSelectionChange?: (selection: string) => void;
+} = {}) {
   const { t } = useTranslation();
   const isDesktop = window.vibeDesktop?.isDesktop === true;
   const [settings, setSettings] = useState<LLMSettings | null>(null);
@@ -216,6 +223,10 @@ export function ModelsSettingsPanel({ refreshToken = 0 }: { refreshToken?: numbe
     return customProfiles.find((profile) => profile.id === selectedValue.slice(CUSTOM_PREFIX.length));
   }, [customProfiles, selectedValue]);
   const isAddingCustom = selectedValue === NEW_CUSTOM_VALUE;
+
+  useEffect(() => {
+    onSelectionChange?.(selectedValue);
+  }, [onSelectionChange, selectedValue]);
 
   const currentSelectionRef = useRef(selectedValue);
   currentSelectionRef.current = selectedValue;
@@ -975,8 +986,7 @@ export function ModelsSettingsPanel({ refreshToken = 0 }: { refreshToken?: numbe
         {canSaveSettings ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 text-xs text-muted-foreground">
-              <span className="font-medium text-foreground">{t("settings.saved")}: </span>
-              <span className="break-all font-mono">{settings.env_path}</span>
+              <span className="font-medium text-foreground">{t("settings.saved")}</span>
             </div>
             <button type="submit" disabled={saving} className={primaryButtonClass}>
               {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}

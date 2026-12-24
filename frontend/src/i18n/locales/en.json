@@ -1288,7 +1288,7 @@
     "subtitle": "Configure model credentials and market data source tokens for this local project.",
     "unavailable": "Settings are unavailable",
     "llmSettings": "LLM Settings",
-    "llmSettingsDesc": "Choose the model used by the agent and save it to ~/.vibe-trading/.env.",
+    "llmSettingsDesc": "Choose the model used by the agent.",
     "connection": "Connection",
     "model": "Model",
     "useProviderDefaults": "Use provider defaults",
@@ -1947,6 +1947,11 @@
       "local": "My time zone ({{zone}})",
       "exchange": "Exchange time"
     },
+    "appearance": {
+      "title": "Appearance",
+      "description": "Choose the app theme and interface language. These preferences apply everywhere in the app.",
+      "theme": "Theme"
+    },
     "tabs": {
       "label": "Settings sections",
       "models": "Models & AI",
@@ -1960,7 +1965,6 @@
       "description": "Turn providers on or off. Enabled providers are tried automatically; if one is unavailable or fails, the next working provider takes over.",
       "keysHint": "Enter an API key or token below and click Save. Saved keys stay on this machine and are never shown again.",
       "keyedGroup": "Keyed providers",
-      "builtInGroup": "Built-in providers",
       "toggle": "Turn {{name}} on or off",
       "statusReady": "Ready",
       "statusNeedsKey": "Needs API key",
@@ -1968,7 +1972,10 @@
       "automaticDescription": "Priority is calculated automatically from enabled providers and recent health. Disabled providers are never used, and explicit source requests stay pinned.",
       "showOrder": "Show fallback order by market",
       "hideOrder": "Hide fallback order",
-      "noEnabledProviders": "No enabled providers for this market."
+      "noEnabledProviders": "No enabled providers for this market.",
+      "disabledBuiltInGroup": "Disabled built-in providers",
+      "disabledBuiltInHint": "These free providers were turned off earlier. Re-enable one to restore it as a fallback data source.",
+      "reenable": "Re-enable"
     }
   },
   "agent": {

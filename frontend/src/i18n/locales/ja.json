@@ -1267,7 +1267,7 @@
     "subtitle": "このローカルプロジェクトのモデル認証情報とマーケットデータソーストークンを設定します。",
     "unavailable": "設定は利用できません",
     "llmSettings": "LLM 設定",
-    "llmSettingsDesc": "エージェントが使用するモデルを選択し、~/.vibe-trading/.env に保存します。",
+    "llmSettingsDesc": "エージェントが使用するモデルを選択します。",
     "connection": "接続",
     "model": "モデル",
     "useProviderDefaults": "プロバイダーのデフォルトを使用",
@@ -1926,6 +1926,11 @@
       "local": "自分のタイムゾーン（{{zone}}）",
       "exchange": "取引所時間"
     },
+    "appearance": {
+      "title": "外観",
+      "description": "アプリのテーマと表示言語を選択します。これらの設定はアプリ全体に適用されます。",
+      "theme": "テーマ"
+    },
     "tabs": {
       "label": "Settings sections",
       "models": "Models & AI",
@@ -1939,7 +1944,6 @@
       "description": "プロバイダーをオンまたはオフにします。有効なプロバイダーは自動的に順番に試され、利用できない場合や失敗した場合は次の利用可能なプロバイダーに切り替わります。",
       "keysHint": "以下に API キーまたはトークンを入力して保存をクリックしてください。保存されたキーはこのデバイスに保管され、再表示されません。",
       "keyedGroup": "キーが必要なプロバイダー",
-      "builtInGroup": "組み込みプロバイダー",
       "toggle": "{{name}} をオンまたはオフにする",
       "statusReady": "準備完了",
       "statusNeedsKey": "API キーが必要",
@@ -1947,7 +1951,10 @@
       "automaticDescription": "優先順位は有効なプロバイダーと直近の状態から自動的に計算されます。無効なプロバイダーは使用されず、明示的なデータソース指定は固定されます。",
       "showOrder": "市場別のフォールバック順を表示",
       "hideOrder": "フォールバック順を隠す",
-      "noEnabledProviders": "この市場に有効なプロバイダーはありません。"
+      "noEnabledProviders": "この市場に有効なプロバイダーはありません。",
+      "disabledBuiltInGroup": "無効になっている組み込みプロバイダー",
+      "disabledBuiltInHint": "これらの無料プロバイダーは以前にオフにされました。再度有効にすると、フォールバックのデータソースとして復元されます。",
+      "reenable": "再度有効にする"
     }
   },
   "agent": {

@@ -344,6 +344,6 @@ it("renders child settings sections with the full api module shape", async () =>
   render(<Settings />);
 
   expect(await screen.findByText(/MiB used/)).toBeInTheDocument();
-  expect(screen.getByText("Custom OpenAI-compatible providers")).toBeInTheDocument();
+  expect(screen.queryByText("Custom OpenAI-compatible providers")).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

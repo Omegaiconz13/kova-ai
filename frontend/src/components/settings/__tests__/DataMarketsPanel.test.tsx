@@ -111,9 +111,9 @@ describe("DataMarketsPanel", () => {
   it("toggles a provider and persists the disabled source list", async () => {
     const initial = dataSourceSettings();
     const updated = dataSourceSettings({
-      disabled_sources: ["yfinance"],
+      disabled_sources: ["fmp"],
       providers: initial.providers.map((item) =>
-        item.id === "yfinance" ? { ...item, enabled: false, status: "disabled" } : item,
+        item.id === "fmp" ? { ...item, enabled: false, status: "disabled" } : item,
       ),
     });
     apiMock.getDataSourceSettings.mockResolvedValue(initial);
@@ -121,15 +121,15 @@ describe("DataMarketsPanel", () => {
 
     render(<DataMarketsPanel />);
 
-    const toggle = await screen.findByRole("switch", { name: "Turn yfinance on or off" });
+    const toggle = await screen.findByRole("switch", { name: "Turn FMP on or off" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
     fireEvent.click(toggle);
 
     await waitFor(() => expect(apiMock.updateDataSourceSettings).toHaveBeenCalledWith({
-      disabled_sources: ["yfinance"],
+      disabled_sources: ["fmp"],
     }));
     await waitFor(() =>
-      expect(screen.getByRole("switch", { name: "Turn yfinance on or off" }))
+      expect(screen.getByRole("switch", { name: "Turn FMP on or off" }))
         .toHaveAttribute("aria-checked", "false"),
     );
   });
@@ -140,12 +140,50 @@ describe("DataMarketsPanel", () => {
 
     render(<DataMarketsPanel />);
 
-    const toggle = await screen.findByRole("switch", { name: "Turn yfinance on or off" });
+    const toggle = await screen.findByRole("switch", { name: "Turn FMP on or off" });
     fireEvent.click(toggle);
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(screen.getByRole("switch", { name: "Turn yfinance on or off" }))
+    expect(screen.getByRole("switch", { name: "Turn FMP on or off" }))
       .toHaveAttribute("aria-checked", "true");
+  });
+
+  it("hides the free built-in providers and the backend env path", async () => {
+    apiMock.getDataSourceSettings.mockResolvedValue(dataSourceSettings());
+
+    render(<DataMarketsPanel />);
+
+    await screen.findByText("Data providers");
+    expect(screen.queryByText("Built-in providers")).not.toBeInTheDocument();
+    expect(screen.queryByText("Disabled built-in providers")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Turn yfinance on or off" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Turn Yahoo Finance on or off" })).not.toBeInTheDocument();
+    expect(screen.queryByText("agent/.env")).not.toBeInTheDocument();
+  });
+
+  it("offers a recovery control for a previously disabled built-in provider", async () => {
+    const initial = dataSourceSettings({
+      disabled_sources: ["yahoo"],
+      providers: dataSourceSettings().providers.map((item) =>
+        item.id === "yahoo" ? { ...item, enabled: false, status: "disabled" } : item,
+      ),
+    });
+    const updated = dataSourceSettings();
+    apiMock.getDataSourceSettings.mockResolvedValue(initial);
+    apiMock.updateDataSourceSettings.mockResolvedValue(updated);
+
+    render(<DataMarketsPanel />);
+
+    expect(await screen.findByText("Disabled built-in providers")).toBeInTheDocument();
+    expect(screen.getByText("Yahoo Finance")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Re-enable" }));
+
+    await waitFor(() => expect(apiMock.updateDataSourceSettings).toHaveBeenCalledWith({
+      disabled_sources: [],
+    }));
+    await waitFor(() =>
+      expect(screen.queryByText("Disabled built-in providers")).not.toBeInTheDocument(),
+    );
   });
 
   it("shows read-only automatic priority and omits disabled providers", async () => {

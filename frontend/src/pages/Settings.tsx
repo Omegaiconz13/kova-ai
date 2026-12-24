@@ -7,7 +7,10 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useInRouterContext, useLocation, useNavigate } from "react-router";
-import { ModelsSettingsPanel } from "@/components/settings/ModelsSettingsPanel";
+import {
+  CUSTOM_PROVIDER_PREFIX,
+  ModelsSettingsPanel,
+} from "@/components/settings/ModelsSettingsPanel";
 import { DataMarketsPanel } from "@/components/settings/DataMarketsPanel";
 import { ChannelSettings } from "@/components/settings/ChannelSettings";
 import { SystemStoragePanel } from "@/components/settings/SystemStoragePanel";
@@ -37,6 +40,7 @@ interface SettingsViewProps {
 function SettingsView({ navigate, location }: SettingsViewProps) {
   const { t } = useTranslation();
   const [modelsRefreshToken, setModelsRefreshToken] = useState(0);
+  const [selectedProviderValue, setSelectedProviderValue] = useState("");
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (typeof window === "undefined") return "models";
     if (window.location.hash === "#history-storage") return "system";
@@ -98,12 +102,18 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{t("settings.subtitle")}</p>
         </header>
 
-        <div className="mt-6 lg:grid lg:grid-cols-[190px_minmax(0,1fr)] lg:gap-8">
-          <nav aria-label={t("settings.tabs.label")} className="mb-5 lg:mb-0">
+        <div className="mt-6 lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10">
+          <nav
+            aria-label={t("settings.tabs.label")}
+            className="sticky top-0 z-20 -mx-4 mb-6 border-b border-border bg-black/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:mx-0 lg:mb-0 lg:self-start lg:border-b-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none"
+          >
+            <p className="mb-3 hidden text-xs font-medium uppercase tracking-wide text-muted-foreground lg:block">
+              {t("settings.tabs.label")}
+            </p>
             <div
               role="tablist"
               aria-label={t("settings.tabs.label")}
-              className="flex gap-1 overflow-x-auto border-b border-border pb-2 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4"
+              className="flex gap-2 overflow-x-auto lg:flex-col lg:gap-2 lg:overflow-visible lg:border-e lg:border-border lg:pe-6"
             >
               {SETTINGS_TABS.map(({ id, labelKey, icon: Icon }) => {
                 const selected = activeTab === id;
@@ -117,13 +127,13 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
                     aria-controls={`settings-panel-${id}`}
                     onClick={() => selectTab(id)}
                     className={cn(
-                      "inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-start text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:w-full",
+                      "inline-flex shrink-0 items-center gap-3 rounded-xl px-4 py-3 text-start text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:w-full",
                       selected
                         ? "bg-muted font-medium text-foreground"
                         : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                     )}
                   >
-                    <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <Icon className="h-5 w-5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     {t(labelKey)}
                   </button>
                 );
@@ -140,8 +150,13 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
               className={panelClass}
             >
               <div className="space-y-8">
-                <ModelsSettingsPanel refreshToken={modelsRefreshToken} />
-                <CustomProviderManager onActivated={() => setModelsRefreshToken((value) => value + 1)} />
+                <ModelsSettingsPanel
+                  refreshToken={modelsRefreshToken}
+                  onSelectionChange={setSelectedProviderValue}
+                />
+                {selectedProviderValue.startsWith(CUSTOM_PROVIDER_PREFIX) ? (
+                  <CustomProviderManager onActivated={() => setModelsRefreshToken((value) => value + 1)} />
+                ) : null}
               </div>
             </div>
 

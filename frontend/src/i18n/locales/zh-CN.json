@@ -1267,7 +1267,7 @@
     "subtitle": "配置此本地项目的模型凭证和市场数据源 Token。",
     "unavailable": "设置不可用",
     "llmSettings": "LLM 设置",
-    "llmSettingsDesc": "选择智能体使用的模型，并保存到 ~/.vibe-trading/.env。",
+    "llmSettingsDesc": "选择智能体使用的模型。",
     "connection": "连接",
     "model": "模型",
     "useProviderDefaults": "使用提供商默认设置",
@@ -1926,6 +1926,11 @@
       "local": "我的时区（{{zone}}）",
       "exchange": "交易所时间"
     },
+    "appearance": {
+      "title": "外观",
+      "description": "选择应用主题和界面语言。这些偏好设置会应用于整个应用。",
+      "theme": "主题"
+    },
     "tabs": {
       "label": "Settings sections",
       "models": "Models & AI",
@@ -1939,7 +1944,6 @@
       "description": "开启或关闭数据提供商。已启用的提供商会自动按顺序尝试；如果某个不可用或失败，会自动切换到下一个可用提供商。",
       "keysHint": "在下方输入 API 密钥或令牌，然后点击保存。保存的密钥仅存储在本机，之后不会再显示。",
       "keyedGroup": "需要密钥的提供商",
-      "builtInGroup": "内置提供商",
       "toggle": "开启或关闭 {{name}}",
       "statusReady": "就绪",
       "statusNeedsKey": "需要 API 密钥",
@@ -1947,7 +1951,10 @@
       "automaticDescription": "优先级会根据已启用的提供商和近期健康状态自动计算。已关闭的提供商不会被使用，显式指定的数据源保持不变。",
       "showOrder": "按市场显示回退顺序",
       "hideOrder": "隐藏回退顺序",
-      "noEnabledProviders": "该市场没有已启用的提供商。"
+      "noEnabledProviders": "该市场没有已启用的提供商。",
+      "disabledBuiltInGroup": "已禁用的内置提供商",
+      "disabledBuiltInHint": "这些免费提供商之前已被关闭。重新启用即可恢复为备用数据源。",
+      "reenable": "重新启用"
     }
   },
   "agent": {

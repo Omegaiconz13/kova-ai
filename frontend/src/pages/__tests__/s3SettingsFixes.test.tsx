@@ -536,6 +536,9 @@ describe("L70 + K12-M24 custom provider activation", () => {
 
     render(<Settings />);
     expect(await screen.findByText("Loaded 2 available models.")).toBeInTheDocument();
+    fireEvent.change(screen.getByDisplayValue("Claude Code CLI (local login)"), {
+      target: { value: "custom:demo" },
+    });
     fireEvent.click(await screen.findByRole("button", { name: "Activate" }));
 
     await waitFor(() => expect(api.activateCustomProvider).toHaveBeenCalledWith("demo"));
@@ -577,6 +580,9 @@ describe("L70 + K12-M24 custom provider activation", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
 
     render(<Settings />);
+    fireEvent.change(await screen.findByDisplayValue("OpenRouter"), {
+      target: { value: "custom:demo" },
+    });
     fireEvent.click(await screen.findByRole("button", { name: "Activate" }));
 
     await waitFor(() =>

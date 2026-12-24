@@ -16,6 +16,7 @@ import {
   hintClass,
   labelClass,
   primaryButtonClass,
+  secondaryButtonClass,
   sectionHeadingClass,
 } from "@/components/settings/settingsUi";
 import { marketLabel } from "@/components/settings/marketLabels";
@@ -127,7 +128,7 @@ export function DataMarketsPanel() {
 
   const providers = settings?.providers ?? [];
   const keyedProviders = providers.filter((provider) => provider.group === "keyed");
-  const builtinProviders = providers.filter((provider) => provider.group === "builtin");
+  const disabledBuiltins = providers.filter((provider) => provider.group === "builtin" && !provider.enabled);
   const providerById = useMemo(
     () => new Map(providers.map((provider) => [provider.id, provider])),
     [providers],
@@ -309,25 +310,6 @@ export function DataMarketsPanel() {
     );
   };
 
-  const renderBuiltinProvider = (provider: DataSourceProvider) => (
-    <div key={provider.id} className="flex items-center justify-between gap-3 py-2.5" title={provider.description}>
-      <div className="min-w-0">
-        <div className="truncate text-sm text-foreground">{provider.label}</div>
-        <div className={`inline-flex items-center gap-1.5 text-xs ${STATUS_TEXT[provider.status]}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[provider.status]}`} aria-hidden="true" />
-          {statusLabel(provider)}
-        </div>
-      </div>
-      <ToggleSwitch
-        checked={provider.enabled}
-        label={t("settings.dataProviders.toggle", { name: provider.label })}
-        disabled={togglingProviderId !== null}
-        busy={togglingProviderId === provider.id}
-        onChange={(next) => void toggleProvider(provider, next)}
-      />
-    </div>
-  );
-
   const sourceOrders = settings?.source_orders ?? [];
   const priorityOrders = sourceOrders
     .map((entry) => ({
@@ -397,11 +379,28 @@ export function DataMarketsPanel() {
             </div>
           ) : null}
 
-          {builtinProviders.length ? (
+          {disabledBuiltins.length ? (
             <div className="space-y-2 pt-3">
-              <h4 className="text-xs font-medium text-muted-foreground">{t("settings.dataProviders.builtInGroup")}</h4>
-              <div className="grid gap-x-8 sm:grid-cols-2">
-                {builtinProviders.map(renderBuiltinProvider)}
+              <h4 className="text-xs font-medium text-muted-foreground">{t("settings.dataProviders.disabledBuiltInGroup")}</h4>
+              <p className={hintClass}>{t("settings.dataProviders.disabledBuiltInHint")}</p>
+              <div className="divide-y divide-border rounded-xl border border-border bg-card">
+                {disabledBuiltins.map((provider) => (
+                  <div key={provider.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm text-foreground">{provider.label}</div>
+                      <div className="text-xs text-muted-foreground">{t("settings.off")}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void toggleProvider(provider, true)}
+                      disabled={togglingProviderId !== null}
+                      className={secondaryButtonClass}
+                    >
+                      {togglingProviderId === provider.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                      {t("settings.dataProviders.reenable")}
+                    </button>
+                  </div>
+                ))}
               </div>
             </div>
           ) : null}
@@ -454,10 +453,7 @@ export function DataMarketsPanel() {
           </a>
         </fieldset>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-          <p className="min-w-0 truncate font-mono text-[11px] text-muted-foreground" title={settings.env_path}>
-            {settings.env_path}
-          </p>
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-border pt-5">
           <button type="submit" disabled={savingCredentials} className={primaryButtonClass}>
             {savingCredentials
               ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

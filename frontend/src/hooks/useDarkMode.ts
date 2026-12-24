@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { safeGet, safeSet } from "@/lib/storage";
 import { publishThemeChange } from "@/lib/theme-store";
 
@@ -11,41 +11,68 @@ function getPreferredTheme(): boolean {
   return safeGet(STORAGE_KEY) !== "light";
 }
 
-export function useDarkMode() {
-  const [dark, setDark] = useState(getPreferredTheme);
-  const darkRef = useRef(dark);
+// Shared across every useDarkMode instance in the tab so the sidebar toggle and
+// the Settings appearance control stay in sync.
+let currentDark = getPreferredTheme();
+let unpersisted = false;
+const listeners = new Set<() => void>();
+let storageBound = false;
 
-  useEffect(() => {
-    darkRef.current = dark;
+function applyTheme(dark: boolean, notify: boolean) {
+  currentDark = dark;
+  if (typeof document !== "undefined") {
     document.documentElement.classList.toggle("dark", dark);
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
-    publishThemeChange();
-  }, [dark]);
+  }
+  publishThemeChange();
+  if (notify) listeners.forEach((listener) => listener());
+}
+
+function syncFromStorage() {
+  unpersisted = false;
+  const next = getPreferredTheme();
+  if (next !== currentDark) applyTheme(next, true);
+  else publishThemeChange();
+}
+
+function bindStorage() {
+  if (storageBound || typeof window === "undefined") return;
+  storageBound = true;
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORAGE_KEY && event.key !== null) return;
+    syncFromStorage();
+  });
+}
+
+function subscribe(listener: () => void) {
+  bindStorage();
+  listeners.add(listener);
+  if (!unpersisted) {
+    const stored = getPreferredTheme();
+    if (stored !== currentDark) applyTheme(stored, false);
+  }
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSnapshot() {
+  return currentDark;
+}
+
+export function useDarkMode() {
+  const dark = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
-    const syncTheme = (nextDark: boolean) => {
-      const changed = darkRef.current !== nextDark;
-      darkRef.current = nextDark;
-      setDark(nextDark);
-      if (!changed) publishThemeChange();
-    };
-
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY && event.key !== null) return;
-      syncTheme(getPreferredTheme());
-    };
-    window.addEventListener("storage", onStorage);
-
-    return () => {
-      window.removeEventListener("storage", onStorage);
-    };
-  }, []);
+    applyTheme(currentDark, false);
+  }, [dark]);
 
   const toggle = useCallback(() => {
-    const nextDark = !darkRef.current;
-    darkRef.current = nextDark;
-    safeSet(STORAGE_KEY, nextDark ? "dark" : "light");
-    setDark(nextDark);
+    const next = !currentDark;
+    const stored = next ? "dark" : "light";
+    safeSet(STORAGE_KEY, stored);
+    unpersisted = safeGet(STORAGE_KEY) !== stored;
+    applyTheme(next, true);
   }, []);
 
   return { dark, toggle };

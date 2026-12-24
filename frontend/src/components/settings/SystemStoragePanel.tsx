@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
 import { HistoryStorageSettings } from "@/components/settings/HistoryStorageSettings";
 import { TimeDisplaySettings } from "@/components/settings/TimeDisplaySettings";
 import { SoftwareUpdateSettings } from "@/components/settings/SoftwareUpdateSettings";
@@ -60,6 +61,8 @@ export function SystemStoragePanel() {
           </section>
         ) : null}
       </div>
+
+      <AppearanceSettings />
 
       <SoftwareUpdateSettings />
     </div>
