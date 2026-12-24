@@ -190,13 +190,9 @@ def register_market_feed_routes(app: FastAPI, require_auth: Callable) -> None:
             return _error(exc, symbol=symbol)
 
     @app.get("/api/markets/feed/calendar", dependencies=[Depends(require_auth)])
-    def feed_calendar(
-        week: str = Query("this"),
-        impact: str = Query(""),
-        currency: str = Query(""),
-    ) -> dict[str, Any]:
+    def feed_calendar() -> dict[str, Any]:
         try:
-            return get_market_feed().get_calendar(week=week, impact=impact, currency=currency)
+            return get_market_feed().get_calendar()
         except Exception as exc:  # noqa: BLE001
             return _error(exc)
 

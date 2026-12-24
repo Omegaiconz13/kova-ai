@@ -30,6 +30,34 @@ from .timeframes import (
 
 YAHOO_DELAY_MINUTES = 15
 
+COMMODITIES: list[tuple[str, str, str, float, str]] = [
+    ("GOLD", "Gold Futures", "COMEX", 100.0, "GC=F"),
+    ("SILVER", "Silver Futures", "COMEX", 5000.0, "SI=F"),
+    ("WTI", "WTI Crude Oil Futures", "NYMEX", 1000.0, "CL=F"),
+    ("BRENT", "Brent Crude Oil Futures", "NYMEX", 1000.0, "BZ=F"),
+    ("NATGAS", "Natural Gas Futures", "NYMEX", 10000.0, "NG=F"),
+    ("COPPER", "Copper Futures", "COMEX", 25000.0, "HG=F"),
+    ("PLATINUM", "Platinum Futures", "NYMEX", 50.0, "PL=F"),
+    ("PALLADIUM", "Palladium Futures", "NYMEX", 100.0, "PA=F"),
+    ("CORN", "Corn Futures", "CBOT", 5000.0, "ZC=F"),
+    ("WHEAT", "Wheat Futures", "CBOT", 5000.0, "ZW=F"),
+    ("SOYBEAN", "Soybean Futures", "CBOT", 5000.0, "ZS=F"),
+    ("COFFEE", "Coffee Futures", "ICE", 37500.0, "KC=F"),
+    ("SUGAR", "Sugar Futures", "ICE", 112000.0, "SB=F"),
+    ("COTTON", "Cotton Futures", "ICE", 50000.0, "CT=F"),
+    ("COCOA", "Cocoa Futures", "ICE", 10.0, "CC=F"),
+    ("ORANGE", "Orange Juice Futures", "ICE", 15000.0, "OJ=F"),
+    ("RICE", "Rough Rice Futures", "CBOT", 2000.0, "ZR=F"),
+    ("OATS", "Oats Futures", "CBOT", 5000.0, "ZO=F"),
+    ("LUMBER", "Lumber Futures", "CME", 110.0, "LBS=F"),
+    ("CATTLE", "Live Cattle Futures", "CME", 40000.0, "LE=F"),
+    ("HOGS", "Lean Hogs Futures", "CME", 40000.0, "HE=F"),
+]
+_COMMODITY_YAHOO: dict[str, str] = {ticker: yahoo for ticker, _, _, _, yahoo in COMMODITIES}
+_COMMODITY_BY_SYMBOL: dict[str, tuple[str, str, float]] = {
+    ticker: (name, exchange, unit) for ticker, name, exchange, unit, _ in COMMODITIES
+}
+
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
@@ -72,6 +100,23 @@ def _catalog_item(
         "mintick": mintick,
         "logo_key": logo_key or symbol,
     }
+
+
+def _commodity_item(ticker: str, name: str, exchange: str, unit: float) -> dict[str, Any]:
+    return _catalog_item(
+        ticker,
+        name,
+        asset_class="commodity",
+        exchange=exchange,
+        prefix=exchange,
+        timezone_name="America/Chicago",
+        session="1700-1600",
+        session_extended=None,
+        currency="USD",
+        market="commodity",
+        contract_unit=unit,
+        logo_key=ticker,
+    )
 
 
 def _build_catalog() -> list[dict[str, Any]]:
@@ -182,21 +227,8 @@ def _build_catalog() -> list[dict[str, Any]]:
     for ticker, name, exch, unit, ccy in futures:
         items.append(_catalog_item(ticker, name, asset_class="futures", exchange=exch, prefix=exch, timezone_name="America/Chicago", session="1700-1600", session_extended=None, currency=ccy, market="futures", contract_unit=unit, logo_key=ticker))
 
-    commodities = [
-        ("GOLD", "Gold Futures", "COMEX", 100.0), ("SILVER", "Silver Futures", "COMEX", 5000.0),
-        ("WTI", "WTI Crude Oil Futures", "NYMEX", 1000.0), ("BRENT", "Brent Crude Oil Futures", "NYMEX", 1000.0),
-        ("NATGAS", "Natural Gas Futures", "NYMEX", 10000.0), ("COPPER", "Copper Futures", "COMEX", 25000.0),
-        ("PLATINUM", "Platinum Futures", "NYMEX", 50.0), ("PALLADIUM", "Palladium Futures", "NYMEX", 100.0),
-        ("CORN", "Corn Futures", "CBOT", 5000.0), ("WHEAT", "Wheat Futures", "CBOT", 5000.0),
-        ("SOYBEAN", "Soybean Futures", "CBOT", 5000.0), ("COFFEE", "Coffee Futures", "ICE", 37500.0),
-        ("SUGAR", "Sugar Futures", "ICE", 112000.0), ("COTTON", "Cotton Futures", "ICE", 50000.0),
-        ("COCOA", "Cocoa Futures", "ICE", 10.0), ("ORANGE", "Orange Juice Futures", "ICE", 15000.0),
-        ("RICE", "Rough Rice Futures", "CBOT", 2000.0), ("OATS", "Oats Futures", "CBOT", 5000.0),
-        ("LUMBER", "Lumber Futures", "CME", 110.0), ("CATTLE", "Live Cattle Futures", "CME", 40000.0),
-        ("HOGS", "Lean Hogs Futures", "CME", 40000.0),
-    ]
-    for ticker, name, exch, unit in commodities:
-        items.append(_catalog_item(ticker, name, asset_class="commodity", exchange=exch, prefix=exch, timezone_name="America/Chicago", session="1700-1600", session_extended=None, currency="USD", market="commodity", contract_unit=unit, logo_key=ticker))
+    for ticker, name, exch, unit, _yahoo in COMMODITIES:
+        items.append(_commodity_item(ticker, name, exch, unit))
 
     fx = [
         ("EURUSD", "Euro / US Dollar"), ("GBPUSD", "British Pound / US Dollar"),
@@ -359,15 +391,6 @@ def _is_fx(symbol: str) -> bool:
 def _is_metal(symbol: str) -> bool:
     return symbol in {"XAUUSD", "XAGUSD"}
 
-_COMMODITY_YAHOO: dict[str, str] = {
-    "GOLD": "GC=F", "SILVER": "SI=F", "WTI": "CL=F", "BRENT": "BZ=F",
-    "NATGAS": "NG=F", "COPPER": "HG=F", "PLATINUM": "PL=F", "PALLADIUM": "PA=F",
-    "CORN": "ZC=F", "WHEAT": "ZW=F", "SOYBEAN": "ZS=F", "COFFEE": "KC=F",
-    "SUGAR": "SB=F", "COTTON": "CT=F", "COCOA": "CC=F", "ORANGE": "OJ=F",
-    "RICE": "ZR=F", "OATS": "ZO=F", "LUMBER": "LBS=F", "CATTLE": "LE=F",
-    "HOGS": "HE=F",
-}
-
 
 def _is_futures(symbol: str) -> bool:
     return symbol.endswith("=F")
@@ -381,8 +404,9 @@ def _infer_instrument(symbol: str) -> dict[str, Any]:
     if _is_metal(symbol):
         name = "Gold Futures" if symbol == "XAUUSD" else "Silver Futures"
         return _catalog_item(symbol, name, asset_class="futures", exchange="COMEX", prefix="COMEX", timezone_name="America/Chicago", session="1700-1600", session_extended=None, currency="USD", market="futures", contract_unit=100.0 if symbol == "XAUUSD" else 5000.0, logo_key=symbol)
-    if symbol in _COMMODITY_YAHOO:
-        return _catalog_item(symbol, symbol.title(), asset_class="commodity", exchange="COMEX", prefix="COMEX", timezone_name="America/Chicago", session="1700-1600", session_extended=None, currency="USD", market="commodity", logo_key=symbol)
+    if symbol in _COMMODITY_BY_SYMBOL:
+        name, exchange, unit = _COMMODITY_BY_SYMBOL[symbol]
+        return _commodity_item(symbol, name, exchange, unit)
     if _is_fx(symbol):
         return _catalog_item(symbol, f"{symbol[:3]} / {symbol[3:6]}" if len(symbol) == 6 else symbol, asset_class="forex", exchange="FX", prefix="FX", timezone_name="UTC", session="24x7", session_extended=None, currency="USD", market="forex", volume=False, pricescale=100000, mintick=0.00001)
     if _is_futures(symbol):
@@ -431,7 +455,7 @@ def instrument_for(raw: str) -> Instrument:
     )
 
 
-def _yahoo_symbol(symbol: str) -> str:
+def yahoo_symbol(symbol: str) -> str:
     if symbol in {"XAUUSD", "XAGUSD"}:
         return "GC=F" if symbol == "XAUUSD" else "SI=F"
     if symbol in _COMMODITY_YAHOO:
@@ -720,7 +744,7 @@ def _fetch_yahoo(symbol: str, base_tf: str, yahoo_interval: str, limit: int, sta
     if period1 >= period2:
         period1 = period2 - max(base_ms // 1000, 60)
     meta: dict[str, Any] = {}
-    rows, _currency = yahoo_client.get_chart(_yahoo_symbol(symbol), interval=yahoo_interval, period1=period1, period2=period2 + 1, meta_out=meta)
+    rows, _currency = yahoo_client.get_chart(yahoo_symbol(symbol), interval=yahoo_interval, period1=period1, period2=period2 + 1, meta_out=meta)
     exchange_tz = meta.get("exchange_timezone") or tz_name or "UTC"
     daily = yahoo_interval in {"1d", "1wk", "1mo"}
     period = yahoo_interval in {"1wk", "1mo"}
@@ -826,6 +850,10 @@ def _fetch_tencent(symbol: str, interval: str, limit: int, start_ms: int | None,
     return _frame_rows(frame, daily=True, tz_name=tz_name, period="D")
 
 
+def _supports_eastmoney(inst: Instrument) -> bool:
+    return inst.asset_class in {"stock", "etf"}
+
+
 class EquityVenue:
     name = "equities"
     display_name = "Yahoo Finance / Eastmoney"
@@ -868,7 +896,7 @@ class EquityVenue:
             attempts.append(("yahoo", lambda: _fetch_yahoo(inst.symbol, base_tf, yahoo_interval, base_limit, start_ms, end_ms, inst.timezone, session=inst.session)))
         else:
             attempts.append(("yahoo", lambda: _fetch_yahoo(inst.symbol, base_tf, yahoo_interval, base_limit, start_ms, end_ms, inst.timezone, session=inst.session)))
-            if not _is_fx(inst.symbol) and not _is_futures(inst.symbol) and not _is_index(inst.symbol) and not _is_metal(inst.symbol) and inst.asset_class != "commodity":
+            if _supports_eastmoney(inst):
                 em_choice = _eastmoney_interval(target)
                 if em_choice is not None:
                     attempts.append(("eastmoney", lambda: _fetch_eastmoney(inst.symbol, em_choice[1], base_limit, start_ms, end_ms, inst.timezone)))
