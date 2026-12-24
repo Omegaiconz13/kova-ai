@@ -49,13 +49,12 @@ export const correlationTrendDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "regimeBackground", title: "Regime Background", type: "bool", defval: true },
     { key: "zeroCrossMarkers", title: "Zero Cross Markers", type: "bool", defval: false },
   ],
-  { length: 20, source: "close", threshold: 0.5, regimeBackground: true, zeroCrossMarkers: false },
   (bars, inputs) => {
-    const length = Math.max(2, Math.round(inputNumber(inputs, "length", 20)));
-    const source = inputString(inputs, "source", "close");
-    const threshold = inputNumber(inputs, "threshold", 0.5);
-    const regimeBackground = inputBool(inputs, "regimeBackground", true);
-    const zeroCrossMarkers = inputBool(inputs, "zeroCrossMarkers", false);
+    const length = inputNumber(inputs, "length");
+    const source = inputString(inputs, "source");
+    const threshold = inputNumber(inputs, "threshold");
+    const regimeBackground = inputBool(inputs, "regimeBackground");
+    const zeroCrossMarkers = inputBool(inputs, "zeroCrossMarkers");
     const values = computeCorrelationTrend(bars, source, length);
     const interval = barInterval(bars);
     const backgrounds: Background[] = [];
@@ -103,8 +102,3 @@ export const correlationTrendDescriptor: NativeIndicatorDescriptor = makeNative(
 );
 
 export const LUX_STATS_INDICATORS: NativeIndicatorDescriptor[] = [correlationTrendDescriptor];
-
-export const LUX_STATS_CATALOG = [
-  { id: "lux-correlation-trend", name: "Correlation Trend Indicator", type: "lux.correlation-trend", family: "Statistics" },
-];
-

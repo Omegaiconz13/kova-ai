@@ -156,20 +156,18 @@ export const openingRangeDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "showSessionMa", title: "Session Moving Average", type: "bool", defval: false },
     { key: "sessionMaLen", title: "Session MA Length", type: "int", defval: 20, min: 1, max: 200 },
   ],
-  { timePeriod: 30, targetPct: 50, targetCount: 3, showHistorical: true, showSessionMa: false, sessionMaLen: 20 },
   (bars, inputs) => {
-    const timePeriod = Math.max(5, Math.round(inputNumber(inputs, "timePeriod", 30)));
-    const targetPct = Math.max(10, inputNumber(inputs, "targetPct", 50));
-    const targetCount = Math.max(1, Math.round(inputNumber(inputs, "targetCount", 3)));
-    const showHistorical = inputBool(inputs, "showHistorical", true);
-    const showSessionMa = inputBool(inputs, "showSessionMa", false);
-    const sessionMaLen = Math.max(1, Math.round(inputNumber(inputs, "sessionMaLen", 20)));
+    const timePeriod = inputNumber(inputs, "timePeriod");
+    const targetPct = inputNumber(inputs, "targetPct");
+    const targetCount = inputNumber(inputs, "targetCount");
+    const showHistorical = inputBool(inputs, "showHistorical");
+    const showSessionMa = inputBool(inputs, "showSessionMa");
+    const sessionMaLen = inputNumber(inputs, "sessionMaLen");
     const result = computeOpeningRange(bars, timePeriod, targetPct, targetCount, showHistorical, showSessionMa, sessionMaLen);
     const series = result.markers.length ? [markersSeries("orb-markers", "ORB Breakouts", result.markers, true)] : [];
     if (showSessionMa) series.push(lineSeries("orb-session-ma", "Session MA", pointsFrom(bars, result.sessionMa), AMBER, { width: 1, overlay: true }));
     return { series, boxes: result.boxes };
-  },
-);
+  });
 
 // ── 2. Previous Highs & Lows ────────────────────────────────────────────────
 
@@ -230,14 +228,12 @@ export const previousHighsLowsDescriptor: NativeIndicatorDescriptor = makeNative
     { key: "frequency", title: "Frequency", type: "string", defval: "Day", options: ["Hour", "Day", "Week", "Month", "Year"] },
     { key: "filterByPosition", title: "Filter Based On Position", type: "bool", defval: false },
   ],
-  { showLast: 3, frequency: "Day", filterByPosition: false },
   (bars, inputs) => {
-    const showLast = Math.max(1, Math.round(inputNumber(inputs, "showLast", 3)));
-    const frequency = inputString(inputs, "frequency", "Day");
-    const filterByPosition = inputBool(inputs, "filterByPosition", false);
+    const showLast = inputNumber(inputs, "showLast");
+    const frequency = inputString(inputs, "frequency");
+    const filterByPosition = inputBool(inputs, "filterByPosition");
     return { series: [], boxes: computePreviousHighsLows(bars, frequency, showLast, filterByPosition) };
-  },
-);
+  });
 
 // ── 3. 8AM 1H Range & Breaks ────────────────────────────────────────────────
 
@@ -399,29 +395,20 @@ export const eightAmRangeDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "maxZones", title: "Max Zones Displayed (per type)", type: "int", defval: 5, min: 1, max: 20 },
     { key: "zoneExtensionBars", title: "Zone Extension Bars", type: "int", defval: 20, min: 1, max: 200 },
   ],
-  { timezone: "America/New_York", session: "0800-0900", showIFVG: true, showOB: true, maxZones: 5, zoneExtensionBars: 20 },
   (bars, inputs) => {
-    const timezone = inputString(inputs, "timezone", "America/New_York");
-    const session = inputString(inputs, "session", "0800-0900");
-    const showIFVG = inputBool(inputs, "showIFVG", true);
-    const showOB = inputBool(inputs, "showOB", true);
-    const maxZones = Math.max(1, Math.round(inputNumber(inputs, "maxZones", 5)));
-    const zoneExtensionBars = Math.max(1, Math.round(inputNumber(inputs, "zoneExtensionBars", 20)));
+    const timezone = inputString(inputs, "timezone");
+    const session = inputString(inputs, "session");
+    const showIFVG = inputBool(inputs, "showIFVG");
+    const showOB = inputBool(inputs, "showOB");
+    const maxZones = inputNumber(inputs, "maxZones");
+    const zoneExtensionBars = inputNumber(inputs, "zoneExtensionBars");
     const result = computeEightAmRange(bars, timezone, session, showIFVG, showOB, maxZones, zoneExtensionBars);
     const series = result.markers.length ? [markersSeries("e8-markers", "8AM Breaks", result.markers, true)] : [];
     return { series, boxes: result.boxes };
-  },
-);
+  });
 
 export const LUX_SESSION_INDICATORS: NativeIndicatorDescriptor[] = [
   openingRangeDescriptor,
   previousHighsLowsDescriptor,
   eightAmRangeDescriptor,
 ];
-
-export const LUX_SESSION_CATALOG = [
-  { id: "lux-opening-range", name: "Opening Range Breakout", type: "lux.opening-range-breakout", family: "Session" },
-  { id: "lux-previous-hl", name: "Previous Highs & Lows", type: "lux.previous-highs-lows", family: "Session" },
-  { id: "lux-8am-range", name: "8AM 1H Range & Breaks", type: "lux.8am-range", family: "Session" },
-];
-

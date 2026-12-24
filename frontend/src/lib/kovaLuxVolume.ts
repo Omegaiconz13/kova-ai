@@ -26,6 +26,7 @@ import {
   pointsFrom,
   sma,
   sourceValues,
+  swingPivots,
 } from "./kovaLuxMath";
 
 // ── 1. Anchored VWAP ────────────────────────────────────────────────────────
@@ -77,12 +78,11 @@ export const anchoredVwapDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "bands", title: "Bands", type: "bool", defval: false },
     { key: "mult", title: "Multiplier", type: "float", defval: 2, min: 0.5, max: 5, step: 0.1 },
   ],
-  { anchorBars: 100, source: "hlc3", bands: false, mult: 2 },
   (bars, inputs) => {
-    const anchorBars = Math.max(1, Math.round(inputNumber(inputs, "anchorBars", 100)));
-    const source = inputString(inputs, "source", "hlc3");
-    const bands = inputBool(inputs, "bands", false);
-    const mult = Math.max(0.5, inputNumber(inputs, "mult", 2));
+    const anchorBars = inputNumber(inputs, "anchorBars");
+    const source = inputString(inputs, "source");
+    const bands = inputBool(inputs, "bands");
+    const mult = inputNumber(inputs, "mult");
     const result = computeAnchoredVwap(bars, source, anchorBars, mult);
     const series = [lineSeries("avwap", "Anchored VWAP", pointsFrom(bars, result.vwap), VIOLET, { width: 2, overlay: true })];
     const fills = [];
@@ -160,15 +160,14 @@ export const elasticVwmaDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "showEma", title: "Comparison EMA", type: "bool", defval: false },
     { key: "emaLength", title: "EMA Length", type: "int", defval: 39, min: 1, max: 200 },
   ],
-  { source: "close", budgetLookback: 20, budgetMultiplier: 1, showSecond: false, secondBudgetMultiple: 4, showEma: false, emaLength: 39 },
   (bars, inputs) => {
-    const source = inputString(inputs, "source", "close");
-    const budgetLookback = Math.max(1, Math.round(inputNumber(inputs, "budgetLookback", 20)));
-    const budgetMultiplier = Math.max(0.1, inputNumber(inputs, "budgetMultiplier", 1));
-    const showSecond = inputBool(inputs, "showSecond", false);
-    const secondBudgetMultiple = Math.max(1, inputNumber(inputs, "secondBudgetMultiple", 4));
-    const showEma = inputBool(inputs, "showEma", false);
-    const emaLength = Math.max(1, Math.round(inputNumber(inputs, "emaLength", 39)));
+    const source = inputString(inputs, "source");
+    const budgetLookback = inputNumber(inputs, "budgetLookback");
+    const budgetMultiplier = inputNumber(inputs, "budgetMultiplier");
+    const showSecond = inputBool(inputs, "showSecond");
+    const secondBudgetMultiple = inputNumber(inputs, "secondBudgetMultiple");
+    const showEma = inputBool(inputs, "showEma");
+    const emaLength = inputNumber(inputs, "emaLength");
     const result = computeElasticVwma(bars, source, budgetLookback, budgetMultiplier, secondBudgetMultiple);
     const series = [lineSeries("evwma", "Elastic VWMA", pointsFrom(bars, result.fast), ICE, { width: 2, overlay: true })];
     if (showSecond) series.push(lineSeries("evwma-slow", "Elastic VWMA (Slow)", pointsFrom(bars, result.slow), AMBER, { width: 1, overlay: true }));
@@ -243,16 +242,15 @@ export const volumeAdjustedMaDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "showSma", title: "Comparison SMA", type: "bool", defval: false },
     { key: "smaLength", title: "SMA Length", type: "int", defval: 20, min: 1, max: 200 },
   ],
-  { source: "close", length: 20, incrementFactor: 0.67, sampleMode: "All Bars", sampleLength: 100, maxLookback: 500, showSma: false, smaLength: 20 },
   (bars, inputs) => {
-    const source = inputString(inputs, "source", "close");
-    const length = Math.max(1, Math.round(inputNumber(inputs, "length", 20)));
-    const incrementFactor = Math.max(0.1, inputNumber(inputs, "incrementFactor", 0.67));
-    const sampleMode = inputString(inputs, "sampleMode", "All Bars");
-    const sampleLength = Math.max(1, Math.round(inputNumber(inputs, "sampleLength", 100)));
-    const maxLookback = Math.max(10, Math.round(inputNumber(inputs, "maxLookback", 500)));
-    const showSma = inputBool(inputs, "showSma", false);
-    const smaLength = Math.max(1, Math.round(inputNumber(inputs, "smaLength", 20)));
+    const source = inputString(inputs, "source");
+    const length = inputNumber(inputs, "length");
+    const incrementFactor = inputNumber(inputs, "incrementFactor");
+    const sampleMode = inputString(inputs, "sampleMode");
+    const sampleLength = inputNumber(inputs, "sampleLength");
+    const maxLookback = inputNumber(inputs, "maxLookback");
+    const showSma = inputBool(inputs, "showSma");
+    const smaLength = inputNumber(inputs, "smaLength");
     const values = computeVolumeAdjustedMa(bars, source, length, incrementFactor, sampleMode, sampleLength, maxLookback);
     const series = [lineSeries("vama", "Volume-adjusted MA", pointsFrom(bars, values), ICE, { width: 2, overlay: true })];
     if (showSma) series.push(lineSeries("vama-sma", `SMA ${smaLength}`, pointsFrom(bars, sma(sourceValues(bars, source), smaLength)), AMBER, { width: 1, lineStyle: "dashed", overlay: true }));
@@ -311,6 +309,7 @@ export function computeAbsorption(
   const resolved: AbsorptionZone[] = [];
   const markers: MarkerPoint[] = [];
   let zoneCounter = 0;
+  const pivots = swingPivots(bars, swing);
 
   const resolveZone = (zone: AbsorptionZone, index: number, status: "held" | "broken") => {
     zone.resolved = status;
@@ -345,16 +344,10 @@ export function computeAbsorption(
     const bar = bars[i]!;
     const p = i - swing;
     if (p >= swing) {
-      let isHigh = true;
-      let isLow = true;
-      for (let j = p - swing; j <= p + swing; j += 1) {
-        if (j === p) continue;
-        if (bars[j]!.high >= bars[p]!.high) isHigh = false;
-        if (bars[j]!.low <= bars[p]!.low) isLow = false;
-      }
+      const pivot = pivots[p]!;
       const atrVal = atrArr[i] ?? atrArr[p] ?? 0;
       const width = options.zoneWidth * atrVal;
-      if (isLow && options.support) {
+      if (pivot.low && options.support) {
         zoneCounter += 1;
         active.push({
           id: `abs-s-${zoneCounter}`,
@@ -373,7 +366,7 @@ export function computeAbsorption(
           lastTestIndex: -1,
         });
       }
-      if (isHigh && options.resistance) {
+      if (pivot.high && options.resistance) {
         zoneCounter += 1;
         active.push({
           id: `abs-r-${zoneCounter}`,
@@ -487,45 +480,27 @@ export const absorptionDescriptor: NativeIndicatorDescriptor = makeNative(
     { key: "testMarkers", title: "Test Markers", type: "bool", defval: true },
     { key: "resolvedZonesKept", title: "Resolved Zones Kept", type: "int", defval: 8, min: 0, max: 50 },
   ],
-  {
-    support: true,
-    resistance: true,
-    swingLength: 5,
-    requiredTests: 3,
-    avgLength: 20,
-    elevatedVolume: 1.5,
-    narrowSpread: 0.75,
-    closeOffExtreme: 50,
-    zoneWidth: 0.25,
-    atrLength: 14,
-    breakMargin: 0.5,
-    departureDistance: 1,
-    zoneTimeout: 500,
-    testMarkers: true,
-    resolvedZonesKept: 8,
-  },
   (bars, inputs) => {
     const result = computeAbsorption(bars, {
-      support: inputBool(inputs, "support", true),
-      resistance: inputBool(inputs, "resistance", true),
-      swingLength: Math.max(1, Math.round(inputNumber(inputs, "swingLength", 5))),
-      requiredTests: Math.max(1, Math.round(inputNumber(inputs, "requiredTests", 3))),
-      avgLength: Math.max(2, Math.round(inputNumber(inputs, "avgLength", 20))),
-      elevatedVolume: Math.max(1, inputNumber(inputs, "elevatedVolume", 1.5)),
-      narrowSpread: Math.max(0.1, inputNumber(inputs, "narrowSpread", 0.75)),
-      closeOffExtreme: clamp(inputNumber(inputs, "closeOffExtreme", 50), 0, 100),
-      zoneWidth: Math.max(0.05, inputNumber(inputs, "zoneWidth", 0.25)),
-      atrLength: Math.max(2, Math.round(inputNumber(inputs, "atrLength", 14))),
-      breakMargin: Math.max(0, inputNumber(inputs, "breakMargin", 0.5)),
-      departureDistance: Math.max(0, inputNumber(inputs, "departureDistance", 1)),
-      zoneTimeout: Math.max(10, Math.round(inputNumber(inputs, "zoneTimeout", 500))),
-      testMarkers: inputBool(inputs, "testMarkers", true),
-      resolvedZonesKept: Math.max(0, Math.round(inputNumber(inputs, "resolvedZonesKept", 8))),
+      support: inputBool(inputs, "support"),
+      resistance: inputBool(inputs, "resistance"),
+      swingLength: inputNumber(inputs, "swingLength"),
+      requiredTests: inputNumber(inputs, "requiredTests"),
+      avgLength: inputNumber(inputs, "avgLength"),
+      elevatedVolume: inputNumber(inputs, "elevatedVolume"),
+      narrowSpread: inputNumber(inputs, "narrowSpread"),
+      closeOffExtreme: inputNumber(inputs, "closeOffExtreme"),
+      zoneWidth: inputNumber(inputs, "zoneWidth"),
+      atrLength: inputNumber(inputs, "atrLength"),
+      breakMargin: inputNumber(inputs, "breakMargin"),
+      departureDistance: inputNumber(inputs, "departureDistance"),
+      zoneTimeout: inputNumber(inputs, "zoneTimeout"),
+      testMarkers: inputBool(inputs, "testMarkers"),
+      resolvedZonesKept: inputNumber(inputs, "resolvedZonesKept"),
     });
     const series = result.markers.length ? [markersSeries("absorption-markers", "Absorption Tests", result.markers, true)] : [];
     return { series, boxes: result.boxes };
-  },
-);
+  });
 
 export const LUX_VOLUME_INDICATORS: NativeIndicatorDescriptor[] = [
   anchoredVwapDescriptor,
@@ -533,11 +508,3 @@ export const LUX_VOLUME_INDICATORS: NativeIndicatorDescriptor[] = [
   volumeAdjustedMaDescriptor,
   absorptionDescriptor,
 ];
-
-export const LUX_VOLUME_CATALOG = [
-  { id: "lux-anchored-vwap", name: "Anchored VWAP", type: "lux.anchored-vwap", family: "Volume" },
-  { id: "lux-elastic-vwma", name: "Elastic Volume-weighted MA", type: "lux.elastic-vwma", family: "Volume" },
-  { id: "lux-volume-adjusted-ma", name: "Volume-adjusted MA", type: "lux.volume-adjusted-ma", family: "Volume" },
-  { id: "lux-absorption", name: "Absorption", type: "lux.absorption", family: "Volume" },
-];
-
