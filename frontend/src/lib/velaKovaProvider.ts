@@ -128,12 +128,13 @@ const FALLBACK_SYMBOLS: SymbolDescriptor[] = [
     ticker: entry.symbol,
     description: entry.name,
     type: entry.group === "forex" ? "forex" : entry.group === "commodities" ? "futures" : entry.group === "stocks" ? "stock" : "index",
-    ...(entry.group === "forex" ? { prefix: "FX" } : {}),
+    prefix: entry.group === "forex" ? "FX" : entry.group === "commodities" ? "COMEX" : "NASDAQ",
   })),
   ...["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "AVAXUSDT", "LINKUSDT", "LTCUSDT"].map((ticker) => ({
     ticker,
     description: `${ticker.replace(/USDT$/, "")} / TetherUS`,
     type: "crypto",
+    prefix: "",
   })),
 ];
 
@@ -265,7 +266,9 @@ export class KovaMarketProvider implements DataProvider {
             ticker,
             description: String(item.description ?? ticker),
             type: String(item.type ?? "stock"),
-            ...(typeof item.prefix === "string" && item.prefix ? { prefix: item.prefix } : {}),
+            // An explicit empty prefix keeps the provider name out of the chart
+            // legend ("BTCUSDT · 1h", not "BTCUSDT · KOVA · 1h").
+            prefix: typeof item.prefix === "string" ? item.prefix : "",
             ...(typeof item.market === "string" && item.market ? { market: item.market } : {}),
           });
         }

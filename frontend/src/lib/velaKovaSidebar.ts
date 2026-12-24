@@ -39,6 +39,12 @@ export function registerKovaSidebar(): void {
   );
   registerIcon("kova-pine", svg16('<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>'));
   registerIcon(
+    "kova-watchlist",
+    svg16(
+      '<circle cx="3" cy="4.2" r="0.9" fill="currentColor" stroke="none"/><circle cx="3" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="3" cy="11.8" r="0.9" fill="currentColor" stroke="none"/><path d="M5.6 4.2h8M5.6 8h8M5.6 11.8h8"/>',
+    ),
+  );
+  registerIcon(
     "kova-replay",
     svg16('<path d="M2.4 3.8v8.4"/><path d="M8.8 4.2v7.6L4.2 8z"/><path d="M14 4.2v7.6L9.4 8z"/>'),
   );

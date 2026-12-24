@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -290,33 +290,6 @@ function sameReplayAccount(a: ReplayAccountSnapshot | null, b: ReplayAccountSnap
 
 function replayMarkerKey(snapshot: ReplayAccountSnapshot): string {
   return `${snapshot.trades.length}:${snapshot.position?.entryTime ?? 0}:${snapshot.position?.side ?? ""}:${snapshot.position?.entry ?? 0}:${snapshot.position?.qty ?? 0}`;
-}
-
-function ToolButton({
-  label,
-  onClick,
-  children,
-  className,
-}: {
-  label: string;
-  onClick: () => void;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#232329] bg-[#141418] text-[#8E8E95] transition-colors hover:border-[#3A3A44] hover:text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-        className,
-      )}
-    >
-      {children}
-    </button>
-  );
 }
 
 export function MarketsPage() {
@@ -1776,12 +1749,15 @@ export function MarketsPage() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 4 }}
                   transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-                  className="pointer-events-auto absolute right-3 top-14 w-[300px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-lg border border-[#232329] bg-[#0B0B0D] shadow-lg"
+                  className="pointer-events-auto absolute right-3 top-14 w-[320px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-[#232329] bg-[#0B0B0D]/95 shadow-2xl backdrop-blur"
                 >
                   <div className="flex items-center justify-between border-b border-[#232329] px-3 py-2">
-                    <span className="text-xs font-semibold text-[#F5F5F7]">
-                      Workspaces
-                    </span>
+                    <div className="min-w-0">
+                      <span className="block text-xs font-semibold text-[#F5F5F7]">Workspaces</span>
+                      <span className="block text-[10px] text-[#8E8E95]">
+                        Save and restore layouts, symbols, indicators and drawings
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setMarketsPanel(null)}
@@ -1800,7 +1776,7 @@ export function MarketsPage() {
                         onKeyDown={(event) => {
                           if (event.key === "Enter") saveWorkspace();
                         }}
-                        placeholder="Workspace name"
+                        placeholder={`Workspace ${workspaces.length + 1}`}
                         aria-label="Workspace name"
                         className={fieldClass}
                       />
@@ -1810,14 +1786,12 @@ export function MarketsPage() {
                         className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#38BDF8] px-2.5 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-[#7DD3FC]"
                       >
                         <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                        Save
+                        Save current
                       </button>
                     </div>
 
                     <div>
-                      <p className="text-[11px] font-medium text-[#8E8E95]">
-                        Layout presets
-                      </p>
+                      <p className="text-[11px] font-medium text-[#8E8E95]">Layout presets</p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {[
                           ["1", "1 chart"],
@@ -1836,43 +1810,57 @@ export function MarketsPage() {
                       </div>
                     </div>
 
-                    {workspaces.length ? (
-                      <div className="max-h-52 space-y-1.5 overflow-auto pe-0.5">
-                        {workspaces.map((entry) => (
-                          <div
-                            key={entry.id}
-                            className="flex items-center gap-1.5 rounded-lg border border-[#232329] bg-[#141418] p-1.5"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => loadWorkspace(entry)}
-                              className="min-w-0 flex-1 rounded px-1.5 py-1 text-start transition-colors hover:bg-white/5"
-                            >
-                              <span className="block truncate text-xs font-medium text-[#F5F5F7]">
-                                {entry.name}
-                              </span>
-                              <span className="block text-[10px] text-[#8E8E95]">
-                                {formatSavedAt(entry.savedAt)}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Delete ${entry.name}`}
-                              title={`Delete ${entry.name}`}
-                              onClick={() => deleteWorkspace(entry)}
-                              className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#F87171]/15 hover:text-[#F87171]"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-[11px] leading-relaxed text-[#8E8E95]">
-                        No saved workspaces yet. Save the current layout and symbols to reuse
-                        them later.
+                    <div>
+                      <p className="text-[11px] font-medium text-[#8E8E95]">
+                        Saved workspaces {workspaces.length > 0 ? `· ${workspaces.length}` : ""}
                       </p>
-                    )}
+                      {workspaces.length ? (
+                        <div className="mt-1.5 max-h-52 space-y-1.5 overflow-auto pe-0.5">
+                          {workspaces.map((entry) => (
+                            <div
+                              key={entry.id}
+                              className="flex items-center gap-1.5 rounded-lg border border-[#232329] bg-[#141418] p-1.5"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => loadWorkspace(entry)}
+                                className="min-w-0 flex-1 rounded px-1.5 py-1 text-start transition-colors hover:bg-white/5"
+                              >
+                                <span className="block truncate text-xs font-medium text-[#F5F5F7]">
+                                  {entry.name}
+                                </span>
+                                <span className="block text-[10px] text-[#8E8E95]">
+                                  Saved {formatSavedAt(entry.savedAt)}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => loadWorkspace(entry)}
+                                aria-label={`Load ${entry.name}`}
+                                title={`Load ${entry.name}`}
+                                className="rounded border border-[#232329] bg-[#0B0B0D] px-1.5 py-0.5 text-[10px] font-semibold text-[#38BDF8] transition-colors hover:border-[#38BDF8]/60"
+                              >
+                                Load
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete ${entry.name}`}
+                                title={`Delete ${entry.name}`}
+                                onClick={() => deleteWorkspace(entry)}
+                                className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#F87171]/15 hover:text-[#F87171]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-1.5 rounded-lg border border-dashed border-[#232329] p-2.5 text-[11px] leading-relaxed text-[#8E8E95]">
+                          No saved workspaces yet. Click <strong className="font-semibold text-[#F5F5F7]">Save current</strong> to
+                          keep this chart layout, its symbols, indicators and drawings for later.
+                        </p>
+                      )}
+                    </div>
 
                     {workspaceStatus && (
                       <p role="status" className="text-[11px] leading-relaxed text-[#38BDF8]">

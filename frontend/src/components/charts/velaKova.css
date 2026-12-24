@@ -1449,6 +1449,19 @@
   box-shadow: none;
 }
 
+/* Rail groups: hairline separators between market, trading, research and tools. */
+.kova-vela.kova-vela .vela-sidebar-section { gap: 4px; padding-block: 6px; }
+.kova-vela.kova-vela .vela-sidebar-sep {
+  width: 18px;
+  height: 1px;
+  margin: 5px 0;
+  background: #2a2a33;
+}
+.kova-vela.kova-vela .vela-widget-action[data-action-id="kova.workspaces"][data-active="1"] {
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--k-ice);
+}
+
 /* Shared panel density and sentence-case labels. */
 .kova-vela.kova-vela .kova-panel { gap: 8px; padding: 10px 12px 12px; font: 400 12px/1.4 Inter, system-ui, sans-serif; }
 .kova-vela.kova-vela .kova-panel-section-title,

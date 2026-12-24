@@ -659,24 +659,26 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
               // AI Copilot, Workspaces, camera screenshot, Fullscreen and Trade sit on the right.
               right: ["kova.ai", "kova.workspaces", "screenshot", "fullscreen", "kova.trade"],
             },
-            // The far-right rail: market panels on top (watchlist, alerts, order,
-            // order book, journal, calendar, Pine editor), inspection and tools at
-            // the bottom (objects, data window, settings).
+            // The far-right rail is grouped with separators: market tracking,
+            // trading & flow, research & news, then the Pine editor; inspection
+            // and tools sit at the bottom. AI Copilot lives in the topbar only.
             sidebar: {
               top: [
-                "kova.ai",
                 "kova.watchlist",
                 "kova.alerts",
+                "|",
                 "kova.order",
                 "kova.orderbook",
                 "kova.orderflow",
                 "kova.screener",
+                "|",
                 "kova.news",
                 "kova.journal",
                 "kova.calendar",
+                "|",
                 "kova.pine",
               ],
-              bottom: ["objects", "dataWindow", "kova.tables", "kova.trading", "kova.settings"],
+              bottom: ["objects", "dataWindow", "|", "kova.tables", "kova.trading", "|", "kova.settings"],
             },
             // Persist the grid, drawings, indicators and layout across reloads.
             persist: PERSIST_KEY,
