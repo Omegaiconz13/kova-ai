@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { CheckCircle2, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { vaultLanguageLabel, vaultStatusKey, vaultStatusTone } from "@/lib/vault";
 
@@ -82,6 +83,83 @@ export function VaultCodeBlock({
           </button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+export function MetaItem({
+  label,
+  value,
+  mono,
+  className,
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cn("min-w-0", className)}>
+      <dt className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className={cn("mt-1 break-words text-xs text-foreground", mono && "font-mono text-[11px]")}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+export function EmptyNote({ children }: { children: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+      {children}
+    </div>
+  );
+}
+
+export function JsonBlock({ label, value }: { label: string; value: unknown }) {
+  return (
+    <div>
+      <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</h3>
+      <pre
+        dir="ltr"
+        className="mt-2 overflow-x-auto rounded-lg border border-border bg-[#070708] p-3 font-mono text-[11px] leading-5 text-foreground/90"
+      >
+        {JSON.stringify(value, null, 2)}
+      </pre>
+    </div>
+  );
+}
+
+export function WarningsList({ warnings }: { warnings: string[] }) {
+  const { t } = useTranslation();
+  return (
+    <div className="mt-3 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2.5">
+      <h3 className="text-[11px] font-medium uppercase tracking-wide text-warning">
+        {t("strategies.vault.warnings")}
+      </h3>
+      <ul className="mt-1.5 list-disc space-y-1 ps-4 text-[11px] text-muted-foreground">
+        {warnings.map((warning, index) => (
+          <li key={index}>{warning}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function ValidationCheck({ label, ok }: { label: string; ok: boolean }) {
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2 rounded-lg border px-3 py-2 text-xs",
+        ok ? "border-positive/25 bg-positive/5 text-foreground" : "border-danger/30 bg-danger/5 text-foreground",
+      )}
+    >
+      {ok ? (
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-positive" aria-hidden="true" />
+      ) : (
+        <XCircle className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden="true" />
+      )}
+      <span className="truncate">{label}</span>
     </div>
   );
 }
