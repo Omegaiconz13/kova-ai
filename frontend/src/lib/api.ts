@@ -135,6 +135,13 @@ export interface CorrelationResponse {
   // fresh listing) come back as null: missing evidence, not 0.0. Mirrors the
   // regime endpoint's (number | null)[] density convention.
   matrix: (number | null)[][];
+  window?: number;
+  method?: "pearson" | "spearman";
+  // Aligned daily returns behind the matrix (same trailing window, sorted
+  // labels). Optional so results persisted before the series was published
+  // still render the matrix.
+  dates?: string[];
+  returns?: Record<string, number[]>;
 }
 
 export interface CorrelationAnalysisResponse {

@@ -384,3 +384,31 @@ def test_rolling_correlation_unnamed_datetime_index() -> None:
     labels, matrix = _rolling_correlation_matrix(series, window=20, method="pearson")
     assert labels == ["A", "B"]
     assert len(matrix) == 2
+
+
+def test_analysis_publishes_the_aligned_return_series_behind_the_matrix(monkeypatch) -> None:
+    """The client draws rolling correlation and scatter from these returns.
+
+    They must be the same trailing window the matrix was computed on, so the
+    scatter's correlation reproduces the published matrix cell.
+    """
+    from backtest import correlation
+
+    dates = pd.bdate_range("2025-01-01", periods=45, name="trade_date")
+    rng = np.random.default_rng(11)
+    frames = {
+        "AAPL": pd.DataFrame({"close": 100 * np.cumprod(1 + rng.normal(0, 0.01, len(dates)))}, index=dates),
+        "SPY": pd.DataFrame({"close": 100 * np.cumprod(1 + rng.normal(0, 0.01, len(dates)))}, index=dates),
+    }
+    monkeypatch.setattr(correlation, "_fetch_price_series", lambda *a, **k: frames)
+
+    result = correlation.compute_correlation_analysis(["AAPL", "SPY"], days=30, method="pearson")
+    payload = result["correlation"]
+
+    assert payload["labels"] == ["AAPL", "SPY"]
+    assert len(payload["dates"]) == 30
+    assert payload["dates"][-1] == dates[-1].strftime("%Y-%m-%d")
+    assert set(payload["returns"]) == {"AAPL", "SPY"}
+    assert all(len(series) == 30 for series in payload["returns"].values())
+    reproduced = np.corrcoef(payload["returns"]["AAPL"], payload["returns"]["SPY"])[0, 1]
+    assert payload["matrix"][0][1] == pytest.approx(reproduced, abs=1e-4)

@@ -1,43 +1,54 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import i18n from "@/i18n";
 import { getChartTheme } from "@/lib/chart-theme";
 import { escapeHtml } from "@/lib/escapeHtml";
 import { useChartLifecycle } from "@/hooks/useChartLifecycle";
+import { echarts } from "@/lib/echarts";
+import {
+  CORR_DIAGONAL,
+  CORR_SELECTED,
+  CORR_STOPS,
+  correlationColor,
+  correlationTextColor,
+} from "@/lib/correlation";
 
 interface Props {
   labels: string[];
   matrix: (number | null)[][];
   height?: number;
+  selectedPair?: [string, string] | null;
+  onSelectPair?: (a: string, b: string) => void;
 }
 
-const RDBU_STOPS = ["#2166ac", "#4393c3", "#92c5de", "#d1e5f0", "#f7f7f7", "#fddbc7", "#f4a582", "#d6604d", "#b2182b"];
-
-function hexToRgb(hex: string): [number, number, number] {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+interface HeatmapItemStyle {
+  color: string;
+  opacity?: number;
+  borderColor?: string;
+  borderWidth?: number;
 }
 
-function cellTextColor(value: number): string {
-  const pos = Math.min(1, Math.max(0, (value + 1) / 2)) * (RDBU_STOPS.length - 1);
-  const idx = Math.min(RDBU_STOPS.length - 2, Math.floor(pos));
-  const frac = pos - idx;
-  const [r1, g1, b1] = hexToRgb(RDBU_STOPS[idx]);
-  const [r2, g2, b2] = hexToRgb(RDBU_STOPS[idx + 1]);
-  const luminance = (0.299 * (r1 + (r2 - r1) * frac) + 0.587 * (g1 + (g2 - g1) * frac) + 0.114 * (b1 + (b2 - b1) * frac)) / 255;
-  return luminance > 0.55 ? "#1f2937" : "#ffffff";
+interface HeatmapItem {
+  value: [number, number, number];
+  label: { color: string };
+  itemStyle?: HeatmapItemStyle;
 }
 
-export function CorrelationMatrix({ labels, matrix, height = 500 }: Props) {
+export function CorrelationMatrix({ labels, matrix, height = 500, selectedPair = null, onSelectPair }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   useChartLifecycle(ref, () => {
     const t = getChartTheme();
+    const selected = selectedPair
+      ? new Set([`${selectedPair[0]}\u0000${selectedPair[1]}`, `${selectedPair[1]}\u0000${selectedPair[0]}`])
+      : null;
 
-    // Build heatmap data: [xIdx, yIdx, value] with per-cell label color for readability on saturated cells.
-    // Undefined pairs (null — zero-variance leg such as a halted series) are missing
-    // evidence, not 0.0: render them as a muted "—" cell instead of cooling the
-    // heatmap with a fabricated "no linear relationship" reading.
-    const data: { value: [number, number, number]; label: { color: string }; itemStyle?: { color: string; opacity: number } }[] = [];
+    // Build heatmap data: [xIdx, yIdx, value] with explicit dark-theme cell
+    // colours and per-cell label colour. Undefined pairs (null — zero-variance
+    // leg such as a halted series) are missing evidence, not 0.0: render them
+    // as a muted "—" cell instead of cooling the heatmap with a fabricated
+    // "no linear relationship" reading. The diagonal is muted so the eye lands
+    // on the off-diagonal pairs that carry information.
+    const data: HeatmapItem[] = [];
     for (let i = 0; i < labels.length; i++) {
       for (let j = 0; j < labels.length; j++) {
         const raw = matrix[i]?.[j] ?? null;
@@ -46,12 +57,22 @@ export function CorrelationMatrix({ labels, matrix, height = 500 }: Props) {
           continue;
         }
         const val = parseFloat(raw.toFixed(4));
-        data.push({ value: [j, i, val], label: { color: cellTextColor(val) } });
+        const isDiagonal = i === j;
+        const isSelected = !isDiagonal && selected !== null && selected.has(`${labels[i]}\u0000${labels[j]}`);
+        const itemStyle: HeatmapItemStyle = isDiagonal
+          ? { color: CORR_DIAGONAL, borderColor: t.gridColor, borderWidth: 1 }
+          : { color: correlationColor(val) };
+        if (isSelected) {
+          itemStyle.borderColor = CORR_SELECTED;
+          itemStyle.borderWidth = 2;
+        }
+        data.push({
+          value: [j, i, val],
+          label: { color: isDiagonal ? t.textColor : correlationTextColor(val) },
+          itemStyle,
+        });
       }
     }
-
-    const minVal = -1;
-    const maxVal = 1;
 
     return {
       backgroundColor: "transparent",
@@ -68,14 +89,23 @@ export function CorrelationMatrix({ labels, matrix, height = 500 }: Props) {
           return `<b>${escapeHtml(labels[x] ?? "")}</b> vs <b>${escapeHtml(labels[y] ?? "")}</b><br/>r = <b>${escapeHtml(rText)}</b>`;
         },
       },
-      grid: { left: "3%", right: "8%", top: "8%", bottom: "12%", containLabel: true },
+      // ECharts 6 requires a visualMap on heatmap series; the visible legend is
+      // rendered in HTML above the chart, so keep this one hidden. Per-cell
+      // itemStyle colours still override it for the diagonal and missing cells.
+      visualMap: {
+        show: false,
+        min: -1,
+        max: 1,
+        inRange: { color: [...CORR_STOPS] },
+      },
+      grid: { left: 8, right: 12, top: 8, bottom: 8, containLabel: true },
       xAxis: {
         type: "category",
         data: labels,
         axisLabel: {
           color: t.textColor,
           fontSize: 11,
-          rotate: 30,
+          rotate: labels.length > 4 ? 30 : 0,
           interval: 0,
         },
         axisLine: { lineStyle: { color: t.axisColor } },
@@ -88,27 +118,15 @@ export function CorrelationMatrix({ labels, matrix, height = 500 }: Props) {
         axisLine: { lineStyle: { color: t.axisColor } },
         splitArea: { show: false },
       },
-      visualMap: {
-        min: minVal,
-        max: maxVal,
-        precision: 2,
-        calculable: true,
-        orient: "vertical",
-        right: 8,
-        top: "center",
-        textStyle: { color: t.textColor, fontSize: 11 },
-        inRange: {
-          color: RDBU_STOPS,
-        },
-      },
       series: [
         {
           name: "Correlation",
           type: "heatmap",
           data,
           label: {
-            show: labels.length <= 8,
-            fontSize: 10,
+            show: true,
+            fontSize: labels.length <= 8 ? 11 : labels.length <= 14 ? 10 : 9,
+            fontFamily: "JetBrains Mono, ui-monospace, monospace",
             formatter: (params: unknown) => {
               const p = params as { value: [number, number, number] };
               const [x, y] = p.value;
@@ -117,15 +135,55 @@ export function CorrelationMatrix({ labels, matrix, height = 500 }: Props) {
             },
           },
           emphasis: {
-            itemStyle: { shadowBlur: 10, shadowColor: "rgba(0, 0, 0, 0.5)" },
+            itemStyle: { borderColor: CORR_SELECTED, borderWidth: 1 },
           },
         },
       ],
     };
-  }, [labels, matrix]);
+  }, [labels, matrix, selectedPair]);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !onSelectPair) return;
+    const chart = echarts.getInstanceByDom(node);
+    if (!chart) return;
+    const handler = (params: unknown) => {
+      const value = (params as { data?: { value?: [number, number, number] } }).data?.value;
+      if (!value) return;
+      const [x, y] = value;
+      if (x === y) return;
+      const a = labels[x];
+      const b = labels[y];
+      if (a && b) onSelectPair(a, b);
+    };
+    chart.on("click", handler);
+    return () => {
+      chart.off("click", handler);
+    };
+  }, [labels, matrix, onSelectPair]);
 
   if (labels.length === 0 || matrix.length === 0) {
     return <div className="text-muted-foreground text-sm p-4">{i18n.t("charts.noCorrelationData")}</div>;
   }
-  return <div ref={ref} style={{ height }} />;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+        <span className="font-mono tabular-nums">−1</span>
+        <span>{i18n.t("correlation.legendOpposite")}</span>
+        <span
+          aria-hidden
+          className="mx-1 h-2 w-28 rounded-full sm:w-40"
+          style={{ background: `linear-gradient(90deg, ${CORR_STOPS.join(", ")})` }}
+        />
+        <span>{i18n.t("correlation.legendTogether")}</span>
+        <span className="font-mono tabular-nums">+1</span>
+      </div>
+      <div
+        ref={ref}
+        role="img"
+        aria-label={i18n.t("correlation.heatmapAria", { n: labels.length })}
+        style={{ height }}
+      />
+    </div>
+  );
 }
