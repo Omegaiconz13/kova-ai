@@ -200,10 +200,7 @@ export function FavoritesToolsPanel({
       </div>
       <button
         type="button"
-        onClick={() => {
-          setIndicatorStatus(null);
-          setMarketsPanel("templates");
-        }}
+        onClick={onManageTemplates}
         className="w-full rounded-md border border-[#232329] bg-[#141418] px-2 py-1.5 text-start text-[11px] font-semibold text-[#38BDF8] transition-colors hover:border-[#38BDF8]/60"
       >
         Manage indicator templates →

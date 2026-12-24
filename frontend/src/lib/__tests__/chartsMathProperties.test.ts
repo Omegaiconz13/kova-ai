@@ -1838,7 +1838,7 @@ describe("calendar rail", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { body } = mount();
     await vi.waitFor(() => expect(body.querySelectorAll(".kova-cal-row:not(.kova-cal-head)")).toHaveLength(2));
-    expect(String(fetchMock.mock.calls[0]![0])).toBe("/api/markets/feed/calendar?week=this");
+    expect(String(fetchMock.mock.calls[0]![0])).toBe("/api/markets/feed/calendar");
     expect(body.querySelector(".kova-cal-source")?.textContent).toBe("Forex Factory");
     expect(body.querySelector(".kova-cal-count")?.textContent).toBe("2 events");
     expect([...body.querySelectorAll(".kova-cal-title")].map((node) => node.textContent)).toEqual([

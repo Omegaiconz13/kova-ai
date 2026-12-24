@@ -1,22 +1,11 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Bookmark,
-  GripVertical,
-  LineChart,
-  Loader2,
-  Pause,
-  Play,
   Plus,
-  RefreshCw,
-  RotateCcw,
   Save,
-  SlidersHorizontal,
-  StepBack,
-  StepForward,
   Trash2,
-  Wallet,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -229,16 +218,6 @@ function formatTimeframe(timeframe: string): string {
   const match = /^(\d+)([SMHDW])$/i.exec(timeframe);
   if (match) return `${match[1]}${match[2].toUpperCase()}`;
   return timeframe;
-}
-
-function formatReplayTime(value: number | null): string {
-  if (value == null) return "—";
-  return new Date(value).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 function errorText(error: unknown): string {

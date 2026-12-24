@@ -5,6 +5,7 @@ import {
   Loader2,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   StepBack,
@@ -236,7 +237,7 @@ export function ReplayControls({
               type="button"
               aria-label="Step one bar back"
               title="Step back one bar"
-              onClick={() => void replayBack()}
+              onClick={() => void onStepBack()}
               className="kova-replay-btn"
             >
               <StepBack className="h-3.5 w-3.5" aria-hidden="true" />
