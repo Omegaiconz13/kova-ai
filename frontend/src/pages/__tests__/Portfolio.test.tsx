@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Portfolio } from "@/pages/Portfolio";
 import { api } from "@/lib/api";
 import i18n from "@/i18n";
+import { formatDateTime } from "@/lib/format";
 
 const chartOptions = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/echarts", () => ({ echarts: { init: () => ({ setOption: chartOptions, on: vi.fn(), off: vi.fn(), resize: vi.fn(), dispose: vi.fn() }) } }));
@@ -416,7 +417,7 @@ describe("Portfolio page", () => {
     expect(screen.getByText("Read timed out after 30s")).toBeInTheDocument();
     expect(screen.getByText(
       i18n.t("portfolio.accounts.lastSuccess", {
-        time: new Date(FAILED_LAST_SUCCESS).toLocaleString(i18n.language),
+        time: formatDateTime(FAILED_LAST_SUCCESS, { locale: i18n.language }),
       }),
     )).toBeInTheDocument();
 

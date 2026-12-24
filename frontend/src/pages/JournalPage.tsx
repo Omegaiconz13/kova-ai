@@ -47,6 +47,8 @@ import {
 import { BrokerSyncModal, type BrokerSyncOutcome } from "@/components/journal/BrokerSyncModal";
 import { AnimatedNumber } from "@/components/common/AnimatedNumber";
 import { loadSavedAccounts, mergeSavedAccounts, saveSavedAccounts } from "@/lib/broker";
+import { DataProvenance } from "@/components/common/DataProvenance";
+import { formatCurrency } from "@/lib/format";
 
 // The journal keeps its own fixed palette: pure black canvas, carbon cards and
 // Netflix red / ice blue accents. It does not follow the app light/dark theme,
@@ -66,12 +68,11 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 type SideFilter = "all" | "long" | "short";
 
 function currency(value: number): string {
-  const sign = value < 0 ? "-" : "";
-  return `${sign}$${Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatCurrency(value, { digits: 2 });
 }
 
 function signedCurrency(value: number): string {
-  return `${value > 0 ? "+" : ""}${currency(value)}`;
+  return formatCurrency(value, { digits: 2, signed: true });
 }
 
 function pnlColor(value: number): string {
@@ -297,6 +298,11 @@ export function JournalPage() {
             <p className="mt-1 max-w-2xl text-[13px]" style={{ color: MUTED }}>
               Log every fill, review the month, and let Kova AI find the habits behind the numbers.
             </p>
+            <DataProvenance
+              className="mt-1.5"
+              source="Local journal"
+              asOf={backup?.savedAt ?? trades.reduce<string | null>((latest, trade) => (!latest || trade.closedAt > latest ? trade.closedAt : latest), null)}
+            />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {backup ? (

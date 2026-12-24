@@ -11,6 +11,7 @@ import { useAnalysisState } from "@/hooks/useAnalysisState";
 import { shannon } from "@/lib/shannon";
 import { ShannonPortfolio } from "@/components/charts/ShannonPortfolio";
 import { cn } from "@/lib/utils";
+import { DataProvenance } from "@/components/common/DataProvenance";
 import {
   CORR_NEGATIVE,
   CORR_POSITIVE,
@@ -316,6 +317,7 @@ function CorrelationAnalysis() {
           <span className="text-xs text-muted-foreground">· {i18n.t("analysis.lastComputed", { time: new Date(computedAt).toLocaleTimeString() })}</span>
         </div>
         <p className="text-muted-foreground">{i18n.t("analysis.coverage", { count: result.coverage.observations, start: result.coverage.first_date ?? "–", end: result.coverage.last_date ?? "–" })}</p>
+        <DataProvenance source="Market data gateway" asOf={computedAt} />
         <p className="text-xs">{i18n.t("analysis.usedAssets", { assets: labels.join(", ") || "–" })}</p>
         {result.coverage.missing.length > 0 && <p className="text-warning">{i18n.t("analysis.missingAssets", { assets: result.coverage.missing.join(", ") })}</p>}
         {result.coverage.missing.map((code) => <p key={code} className="text-xs text-muted-foreground">{code}: {result.coverage.diagnostics[code]?.attempts.map((a) => `${a.source}: ${i18n.t(`analysis.${a.reason}`)}`).join("; ")}</p>)}

@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { Activity, BarChart3, Database, Gauge, Loader2, Play, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatedNumber } from "@/components/common/AnimatedNumber";
+import { DataProvenance } from "@/components/common/DataProvenance";
+import { formatCurrency, formatNumber, formatPercent } from "@/lib/format";
 import { api } from "@/lib/api";
 import {
   DEFAULT_EDGE_PARAMS,
@@ -46,19 +48,15 @@ const MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
 type TabId = "edge" | "prop";
 
 function pct(value: number | null, digits = 1): string {
-  if (value === null || !Number.isFinite(value)) return "—";
-  return `${(value * 100).toFixed(digits)}%`;
+  return formatPercent(value, { digits });
 }
 
 function num(value: number | null, digits = 2): string {
-  if (value === null || !Number.isFinite(value)) return "—";
-  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return formatNumber(value, { digits });
 }
 
 function money(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return "—";
-  const sign = value < 0 ? "-" : "";
-  return `${sign}$${Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  return formatCurrency(value, { digits: 0 });
 }
 
 /** Keep a finite number inside a range; a cleared field falls back. */
@@ -348,6 +346,11 @@ export function EdgeStatsTab() {
                 {dataset.source === "sample" ? "sample" : dataset.source === "gateway" ? "backend" : "upload"}
               </span>
             </p>
+            <DataProvenance
+              className="mt-1"
+              source={dataset.source === "sample" ? "sample data" : dataset.source === "gateway" ? "backend" : "CSV upload"}
+              asOf={dataset.bars.length ? dataset.bars[dataset.bars.length - 1].ts : null}
+            />
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button
@@ -551,6 +554,11 @@ export function EdgeStatsTab() {
       </Card>
 
       <Card>
+        <DataProvenance
+          className="mb-3"
+          source={dataset.source === "sample" ? "sample data" : dataset.source === "gateway" ? "backend" : "CSV upload"}
+          asOf={dataset.bars.length ? dataset.bars[dataset.bars.length - 1].ts : null}
+        />
         <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
           <Kpi label="Sample size (N)" value={result.n.toLocaleString()} hint={`${dataset.symbol} sessions`} />
           <Kpi
@@ -644,6 +652,7 @@ export function PropFirmTab() {
   const [trader, setTrader] = useState<TraderStats>(DEFAULT_TRADER);
   const [paths, setPaths] = useState(4_000);
   const [result, setResult] = useState<LabResult | null>(null);
+  const [computedAt, setComputedAt] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
   const workerRef = useRef<Worker | null>(null);
 
@@ -656,6 +665,7 @@ export function PropFirmTab() {
       window.setTimeout(() => {
         try {
           setResult(runLab(rulesArg, traderArg, 42, pathsArg));
+          setComputedAt(Date.now());
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "The simulation failed.");
         } finally {
@@ -693,8 +703,10 @@ export function PropFirmTab() {
       clearTimeout(timer);
       worker.terminate();
       if (workerRef.current === worker) workerRef.current = null;
-      if (event.data && event.data.ok) setResult(event.data.result);
-      else toast.error(event.data?.error ?? "The simulation failed.");
+      if (event.data && event.data.ok) {
+        setResult(event.data.result);
+        setComputedAt(Date.now());
+      } else toast.error(event.data?.error ?? "The simulation failed.");
       setRunning(false);
     };
     const fail = () => {
@@ -890,6 +902,7 @@ export function PropFirmTab() {
           <p style={{ color: MUTED, fontSize: 12 }}>Run a simulation to see your odds.</p>
         ) : (
           <div style={{ display: "grid", gap: 12 }}>
+            <DataProvenance source="Prop-firm simulator" asOf={computedAt} />
             <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
               <Kpi
                 label="Pass probability"

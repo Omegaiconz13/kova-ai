@@ -38,6 +38,8 @@ import {
 import { useChartLifecycle } from "@/hooks/useChartLifecycle";
 import { getChartTheme } from "@/lib/chart-theme";
 import { useAnalysisState } from "@/hooks/useAnalysisState";
+import { DataProvenance } from "@/components/common/DataProvenance";
+import { formatNumber } from "@/lib/format";
 import { useAlphaJob } from "@/hooks/useAlphaJob";
 import type { AlphaReadiness } from "@/lib/api";
 
@@ -92,7 +94,7 @@ const PAGE_SIZE = 50;
 function fmtNum(v: unknown, digits = 3): string {
   const n = Number(v);
   if (!Number.isFinite(n)) return "—";
-  return n.toFixed(digits);
+  return formatNumber(n, { digits });
 }
 
 function metaString(meta: Record<string, unknown>, key: string): string {
@@ -152,6 +154,7 @@ function BrowseView() {
   const setSearch = (search: string) => setDraft((d) => ({ ...d, search }));
   const setVisibleCount = (update: number | ((n: number) => number)) => setDraft((d) => ({ ...d, visibleCount: typeof update === "function" ? update(d.visibleCount) : update }));
   const [total, setTotal] = useState(0);
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const toggleSelected = (id: string) => setDraft((d) => ({ ...d, selected: d.selected.includes(id) ? d.selected.filter((v) => v !== id) : [...d.selected, id] }));
 
   const filtered = useMemo(
@@ -183,6 +186,7 @@ function BrowseView() {
         if (!alive) return;
         setAlphas(res.alphas);
         setTotal(res.total);
+        setFetchedAt(Date.now());
       })
       .catch((err: unknown) => {
         if (!alive) return;
@@ -222,6 +226,7 @@ function BrowseView() {
         <p className="text-sm text-muted-foreground max-w-2xl">
           {i18n.t("alphaZoo.browseDesc")}
         </p>
+        <DataProvenance source="Alpha Zoo catalogue" asOf={fetchedAt} />
       </div>
 
       {/* Zoo cards */}

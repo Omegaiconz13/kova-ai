@@ -31,6 +31,8 @@ import {
 import { echarts } from "@/lib/echarts";
 import { getChartTheme } from "@/lib/chart-theme";
 import { useThemeDark } from "@/lib/theme-store";
+import { DataProvenance } from "@/components/common/DataProvenance";
+import { formatCurrency, formatDateTime, formatPercent } from "@/lib/format";
 import i18n from "@/i18n";
 
 const BROKER_COLORS: Record<string, string> = {
@@ -60,12 +62,7 @@ function uiLocale(): string {
 }
 
 function money(value: number | null | undefined, currency: string = "USD") {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return new Intl.NumberFormat(uiLocale(), {
-    style: "currency",
-    currency,
-    maximumFractionDigits: currency === "CNY" ? 0 : 2,
-  }).format(value);
+  return formatCurrency(value, { currency, digits: currency === "CNY" ? 0 : 2, locale: uiLocale() });
 }
 
 /** Convert only with the FX observation stored on this snapshot. */
@@ -94,12 +91,7 @@ function price(value: number | undefined | null) {
 }
 
 function percentage(value: number | null | undefined) {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return new Intl.NumberFormat(uiLocale(), {
-    style: "percent",
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  }).format(value);
+  return formatPercent(value, { digits: 1, locale: uiLocale() });
 }
 
 /** ECharts reports slice shares as 0-100; `percentage` expects a 0-1 ratio. */
@@ -109,16 +101,11 @@ function slicePercentage(percent: number) {
 
 /** Compact tick label for the history axis, e.g. "$120K" / "¥12万". */
 function compactMoney(value: number, currency: string = "USD") {
-  return new Intl.NumberFormat(uiLocale(), {
-    style: "currency",
-    currency,
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value);
+  return formatCurrency(value, { currency, compact: true, locale: uiLocale() });
 }
 
 function dateTime(value: string | undefined) {
-  return value ? new Date(value).toLocaleString(uiLocale()) : "—";
+  return formatDateTime(value, { locale: uiLocale() });
 }
 
 function dayKey(value: string) {
@@ -400,6 +387,13 @@ export function Portfolio() {
               <p className="mt-2 text-xs text-muted-foreground">
                 {t(snapshot.fx.stale ? "portfolio.page.fxCached" : "portfolio.page.fxFresh", { rate: snapshot.fx.usd_cny.toFixed(4) })}{snapshot.fx.as_of ? ` · ${snapshot.fx.as_of}` : ""}
               </p>
+            ) : null}
+            {snapshot ? (
+              <DataProvenance
+                className="mt-2"
+                source={snapshot.complete ? "Connected accounts" : "Connected accounts (partial)"}
+                asOf={snapshot.created_at}
+              />
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
