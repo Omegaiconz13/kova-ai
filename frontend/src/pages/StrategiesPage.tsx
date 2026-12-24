@@ -87,8 +87,12 @@ export function StrategiesPage() {
   const [platform, setPlatform] = useState<PlatformFilter>("all");
   const [outlook, setOutlook] = useState<OutlookFilter>("all");
   const [factorCount, setFactorCount] = useState<number | null>(null);
+  const [factorFetchedAt, setFactorFetchedAt] = useState<number | null>(null);
   const [vaultCoverage, setVaultCoverage] = useState<VaultCoverage | null>(null);
-  const [sourcesFetchedAt, setSourcesFetchedAt] = useState<number | null>(null);
+  const [vaultCoverageFetchedAt, setVaultCoverageFetchedAt] = useState<number | null>(null);
+  const [vaultCoverageLoading, setVaultCoverageLoading] = useState(true);
+  const [vaultCoverageError, setVaultCoverageError] = useState<string | null>(null);
+  const [vaultCoverageNonce, setVaultCoverageNonce] = useState(0);
   const composerRef = useRef<StrategyComposerHandle>(null);
   const libraryRef = useRef<HTMLElement>(null);
 
@@ -99,27 +103,43 @@ export function StrategiesPage() {
       .then((response) => {
         if (active) {
           setFactorCount(response.total);
-          setSourcesFetchedAt(Date.now());
+          setFactorFetchedAt(Date.now());
         }
       })
       .catch(() => {
         /* the factor link still works when the count is unavailable */
       });
-    api
-      .getVaultCoverage()
-      .then((response) => {
-        if (active) {
-          setVaultCoverage(response);
-          setSourcesFetchedAt(Date.now());
-        }
-      })
-      .catch(() => {
-        /* the vault link still works when coverage is unavailable */
-      });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    setVaultCoverageLoading(true);
+    setVaultCoverageError(null);
+    api
+      .getVaultCoverage(controller.signal)
+      .then((response) => {
+        if (!active) return;
+        setVaultCoverage(response);
+        setVaultCoverageFetchedAt(Date.now());
+      })
+      .catch((cause) => {
+        if (!active || controller.signal.aborted) return;
+        setVaultCoverageError(cause instanceof Error ? cause.message : t("strategies.vault.loadError"));
+      })
+      .finally(() => {
+        if (active) setVaultCoverageLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [vaultCoverageNonce, t]);
+
+  const sourcesFetchedAt = Math.max(vaultCoverageFetchedAt ?? 0, factorFetchedAt ?? 0) || null;
 
   const tabs: readonly WorkspaceTab<StrategiesTab>[] = [
     { id: "studio", label: t("strategies.tabStudio") },
@@ -151,7 +171,6 @@ export function StrategiesPage() {
         t(item.outlookKey as never),
         t(item.riskKey as never),
         platformLabels,
-        t("strategies.optionsOnly"),
       ]
         .join(" ")
         .toLowerCase();
@@ -210,7 +229,15 @@ export function StrategiesPage() {
       active={activeTab}
       onChange={changeTab}
     >
-      {activeTab === "vault" ? <VaultBrowser /> : null}
+      {activeTab === "vault" ? (
+        <VaultBrowser
+          coverage={vaultCoverage}
+          coverageFetchedAt={vaultCoverageFetchedAt}
+          coverageLoading={vaultCoverageLoading}
+          coverageError={vaultCoverageError}
+          onRetryCoverage={() => setVaultCoverageNonce((value) => value + 1)}
+        />
+      ) : null}
       {activeTab === "paper" ? <PaperRunsPanel /> : null}
       {activeTab === "studio" ? (
         <div className="space-y-5">

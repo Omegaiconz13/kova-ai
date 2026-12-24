@@ -2,7 +2,13 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { vaultLanguageLabel, vaultStatusKey, vaultStatusTone } from "@/lib/vault";
+import {
+  vaultDescriptionPreview,
+  vaultLanguageLabel,
+  vaultStatusKey,
+  vaultStatusTone,
+  type VaultStrategySummary,
+} from "@/lib/vault";
 
 export function VaultStatusBadge({ status, className }: { status: string; className?: string }) {
   const { t } = useTranslation();
@@ -161,5 +167,112 @@ export function ValidationCheck({ label, ok }: { label: string; ok: boolean }) {
       )}
       <span className="truncate">{label}</span>
     </div>
+  );
+}
+
+export interface FilterOption {
+  value: string;
+  label: string;
+}
+
+export function FilterSelect({
+  label,
+  allLabel,
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  allLabel: string;
+  value: string;
+  options: FilterOption[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="block min-w-0">
+      <span className="block text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+        className="mt-1 w-full truncate rounded-md border border-border bg-background px-2.5 py-1.5 text-xs focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
+      >
+        <option value="">{allLabel}</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function VaultRow({
+  item,
+  selected,
+  onSelect,
+}: {
+  item: VaultStrategySummary;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const { t } = useTranslation();
+  const preview = vaultDescriptionPreview(item.description);
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-current={selected ? "true" : undefined}
+        className={cn(
+          "w-full rounded-xl border px-3 py-2.5 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          selected
+            ? "border-[#38BDF8]/50 bg-[#38BDF8]/[0.07]"
+            : "border-transparent hover:border-border hover:bg-muted/30",
+        )}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <span className="line-clamp-2 text-[13px] font-medium leading-snug">{item.name}</span>
+          <VaultStatusBadge status={item.status} className="shrink-0" />
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+          <span>{item.author || "—"}</span>
+          <span aria-hidden="true">·</span>
+          <span>{vaultLanguageLabel(item.language)}</span>
+          {item.source_lines ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{t("strategies.vault.lines", { count: item.source_lines })}</span>
+            </>
+          ) : null}
+        </div>
+        {preview ? (
+          <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground/90">
+            {preview}
+          </p>
+        ) : null}
+        {item.status !== "translated" && item.reason ? (
+          <p className="mt-1.5 line-clamp-1 text-[11px] text-warning/90">{item.reason}</p>
+        ) : null}
+        {item.indicators?.length ? (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {item.indicators.slice(0, 4).map((tag) => (
+              <span
+                key={tag}
+                className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        ) : null}
+      </button>
+    </li>
   );
 }
