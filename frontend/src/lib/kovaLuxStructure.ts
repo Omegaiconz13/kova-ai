@@ -4,14 +4,13 @@
  * EQH/EQL Liquidity Zones.
  */
 
-import type { DrawingBox, DrawingLine, InputValue, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
+import type { DrawingBox, DrawingLine, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
 import {
   AMBER,
   AMBER_FILL,
   GREEN,
   GREEN_FILL,
   ICE,
-  ICE_FILL,
   MUTED,
   RED,
   RED_FILL,
@@ -677,4 +676,3 @@ export const LUX_STRUCTURE_CATALOG = [
   { id: "lux-eqh-eql", name: "EQH/EQL Liquidity Zones", type: "lux.eqh-eql", family: "Structure" },
 ];
 
-export type { InputValue };

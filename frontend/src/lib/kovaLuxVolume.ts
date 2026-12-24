@@ -3,7 +3,7 @@
  * Anchored VWAP, Elastic Volume-weighted MA, Volume-adjusted MA, Absorption.
  */
 
-import type { DrawingBox, InputValue, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
+import type { DrawingBox, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
 import {
   AMBER,
   GREEN,
@@ -541,4 +541,3 @@ export const LUX_VOLUME_CATALOG = [
   { id: "lux-absorption", name: "Absorption", type: "lux.absorption", family: "Volume" },
 ];
 
-export type { InputValue };

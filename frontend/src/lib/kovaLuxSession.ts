@@ -4,14 +4,12 @@
  * 8AM 1H Range & Breaks.
  */
 
-import type { DrawingBox, InputValue, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
+import type { DrawingBox, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
 import {
   AMBER,
-  AMBER_FILL,
   GREEN,
   GREEN_FILL,
   ICE,
-  ICE_FILL,
   RED,
   RED_FILL,
   barInterval,
@@ -76,14 +74,12 @@ export function computeOpeningRange(
     let orHigh = -Infinity;
     let orLow = Infinity;
     let orEndIndex = bucket.startIndex;
-    let orEndTime = bucket.startTime;
     for (let i = bucket.startIndex; i <= bucket.endIndex; i += 1) {
       const bar = bars[i]!;
       if (bar.time < windowEnd) {
         orHigh = Math.max(orHigh, bar.high);
         orLow = Math.min(orLow, bar.low);
         orEndIndex = i;
-        orEndTime = bar.time;
       } else break;
     }
     if (!Number.isFinite(orHigh) || !Number.isFinite(orLow)) continue;
@@ -429,4 +425,3 @@ export const LUX_SESSION_CATALOG = [
   { id: "lux-8am-range", name: "8AM 1H Range & Breaks", type: "lux.8am-range", family: "Session" },
 ];
 
-export type { InputValue };

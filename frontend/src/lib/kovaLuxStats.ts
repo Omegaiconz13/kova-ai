@@ -3,7 +3,7 @@
  * Correlation Trend Indicator (Ehlers).
  */
 
-import type { Background, InputValue, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
+import type { Background, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
 import {
   GREEN,
   ICE,
@@ -108,4 +108,3 @@ export const LUX_STATS_CATALOG = [
   { id: "lux-correlation-trend", name: "Correlation Trend Indicator", type: "lux.correlation-trend", family: "Statistics" },
 ];
 
-export type { InputValue };

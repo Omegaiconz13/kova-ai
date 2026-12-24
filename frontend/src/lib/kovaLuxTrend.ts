@@ -5,7 +5,7 @@
  * FRAMA, T3, Coral Trend, Ehlers SuperSmoother, Polynomial Regression Band).
  */
 
-import type { InputValue, MarkerPoint, NativeIndicatorDescriptor, OHLCV, SeriesPoint } from "@luxalgo/vela/plugin";
+import type { MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
 import {
   AMBER,
   GREEN,
@@ -164,7 +164,7 @@ export const halftrendDescriptor: NativeIndicatorDescriptor = makeNative(
       lineSeries("halftrend-atr-high", "ATR High", pointsFrom(bars, result.atrHigh), "rgba(229,9,20,0.55)", { width: 1, lineStyle: "dashed", overlay: true }),
       lineSeries("halftrend-atr-low", "ATR Low", pointsFrom(bars, result.atrLow), "rgba(34,197,94,0.55)", { width: 1, lineStyle: "dashed", overlay: true }),
     ];
-    if (result.markers.length) series.push(markersSeries("halftrend-markers", "Halftrend Signals", result.markers, true) as never);
+    if (result.markers.length) series.push(markersSeries("halftrend-markers", "Halftrend Signals", result.markers, true));
     return {
       series,
       fills: [
@@ -264,7 +264,7 @@ export const gannHiLoDescriptor: NativeIndicatorDescriptor = makeNative(
       lineSeries("gann-hilo-up", "HiLo Up", pointsFrom(bars, result.up), GREEN, { width: 2, overlay: true }),
       lineSeries("gann-hilo-down", "HiLo Down", pointsFrom(bars, result.down), RED, { width: 2, overlay: true }),
     ];
-    if (showMarkers && result.markers.length) series.push(markersSeries("gann-hilo-markers", "HiLo Flips", result.markers, true) as never);
+    if (showMarkers && result.markers.length) series.push(markersSeries("gann-hilo-markers", "HiLo Flips", result.markers, true));
     return { series };
   },
   { multiInstance: true },
@@ -294,7 +294,7 @@ export function computeTrendMagic(
     const atrVal = atrArr[i];
     if (cciVal == null || atrVal == null) continue;
     const offset = atrVal * atrMult;
-    const prevSide = side;
+    const prevSide: 1 | -1 | 0 = side;
     if (cciVal >= 0) {
       if (side === 1) trend = Math.max(trend, lows[i]! - offset);
       else {
@@ -356,7 +356,7 @@ export const trendMagicDescriptor: NativeIndicatorDescriptor = makeNative(
       lineSeries("trend-magic-up", "Trend Magic Up", pointsFrom(bars, result.up), GREEN, { width: 2, overlay: true }),
       lineSeries("trend-magic-down", "Trend Magic Down", pointsFrom(bars, result.down), RED, { width: 2, overlay: true }),
     ];
-    if (result.markers.length) series.push(markersSeries("trend-magic-markers", "Trend Magic Flips", result.markers, true) as never);
+    if (result.markers.length) series.push(markersSeries("trend-magic-markers", "Trend Magic Flips", result.markers, true));
     return { series };
   },
   { multiInstance: true },
@@ -370,7 +370,7 @@ export function computeFrama(
   window: number,
   flatThreshold: number,
   atrLength: number,
-): { values: Array<number | null>; markers: MarkerPoint[] } {
+): { values: Array<number | null>; markers: MarkerPoint[]; regime: Array<1 | -1 | 0> } {
   const n = bars.length;
   const src = sourceValues(bars, source);
   const highs = bars.map((bar) => bar.high);
@@ -379,6 +379,7 @@ export function computeFrama(
   const win = Math.max(2, Math.floor(window / 2) * 2);
   const half = win / 2;
   const values: Array<number | null> = new Array(n).fill(null);
+  const regime: Array<1 | -1 | 0> = new Array(n).fill(0);
   const markers: MarkerPoint[] = [];
   let prevFrama: number | null = null;
   let prevSrc: number | null = null;
@@ -405,8 +406,11 @@ export function computeFrama(
     const n3 = (highN - lowN) / win;
     const dimension = n1 + n2 > 0 && n3 > 0 ? (Math.log(n1 + n2) - Math.log(n3)) / Math.LN2 : 1;
     const alpha = clamp(Math.exp(-4.6 * (dimension - 1)), 0.01, 1);
-    const frama = prevFrama == null ? src[i]! : alpha * src[i]! + (1 - alpha) * prevFrama;
+    const frama: number = prevFrama == null ? src[i]! : alpha * src[i]! + (1 - alpha) * prevFrama;
     values[i] = frama;
+    const slope = prevFrama == null ? 0 : frama - prevFrama;
+    const atrVal = atrArr[i] ?? 0;
+    regime[i] = slope > flatThreshold * atrVal ? 1 : slope < -flatThreshold * atrVal ? -1 : 0;
     if (prevFrama != null && prevSrc != null) {
       if (prevSrc <= prevFrama && src[i]! > frama) {
         markers.push({ time: bars[i]!.time, position: "belowBar", shape: "triangleUp", color: GREEN, text: "FRAMA ↑", size: "tiny" });
@@ -417,9 +421,7 @@ export function computeFrama(
     prevFrama = frama;
     prevSrc = src[i]!;
   }
-  void flatThreshold;
-  void atrArr;
-  return { values, markers };
+  return { values, markers, regime };
 }
 
 export const framaDescriptor: NativeIndicatorDescriptor = makeNative(
@@ -441,8 +443,15 @@ export const framaDescriptor: NativeIndicatorDescriptor = makeNative(
     const flatThreshold = inputNumber(inputs, "flatThreshold", 0.05);
     const atrLength = Math.max(2, Math.round(inputNumber(inputs, "atrLength", 14)));
     const result = computeFrama(bars, source, window, flatThreshold, atrLength);
-    const series = [lineSeries("frama", "FRAMA", pointsFrom(bars, result.values), ICE, { width: 2, overlay: true })];
-    if (result.markers.length) series.push(markersSeries("frama-markers", "FRAMA Crosses", result.markers, true) as never);
+    const bull = result.values.map((value, i) => (result.regime[i] === 1 ? value : null));
+    const bear = result.values.map((value, i) => (result.regime[i] === -1 ? value : null));
+    const flat = result.values.map((value, i) => (result.regime[i] === 0 ? value : null));
+    const series = [
+      lineSeries("frama-bull", "FRAMA Bullish", pointsFrom(bars, bull), GREEN, { width: 2, overlay: true }),
+      lineSeries("frama-bear", "FRAMA Bearish", pointsFrom(bars, bear), RED, { width: 2, overlay: true }),
+      lineSeries("frama-flat", "FRAMA Flat", pointsFrom(bars, flat), AMBER, { width: 2, overlay: true }),
+    ];
+    if (result.markers.length) series.push(markersSeries("frama-markers", "FRAMA Crosses", result.markers, true));
     return { series };
   },
   { multiInstance: true },
@@ -547,7 +556,7 @@ export const coralTrendDescriptor: NativeIndicatorDescriptor = makeNative(
       lineSeries("coral-up", "Coral Rising", pointsFrom(bars, up), GREEN, { width: 2, overlay: true }),
       lineSeries("coral-down", "Coral Falling", pointsFrom(bars, down), RED, { width: 2, overlay: true }),
     ];
-    if (markers.length) series.push(markersSeries("coral-markers", "Coral Flips", markers, true) as never);
+    if (markers.length) series.push(markersSeries("coral-markers", "Coral Flips", markers, true));
     return { series };
   },
   { multiInstance: true },
@@ -692,7 +701,7 @@ export const polynomialRegressionBandDescriptor: NativeIndicatorDescriptor = mak
       lineSeries("poly-upper", "Upper Band", pointsFrom(bars, result.upper), "rgba(229,9,20,0.7)", { width: 1, lineStyle: "dashed", overlay: true }),
       lineSeries("poly-lower", "Lower Band", pointsFrom(bars, result.lower), "rgba(34,197,94,0.7)", { width: 1, lineStyle: "dashed", overlay: true }),
     ];
-    if (markers.length) series.push(markersSeries("poly-markers", "Poly Turns", markers, true) as never);
+    if (markers.length) series.push(markersSeries("poly-markers", "Poly Turns", markers, true));
     return {
       series,
       fills: [{ id: "poly-fill", paneId: "", fromSeriesId: "poly-upper", toSeriesId: "poly-lower", color: ICE_FILL, overlay: true }],
@@ -723,4 +732,3 @@ export const LUX_TREND_CATALOG = [
   { id: "lux-poly-reg-band", name: "Polynomial Regression Band", type: "lux.polynomial-regression-band", family: "Trend" },
 ];
 
-export type { InputValue, SeriesPoint };

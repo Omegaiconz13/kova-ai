@@ -4,11 +4,12 @@
  * Volatility Contraction Pattern.
  */
 
-import type { DrawingBox, DrawingLine, InputValue, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
+import type { DrawingBox, DrawingLine, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
 import {
   AMBER,
   AMBER_FILL,
   GREEN,
+  GREEN_FILL,
   ICE,
   ICE_FILL,
   RED,
@@ -368,7 +369,6 @@ export function computeVcp(
   const contractions: Contraction[] = [];
   const markers: MarkerPoint[] = [];
   let lastHigh: Pivot | null = null;
-  let lastLow: Pivot | null = null;
   let activeBase: { contractions: Contraction[]; pivot: number; stop: number; startIndex: number; valid: boolean } | null = null;
   let lastBreakoutIndex = -1;
 
@@ -390,7 +390,6 @@ export function computeVcp(
       if (isLow) {
         const pivot: Pivot = { index: p, time: bars[p]!.time, price: lows[p]!, type: "L" };
         pivots.push(pivot);
-        lastLow = pivot;
         if (lastHigh && lastHigh.index < pivot.index) {
           const depth = lastHigh.price > 0 ? (lastHigh.price - pivot.price) / lastHigh.price : 0;
           contractions.push({
@@ -550,4 +549,3 @@ export const LUX_VOLATILITY_CATALOG = [
   { id: "lux-vcp", name: "Volatility Contraction Pattern", type: "lux.volatility-contraction", family: "Volatility" },
 ];
 
-export type { InputValue };

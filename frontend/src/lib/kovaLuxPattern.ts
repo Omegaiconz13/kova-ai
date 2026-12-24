@@ -3,13 +3,12 @@
  * Abandoned Baby, Internal Candle Strength, Range Breakout Signals (Intrabar).
  */
 
-import type { DrawingBox, InputValue, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
+import type { DrawingBox, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
 import {
   AMBER,
   AMBER_FILL,
   GREEN,
   GREEN_FILL,
-  ICE,
   RED,
   RED_FILL,
   atr,
@@ -316,4 +315,3 @@ export const LUX_PATTERN_CATALOG = [
   { id: "lux-range-breakout-signals", name: "Range Breakout Signals", type: "lux.range-breakout-signals", family: "Pattern" },
 ];
 
-export type { InputValue };

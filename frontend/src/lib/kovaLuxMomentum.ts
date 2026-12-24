@@ -5,7 +5,7 @@
  * Traders Dynamic Index, Pretty Good Oscillator.
  */
 
-import type { InputValue, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
+import type { MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
 import {
   AMBER,
   GREEN,
@@ -449,8 +449,8 @@ export function computeQqeWeighted(
   let tsPrev: number | null = null;
   for (let i = 0; i < n; i += 1) {
     const delta = i > 0 ? src[i]! - src[i - 1]! : 0;
-    const w = rsiPrev != null && tsPrev != null && delta * (rsiPrev - tsPrev) > 0 ? weight : 1;
-    const dw = delta * w;
+    const w: number = rsiPrev != null && tsPrev != null && delta * (rsiPrev - tsPrev) > 0 ? weight : 1;
+    const dw: number = delta * w;
     if (i < len) {
       numSum += dw;
       denSum += Math.abs(dw);
@@ -464,9 +464,11 @@ export function computeQqeWeighted(
     }
     let rsi: number | null = null;
     if (numRma != null && denRma != null && denRma !== 0) {
-      const nd = numRma / denRma;
-      emaNd = emaNd == null ? nd : nd * k + emaNd * (1 - k);
-      rsi = 50 * emaNd + 50;
+      const nd: number = numRma / denRma;
+      const prevEma: number | null = emaNd;
+      const nextEma: number = prevEma == null ? nd : nd * k + prevEma * (1 - k);
+      emaNd = nextEma;
+      rsi = 50 * nextEma + 50;
     }
     if (rsi != null) {
       const absDiff = rsiPrev != null ? Math.abs(rsi - rsiPrev) : 0;
@@ -879,7 +881,7 @@ export const tdiDescriptor: NativeIndicatorDescriptor = makeNative(
     const oversold = inputNumber(inputs, "oversold", 32);
     const src = sourceValues(bars, source);
     const rsiArr = rsi(src, rsiLength);
-    const priceLine = smaNullable(rsiArr, priceLineLength);
+    const tdiPrice = smaNullable(rsiArr, priceLineLength);
     const signalLine = smaNullable(rsiArr, signalLineLength);
     const marketBase = smaNullable(rsiArr, bandsLength);
     const sd = stdevNullable(rsiArr, bandsLength);
@@ -896,7 +898,7 @@ export const tdiDescriptor: NativeIndicatorDescriptor = makeNative(
       series: [
         lineSeries("tdi-upper", "Upper Band", pointsFrom(bars, upper), "rgba(56,189,248,0.6)", { width: 1, lineStyle: "dashed" }),
         lineSeries("tdi-lower", "Lower Band", pointsFrom(bars, lower), "rgba(56,189,248,0.6)", { width: 1, lineStyle: "dashed" }),
-        lineSeries("tdi-price", "Price Line", pointsFrom(bars, priceLine), GREEN, { width: 2 }),
+        lineSeries("tdi-price", "Price Line", pointsFrom(bars, tdiPrice), GREEN, { width: 2 }),
         lineSeries("tdi-signal", "Signal Line", pointsFrom(bars, signalLine), RED, { width: 1 }),
         lineSeries("tdi-base", "Market Base Line", pointsFrom(bars, marketBase), AMBER, { width: 1 }),
       ],
@@ -995,4 +997,3 @@ export const LUX_MOMENTUM_CATALOG = [
   { id: "lux-pgo", name: "Pretty Good Oscillator", type: "lux.pretty-good-oscillator", family: "Momentum" },
 ];
 
-export type { InputValue };
