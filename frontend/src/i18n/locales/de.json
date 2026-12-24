@@ -2401,7 +2401,7 @@
     "rollingWindow": "Rollierendes Fenster",
     "rollingBars": "{{window}} Balken",
     "rollingSeries": "r über {{window}} Balken",
-    "rollingStaticLine": "Fenster-r",
+    "rollingStaticLine": "Pearson-r",
     "rollingInsufficient": "Nicht genug Beobachtungen für ein rollierendes Fenster von {{window}} Balken. Wähle ein kürzeres Fenster oder einen längeren Renditezeitraum.",
     "rollingAria": "Rollierende Korrelation über {{window}} Balken zwischen {{a}} und {{b}} über {{n}} Beobachtungen.",
     "scatterTitle": "Tagesrenditen & lineare Anpassung",

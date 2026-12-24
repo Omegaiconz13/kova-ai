@@ -2401,7 +2401,7 @@
     "rollingWindow": "Janela móvel",
     "rollingBars": "{{window}} barras",
     "rollingSeries": "r móvel de {{window}} barras",
-    "rollingStaticLine": "r da janela",
+    "rollingStaticLine": "r de Pearson",
     "rollingInsufficient": "Observações insuficientes para uma janela móvel de {{window}} barras. Escolha uma janela menor ou um período de retornos maior.",
     "rollingAria": "Correlação móvel de {{window}} barras entre {{a}} e {{b}} em {{n}} observações.",
     "scatterTitle": "Retornos diários e ajuste linear",

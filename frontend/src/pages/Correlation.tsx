@@ -16,6 +16,7 @@ import {
   CORR_POSITIVE,
   formatCorrelation,
   linearFit,
+  pearson,
   rollingCorrelation,
   strongestPair,
 } from "@/lib/correlation";
@@ -68,14 +69,16 @@ function CorrelationAnalysis() {
     codes: "000001.SZ,600519.SH,000858.SZ,601318.SH", days: 90,
     method: "pearson" as "pearson" | "spearman", showRegime: false,
     result: null as CorrelationAnalysisResponse | null, resultQuery: "", computedAt: "",
-    pair: null as [string, string] | null, rollingWindow: 20,
+    pair: null as [string, string] | null,
   });
-  const { codes, days, method, showRegime, result, resultQuery, computedAt, pair, rollingWindow } = draft;
+  const { codes, days, method, showRegime, result, resultQuery, computedAt, pair } = draft;
   const setCodes = (codes: string) => setDraft((d) => ({ ...d, codes }));
   const setDays = (days: number) => setDraft((d) => ({ ...d, days }));
   const setMethod = (method: "pearson" | "spearman") => setDraft((d) => ({ ...d, method }));
   const setShowRegime = (showRegime: boolean) => setDraft((d) => ({ ...d, showRegime }));
-  const setRollingWindow = (rollingWindow: number) => setDraft((d) => ({ ...d, rollingWindow }));
+  // Kept out of the persisted draft: a new non-null field would make
+  // useAnalysisState reject drafts saved before this release.
+  const [rollingWindow, setRollingWindow] = useState(20);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -149,6 +152,12 @@ function CorrelationAnalysis() {
     return rollingCorrelation(seriesA, seriesB, effectiveRollingWindow);
   }, [hasSeries, seriesA, seriesB, effectiveRollingWindow]);
   const rollingReady = hasSeries && observations >= effectiveRollingWindow;
+  // The rolling series is Pearson, so its full-window reference must be
+  // Pearson too — the matrix cell may be Spearman.
+  const windowPearson = useMemo(() => {
+    if (!hasSeries || !seriesA || !seriesB) return null;
+    return pearson(seriesA, seriesB);
+  }, [hasSeries, seriesA, seriesB]);
   const scatterPoints = useMemo(() => {
     if (!hasSeries || !seriesA || !seriesB) return [];
     const points: { date: string; x: number; y: number }[] = [];
@@ -466,7 +475,7 @@ function CorrelationAnalysis() {
                           dates={dates}
                           values={rollingValues}
                           window={effectiveRollingWindow}
-                          staticCorrelation={pairR}
+                          staticCorrelation={windowPearson}
                           labelA={activePair[0]}
                           labelB={activePair[1]}
                           height={260}

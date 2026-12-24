@@ -2401,7 +2401,7 @@
     "rollingWindow": "Jendela bergulir",
     "rollingBars": "{{window}} bar",
     "rollingSeries": "r bergulir {{window}} bar",
-    "rollingStaticLine": "r jendela",
+    "rollingStaticLine": "r Pearson",
     "rollingInsufficient": "Observasi tidak cukup untuk jendela bergulir {{window}} bar. Pilih jendela lebih pendek atau periode return lebih panjang.",
     "rollingAria": "Korelasi bergulir {{window}} bar antara {{a}} dan {{b}} pada {{n}} observasi.",
     "scatterTitle": "Return harian & kecocokan linear",

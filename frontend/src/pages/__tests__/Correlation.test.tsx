@@ -4,6 +4,7 @@ vi.mock("@/lib/shannon", () => ({ shannon: { status: vi.fn() } }));
 import { Correlation } from "../Correlation";
 import { clearAnalysisState } from "@/hooks/useAnalysisState";
 import type { CorrelationAnalysisResponse } from "@/lib/api";
+import { pearson } from "@/lib/correlation";
 
 const apiMock = vi.hoisted(() => ({ getCorrelationAnalysis: vi.fn() }));
 vi.mock("@/lib/api", () => ({ api: apiMock }));
@@ -13,8 +14,8 @@ vi.mock("@/components/charts/CorrelationMatrix", () => ({
 vi.mock("@/components/charts/ShannonPortfolio", () => ({ ShannonPortfolio: () => <div>Shannon diagnosis panel</div> }));
 vi.mock("@/components/charts/RegimeTimeline", () => ({ RegimeTimeline: () => <div>timeline</div> }));
 vi.mock("@/components/charts/RollingCorrelationChart", () => ({
-  RollingCorrelationChart: ({ labelA, labelB, window, values }: { labelA: string; labelB: string; window: number; values: (number | null)[] }) => (
-    <div data-testid="rolling-chart">{labelA}/{labelB}@{window}:{values.length}</div>
+  RollingCorrelationChart: ({ labelA, labelB, window, values, staticCorrelation }: { labelA: string; labelB: string; window: number; values: (number | null)[]; staticCorrelation: number | null }) => (
+    <div data-testid="rolling-chart">{labelA}/{labelB}@{window}:{values.length}:{staticCorrelation === null ? "none" : staticCorrelation.toFixed(3)}</div>
   ),
 }));
 vi.mock("@/components/charts/ReturnScatterChart", () => ({
@@ -188,6 +189,28 @@ it("explains an undefined pair instead of drawing fabricated charts", async () =
   expect(await screen.findByText(/Correlation is undefined for this pair/)).toBeInTheDocument();
   expect(screen.queryByTestId("rolling-chart")).not.toBeInTheDocument();
   expect(screen.queryByTestId("scatter-chart")).not.toBeInTheDocument();
+});
+
+it("uses the full-window Pearson r as the rolling reference even for Spearman results", async () => {
+  const a = Array.from({ length: 24 }, (_, i) => Math.sin(i * 1.3) * 0.01);
+  const b = Array.from({ length: 24 }, (_, i) => Math.cos(i * 0.7) * 0.01);
+  const dates = seriesDates(24);
+  apiMock.getCorrelationAnalysis.mockResolvedValue({
+    correlation: {
+      labels: ["AAPL", "SPY"],
+      matrix: [[1, 0.9], [0.9, 1]],
+      window: 90, method: "spearman",
+      dates,
+      returns: { AAPL: a, SPY: b },
+    },
+    regime: null, errors: {},
+    coverage: { requested: ["AAPL", "SPY"], missing: [], observations: 24, first_date: dates[0], last_date: dates[23], diagnostics: {} },
+  });
+  render(<Correlation />);
+  fireEvent.click(screen.getByRole("button", { name: "Compute" }));
+  const chart = await screen.findByTestId("rolling-chart");
+  expect(chart).toHaveTextContent(`:${pearson(a, b)!.toFixed(3)}`);
+  expect(chart).not.toHaveTextContent(":0.900");
 });
 
 it("asks to recompute when a stored result has no return series", async () => {

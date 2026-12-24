@@ -2401,7 +2401,7 @@
     "rollingWindow": "پنجره غلتان",
     "rollingBars": "{{window}} کندل",
     "rollingSeries": "r غلتان {{window}} کندل",
-    "rollingStaticLine": "r پنجره",
+    "rollingStaticLine": "r پیرسون",
     "rollingInsufficient": "مشاهدات کافی برای پنجره غلتان {{window}} کندل وجود ندارد. پنجره کوتاه‌تر یا دوره بازده بلندتر انتخاب کنید.",
     "rollingAria": "همبستگی غلتان {{window}} کندل بین {{a}} و {{b}} در {{n}} مشاهده.",
     "scatterTitle": "بازده روزانه و برازش خطی",

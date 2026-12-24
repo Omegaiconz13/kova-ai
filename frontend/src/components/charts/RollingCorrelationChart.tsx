@@ -22,6 +22,7 @@ export function RollingCorrelationChart({ dates, values, window, staticCorrelati
     const t = getChartTheme();
     const rollingLabel = i18n.t("correlation.rollingSeries", { window });
     const staticLabel = i18n.t("correlation.rollingStaticLine");
+    const validCount = values.filter((value) => value !== null).length;
     const markLines: Record<string, unknown>[] = [
       {
         yAxis: 0,
@@ -77,7 +78,10 @@ export function RollingCorrelationChart({ dates, values, window, staticCorrelati
           type: "line",
           data: values.map((value) => (value === null ? null : parseFloat(value.toFixed(4)))),
           smooth: false,
-          symbol: "none",
+          // A single valid observation has no line segment; show its marker.
+          symbol: "circle",
+          symbolSize: 6,
+          showSymbol: validCount <= 2,
           connectNulls: false,
           itemStyle: { color: t.infoColor },
           lineStyle: { color: t.infoColor, width: 2 },

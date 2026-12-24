@@ -2395,7 +2395,7 @@
     "rollingWindow": "ローリングウィンドウ",
     "rollingBars": "{{window}} 本",
     "rollingSeries": "{{window}} 本ローリング r",
-    "rollingStaticLine": "ウィンドウ r",
+    "rollingStaticLine": "ピアソン r",
     "rollingInsufficient": "{{window}} 本のローリングウィンドウに十分な観測数がありません。短いウィンドウか長いリターン期間を選んでください。",
     "rollingAria": "{{a}} と {{b}} の {{n}} 観測にわたる {{window}} 本ローリング相関。",
     "scatterTitle": "日次リターンと線形フィット",

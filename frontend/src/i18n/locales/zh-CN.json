@@ -2395,7 +2395,7 @@
     "rollingWindow": "滚动窗口",
     "rollingBars": "{{window}} 根",
     "rollingSeries": "{{window}} 根滚动 r",
-    "rollingStaticLine": "窗口 r",
+    "rollingStaticLine": "皮尔逊 r",
     "rollingInsufficient": "观测数不足以计算 {{window}} 根滚动窗口。请选择更短的窗口或更长的收益窗口。",
     "rollingAria": "{{a}} 与 {{b}} 在 {{n}} 个观测上的 {{window}} 根滚动相关性。",
     "scatterTitle": "日收益与线性拟合",

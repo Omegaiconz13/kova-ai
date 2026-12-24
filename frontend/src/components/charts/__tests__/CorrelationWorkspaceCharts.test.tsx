@@ -31,10 +31,40 @@ describe("RollingCorrelationChart", () => {
     expect(series.data).toEqual([null, null, 0.5, -0.25]);
     const markLines = series.markLine.data as Array<{ yAxis: number; label?: { formatter?: string } }>;
     expect(markLines.map((line) => line.yAxis)).toEqual([0, 0.5]);
-    expect(markLines[1].label?.formatter).toContain("Window r +0.50");
+    expect(markLines[1].label?.formatter).toContain("Pearson r +0.50");
     expect(option.tooltip.formatter([{ dataIndex: 2 }])).toContain("2026-01-03");
     expect(option.tooltip.formatter([{ dataIndex: 2 }])).toContain("+0.500");
     expect(option.tooltip.formatter([{ dataIndex: 0 }])).toContain("—");
+  });
+
+  it("shows a marker when only one rolling observation is valid", () => {
+    render(
+      <RollingCorrelationChart
+        dates={dates}
+        values={[null, null, null, 0.5]}
+        window={4}
+        staticCorrelation={0.5}
+        labelA="AAPL"
+        labelB="SPY"
+      />,
+    );
+    const series = captured.option.series[0];
+    expect(series.showSymbol).toBe(true);
+    expect(series.symbol).toBe("circle");
+  });
+
+  it("hides per-point markers once the rolling line has segments", () => {
+    render(
+      <RollingCorrelationChart
+        dates={dates}
+        values={[null, 0.2, 0.5, -0.25]}
+        window={2}
+        staticCorrelation={0.5}
+        labelA="AAPL"
+        labelB="SPY"
+      />,
+    );
+    expect(captured.option.series[0].showSymbol).toBe(false);
   });
 
   it("omits the reference line when the pair correlation is undefined", () => {

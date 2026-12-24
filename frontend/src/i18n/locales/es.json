@@ -2401,7 +2401,7 @@
     "rollingWindow": "Ventana móvil",
     "rollingBars": "{{window}} barras",
     "rollingSeries": "r móvil de {{window}} barras",
-    "rollingStaticLine": "r de ventana",
+    "rollingStaticLine": "r de Pearson",
     "rollingInsufficient": "No hay suficientes observaciones para una ventana móvil de {{window}} barras. Elige una ventana más corta o un periodo de rendimientos más largo.",
     "rollingAria": "Correlación móvil de {{window}} barras entre {{a}} y {{b}} en {{n}} observaciones.",
     "scatterTitle": "Rendimientos diarios y ajuste lineal",

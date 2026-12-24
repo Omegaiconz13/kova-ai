@@ -2416,7 +2416,7 @@
     "rollingWindow": "Rolling window",
     "rollingBars": "{{window}} bars",
     "rollingSeries": "{{window}}-bar rolling r",
-    "rollingStaticLine": "Window r",
+    "rollingStaticLine": "Pearson r",
     "rollingInsufficient": "Not enough observations for a {{window}}-bar rolling window. Pick a shorter window or a longer return window.",
     "rollingAria": "Rolling {{window}}-bar correlation between {{a}} and {{b}} across {{n}} observations.",
     "scatterTitle": "Daily returns & linear fit",

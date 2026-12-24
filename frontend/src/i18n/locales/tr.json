@@ -2349,7 +2349,7 @@
     "rollingWindow": "Kayan pencere",
     "rollingBars": "{{window}} bar",
     "rollingSeries": "{{window}} barlık kayan r",
-    "rollingStaticLine": "Pencere r",
+    "rollingStaticLine": "Pearson korelasyonu",
     "rollingInsufficient": "{{window}} barlık kayan pencere için yeterli gözlem yok. Daha kısa bir pencere veya daha uzun bir getiri dönemi seçin.",
     "rollingAria": "{{a}} ile {{b}} arasında {{n}} gözlem üzerinde {{window}} barlık kayan korelasyon.",
     "scatterTitle": "Günlük getiriler ve doğrusal uyum",

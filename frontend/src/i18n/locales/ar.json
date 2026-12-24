@@ -2395,7 +2395,7 @@
     "rollingWindow": "النافذة المتدحرجة",
     "rollingBars": "{{window}} شمعة",
     "rollingSeries": "r متدحرج {{window}} شمعة",
-    "rollingStaticLine": "r النافذة",
+    "rollingStaticLine": "بيرسون r",
     "rollingInsufficient": "لا توجد مشاهدات كافية لنافذة متدحرجة من {{window}} شمعة. اختر نافذة أقصر أو فترة عوائد أطول.",
     "rollingAria": "ارتباط متدحرج لـ {{window}} شمعة بين {{a}} و{{b}} عبر {{n}} مشاهدة.",
     "scatterTitle": "العوائد اليومية والملاءمة الخطية",
