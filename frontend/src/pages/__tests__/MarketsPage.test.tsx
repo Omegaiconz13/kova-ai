@@ -9,7 +9,8 @@ import {
   takePendingAlertPrice,
 } from "@/lib/velaKova";
 import { seedQuoteCache } from "@/lib/velaKovaMarket";
-import { DEFAULT_CHART_TABS, FAVORITE_INDICATORS, MarketsPage } from "../MarketsPage";
+import { DEFAULT_CHART_TABS, FAVORITE_INDICATORS, LUX_PICKER_GROUPS, MarketsPage } from "../MarketsPage";
+import { LUX_INDICATOR_CATALOG } from "@/lib/kovaLuxIndicators";
 
 type TestBar = { time: number; open: number; high: number; low: number; close: number; volume: number };
 type TestReplayState = {
@@ -58,6 +59,7 @@ const chartMock = vi.hoisted(() => {
       "kova.depth",
       "kova.footprint",
       "kova.gex",
+      "lux.halftrend",
     ]),
     latestProps: null as null | {
       onReady?: () => void;
@@ -436,6 +438,54 @@ describe("MarketsPage favorite indicators", () => {
     chartMock.state.registered.delete("bigtrades");
     fireEvent.click(screen.getByRole("button", { name: "+ Big Trades" }));
     expect(await screen.findByText("Could not add Big Trades to the chart.")).toBeInTheDocument();
+  });
+});
+
+describe("MarketsPage LuxAlgo library picker", () => {
+  it("groups every LuxAlgo indicator by family with unique ids and types", () => {
+    const grouped = LUX_PICKER_GROUPS.flatMap((group) => group.items.map((item) => ({ ...item, family: group.family })));
+    expect(grouped).toHaveLength(38);
+    expect(grouped).toHaveLength(LUX_INDICATOR_CATALOG.length);
+    expect(new Set(grouped.map((item) => item.id)).size).toBe(38);
+    expect(new Set(grouped.map((item) => item.type)).size).toBe(38);
+    expect(LUX_PICKER_GROUPS.map((group) => group.family)).toEqual([
+      "Trend",
+      "Momentum",
+      "Volatility",
+      "Volume",
+      "Session",
+      "Pattern",
+      "Structure",
+      "Statistics",
+    ]);
+  });
+
+  it("renders all LuxAlgo buttons, filters by search and adds the native indicator", async () => {
+    renderPage();
+    await screen.findByTestId("mock-vela-chart");
+    act(() => setMarketsPanel("indicators"));
+
+    const dialog = screen.getByRole("dialog", { name: "Favorite tools" });
+    expect(within(dialog).getByText("38 indicators")).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button", { name: /^\+ / })).toHaveLength(
+      FAVORITE_INDICATORS.length + LUX_INDICATOR_CATALOG.length,
+    );
+
+    const search = screen.getByRole("searchbox", { name: "Search LuxAlgo indicators" });
+    fireEvent.change(search, { target: { value: "halftrend" } });
+    expect(within(dialog).getByRole("button", { name: "+ Halftrend" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "+ Wave Trend Oscillator" })).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "+ Halftrend" }));
+    expect(await screen.findByText("Added Halftrend to the chart.")).toBeInTheDocument();
+    expect(chartMock.calls.addNativeIndicator.at(-1)?.type).toBe("lux.halftrend");
+
+    fireEvent.change(search, { target: { value: "momentum" } });
+    expect(within(dialog).getByRole("button", { name: "+ Wave Trend Oscillator" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "+ Halftrend" })).toBeNull();
+
+    fireEvent.change(search, { target: { value: "zzz-nothing" } });
+    expect(within(dialog).getByText(/No LuxAlgo indicators match/)).toBeInTheDocument();
   });
 });
 

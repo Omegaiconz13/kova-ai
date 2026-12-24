@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { symbolIconUrl } from "@/lib/velaKovaIcons";
+import { LUX_INDICATOR_CATALOG, LUX_INDICATOR_FAMILIES } from "@/lib/kovaLuxIndicators";
 import { KovaMarketTicker } from "@/components/ultrafinance/KovaMarketTicker";
 import {
   KOVA_STATUS_EVENT,
@@ -115,6 +116,11 @@ export const FAVORITE_INDICATORS: FavoriteIndicator[] = [
   { id: "footprint", name: "Footprint", type: "kova.footprint" },
   { id: "gex", name: "Gamma Exposure (GEX)", type: "kova.gex" },
 ];
+
+export const LUX_PICKER_GROUPS = LUX_INDICATOR_FAMILIES.map((family) => ({
+  family,
+  items: LUX_INDICATOR_CATALOG.filter((item) => item.family === family),
+})).filter((group) => group.items.length > 0);
 
 const replayProvider = new KovaMarketProvider();
 const WORKSPACE_KEY = "kova_vela_workspaces";
@@ -407,6 +413,7 @@ export function MarketsPage() {
   const [templateStatus, setTemplateStatus] = useState<string | null>(null);
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [indicatorStatus, setIndicatorStatus] = useState<string | null>(null);
+  const [luxQuery, setLuxQuery] = useState("");
 
   const refreshReplay = () => {
     const next = chartRef.current?.getReplayState() ?? null;
@@ -1265,6 +1272,14 @@ export function MarketsPage() {
     setIndicatorStatus(added ? `Added ${item.name} to the chart.` : `Could not add ${item.name} to the chart.`);
   };
 
+  const luxSearch = luxQuery.trim().toLowerCase();
+  const luxGroups = LUX_PICKER_GROUPS.map((group) => ({
+    family: group.family,
+    items: luxSearch
+      ? group.items.filter((item) => `${item.name} ${item.family}`.toLowerCase().includes(luxSearch))
+      : group.items,
+  })).filter((group) => group.items.length > 0);
+
   return (
     <div
       className="flex min-h-[560px] flex-1 flex-col bg-black"
@@ -2083,7 +2098,7 @@ export function MarketsPage() {
                   exit={{ opacity: 0, scale: 0.98 }}
                   transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
                   style={{ left: favoritesPos.x, top: favoritesPos.y }}
-                  className="pointer-events-auto absolute z-40 w-[268px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-[#232329] bg-[#0B0B0D]/95 shadow-2xl backdrop-blur"
+                  className="pointer-events-auto absolute z-40 w-[300px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-[#232329] bg-[#0B0B0D]/95 shadow-2xl backdrop-blur"
                 >
                   <div
                     onPointerDown={startFavoritesDrag}
@@ -2109,7 +2124,7 @@ export function MarketsPage() {
                       <p className="text-[11px] font-medium text-[#8E8E95]">
                         Quick favorites
                       </p>
-                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                      <div className="mt-1.5 grid max-h-44 grid-cols-2 gap-1.5 overflow-auto pe-0.5">
                         {FAVORITE_INDICATORS.map((item) => (
                           <button
                             key={item.id}
@@ -2120,6 +2135,51 @@ export function MarketsPage() {
                             + {item.name}
                           </button>
                         ))}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-medium text-[#8E8E95]">LuxAlgo Library</p>
+                        <span className="text-[10px] text-[#5E5E66]">
+                          {LUX_INDICATOR_CATALOG.length} indicators
+                        </span>
+                      </div>
+                      <input
+                        type="search"
+                        value={luxQuery}
+                        onChange={(event) => setLuxQuery(event.target.value)}
+                        placeholder="Search LuxAlgo indicators…"
+                        aria-label="Search LuxAlgo indicators"
+                        className="mt-1.5 w-full rounded-md border border-[#232329] bg-[#141418] px-2 py-1.5 text-[11px] text-[#F5F5F7] placeholder:text-[#5E5E66] focus:border-[#38BDF8] focus-visible:outline-none"
+                      />
+                      <div className="mt-1.5 max-h-56 space-y-2 overflow-auto pe-0.5">
+                        {luxGroups.map((group) => (
+                          <div key={group.family}>
+                            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[#5E5E66]">
+                              {group.family}
+                            </p>
+                            <div className="grid grid-cols-2 gap-1">
+                              {group.items.map((item) => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  title={item.name}
+                                  onClick={() =>
+                                    addFavoriteIndicator({ id: item.id, name: item.name, type: item.type })
+                                  }
+                                  className="truncate rounded border border-[#232329] bg-[#141418] px-1.5 py-1 text-start text-[10.5px] font-medium text-[#F5F5F7] transition-colors hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/10"
+                                >
+                                  + {item.name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                        {luxGroups.length === 0 && (
+                          <p className="rounded border border-dashed border-[#232329] p-2 text-[10.5px] text-[#8E8E95]">
+                            No LuxAlgo indicators match “{luxQuery}”.
+                          </p>
+                        )}
                       </div>
                     </div>
                     <button
