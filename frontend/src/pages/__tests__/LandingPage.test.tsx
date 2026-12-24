@@ -317,7 +317,7 @@ describe("LandingPage", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: /ask in plain english\s+backtest the idea/i }),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /launch the agent/i })[0]).toHaveAttribute("href", "/app");
+    expect(screen.getAllByRole("link", { name: /open chat/i })[0]).toHaveAttribute("href", "/app");
     expect(screen.queryByRole("link", { name: /open the terminal/i })).not.toBeInTheDocument();
     expect(document.querySelector(".landing-kicker")).not.toBeInTheDocument();
     expect(screen.queryByText(/contour desk/i)).not.toBeInTheDocument();

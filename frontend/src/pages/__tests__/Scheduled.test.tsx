@@ -156,7 +156,7 @@ describe("Scheduled page", () => {
   it("creates a job from the wall-clock composer", async () => {
     mocked.createScheduledRun.mockResolvedValue(run());
     render(<Scheduled />);
-    await screen.findByText(/No scheduled runs yet/);
+    await screen.findByText(/No automations yet/);
 
     fireEvent.change(screen.getByLabelText("Research prompt"), {
       target: { value: "scan the pre-open movers" },
@@ -182,7 +182,7 @@ describe("Scheduled page", () => {
       protect_pdf: true,
     }));
     render(<Scheduled />);
-    await screen.findByText(/No scheduled runs yet/);
+    await screen.findByText(/No automations yet/);
     fireEvent.change(screen.getByLabelText("Research prompt"), {
       target: { value: "send a protected report" },
     });
@@ -206,7 +206,7 @@ describe("Scheduled page", () => {
       channels: { email: { pdf_password_configured: false } },
     });
     render(<Scheduled />);
-    await screen.findByText(/No scheduled runs yet/);
+    await screen.findByText(/No automations yet/);
     fireEvent.change(screen.getByLabelText("Research prompt"), {
       target: { value: "send a report" },
     });
@@ -234,7 +234,7 @@ describe("Scheduled page", () => {
     mocked.updateScheduledRun.mockResolvedValue(run());
     render(<Scheduled />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Edit scheduled run/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Edit automation/ }));
     expect(screen.getByLabelText("Research prompt")).toHaveValue("old briefing");
     expect(screen.getByLabelText("Local time")).toHaveValue("10:20");
     expect(screen.getByLabelText("Delivery channel")).toHaveValue("email");
@@ -266,7 +266,7 @@ describe("Scheduled page", () => {
 
   it("lists only enabled configured channels and adapts the destination field", async () => {
     render(<Scheduled />);
-    await screen.findByText(/No scheduled runs yet/);
+    await screen.findByText(/No automations yet/);
 
     const channel = screen.getByLabelText("Delivery channel");
     await within(channel).findByRole("option", { name: "Email" });
@@ -282,7 +282,7 @@ describe("Scheduled page", () => {
 
   it("keeps manual target entry and can fill it from a known Telegram destination", async () => {
     render(<Scheduled />);
-    await screen.findByText(/No scheduled runs yet/);
+    await screen.findByText(/No automations yet/);
 
     const channel = screen.getByLabelText("Delivery channel");
     await within(channel).findByRole("option", { name: "Telegram" });
@@ -310,7 +310,7 @@ describe("Scheduled page", () => {
       new ApiError("timezone 'Not/AZone' is not a recognized IANA timezone key", 422),
     );
     render(<Scheduled />);
-    await screen.findByText(/No scheduled runs yet/);
+    await screen.findByText(/No automations yet/);
 
     fireEvent.change(screen.getByLabelText("Research prompt"), {
       target: { value: "scan" },
@@ -327,14 +327,14 @@ describe("Scheduled page", () => {
     mocked.deleteScheduledRun.mockResolvedValue(undefined);
     render(<Scheduled />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Delete scheduled run/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Delete automation/ }));
     expect(mocked.deleteScheduledRun).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("button", { name: /Confirm deleting/ })).not.toBeInTheDocument();
     expect(mocked.deleteScheduledRun).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /Delete scheduled run/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Delete automation/ }));
     fireEvent.click(screen.getByRole("button", { name: /Confirm deleting/ }));
     await waitFor(() =>
       expect(mocked.deleteScheduledRun).toHaveBeenCalledWith("auckland-scan"),
@@ -349,7 +349,7 @@ describe("Scheduled page", () => {
       }),
     );
     render(<Scheduled />);
-    await screen.findByText(/No scheduled runs yet/);
+    await screen.findByText(/No automations yet/);
 
     fireEvent.change(screen.getByLabelText("Research prompt"), {
       target: { value: "scan" },
@@ -367,7 +367,7 @@ describe("Scheduled page", () => {
 
   it("blocks a whitespace-only prompt client-side", async () => {
     render(<Scheduled />);
-    await screen.findByText(/No scheduled runs yet/);
+    await screen.findByText(/No automations yet/);
 
     fireEvent.change(screen.getByLabelText("Research prompt"), {
       target: { value: "   " },
@@ -555,7 +555,7 @@ describe("email format editing", () => {
     mocked.listScheduledRuns.mockResolvedValue([run({ delivery_channel: "email", delivery_target: "reader@example.test", delivery_format: "pdf" })]);
     mocked.updateScheduledRun.mockResolvedValue(run());
     render(<Scheduled />);
-    fireEvent.click(await screen.findByRole("button", { name: /Edit scheduled run/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Edit automation/ }));
     expect(screen.getByLabelText("Email report format")).toHaveValue("pdf");
     fireEvent.change(screen.getByLabelText("Email report format"), { target: { value: "html" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -569,7 +569,7 @@ describe("email format editing", () => {
   it("disables editing while a briefing is sending", async () => {
     mocked.listScheduledRuns.mockResolvedValue([run({ delivery_status: "sending" })]);
     render(<Scheduled />);
-    expect(await screen.findByRole("button", { name: /Edit scheduled run/ })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: /Edit automation/ })).toBeDisabled();
   });
 
   it("sends the chosen research project, shows it in the list, and removes it on edit", async () => {
@@ -579,7 +579,7 @@ describe("email format editing", () => {
     ] });
     mocked.createScheduledRun.mockResolvedValue(run({ project_id: "prj_1" }));
     render(<MemoryRouter><Scheduled /></MemoryRouter>);
-    await screen.findByText(/No scheduled runs yet/);
+    await screen.findByText(/No automations yet/);
     await waitFor(() => expect(mocked.listProjects).toHaveBeenCalledWith("all"));
 
     const picker = screen.getByLabelText("Research project (optional)");
@@ -603,7 +603,7 @@ describe("email format editing", () => {
     const link = await screen.findByRole("link", { name: "Old study" });
     expect(link).toHaveAttribute("href", "/projects/prj_old?note=note_7");
 
-    fireEvent.click(screen.getByRole("button", { name: /Edit scheduled run/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Edit automation/ }));
     const picker = screen.getByLabelText("Research project (optional)");
     expect(picker).toHaveValue("prj_old");
     expect(within(picker).getByRole("option", { name: "Old study · Archived" })).toBeInTheDocument();

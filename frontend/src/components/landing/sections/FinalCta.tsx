@@ -17,7 +17,7 @@ export function FinalCta() {
           </p>
           <div className="cta-actions">
             <Link to="/app" className="landing-btn landing-btn--primary">
-              Launch the agent
+              Open Chat
             </Link>
             <a href={DOCS_URL} target="_blank" rel="noopener noreferrer" className="landing-btn landing-btn--ghost">
               Read the docs

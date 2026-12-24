@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { LandingMark } from "./LandingMark";
 
 const NAV_LINKS = [
-  { label: "Library", href: "#evidence" },
+  { label: "Quant Lab", href: "#evidence" },
   { label: "Desk", href: "#desk" },
   { label: "Options", href: "#options" },
   { label: "Open source", href: "#open" },
@@ -84,7 +84,7 @@ export function LandingNav() {
 
           <div className="landing-nav-actions">
             <Link to="/app" className="landing-btn landing-btn--primary landing-btn--nav">
-              Launch the agent
+              Open Chat
             </Link>
             <button
               ref={menuButtonRef}
@@ -116,7 +116,7 @@ export function LandingNav() {
               </a>
             ))}
             <Link to="/app" className="landing-btn landing-btn--primary" onClick={() => closeMenu(false)}>
-              Launch the agent
+              Open Chat
             </Link>
           </nav>
         </div>
