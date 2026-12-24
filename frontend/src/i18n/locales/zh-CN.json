@@ -1951,7 +1951,10 @@
       "automaticDescription": "优先级会根据已启用的提供商和近期健康状态自动计算。已关闭的提供商不会被使用，显式指定的数据源保持不变。",
       "showOrder": "按市场显示回退顺序",
       "hideOrder": "隐藏回退顺序",
-      "noEnabledProviders": "该市场没有已启用的提供商。"
+      "noEnabledProviders": "该市场没有已启用的提供商。",
+      "disabledBuiltInGroup": "已禁用的内置提供商",
+      "disabledBuiltInHint": "这些免费提供商之前已被关闭。重新启用即可恢复为备用数据源。",
+      "reenable": "重新启用"
     }
   },
   "agent": {

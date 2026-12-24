@@ -1957,7 +1957,10 @@
       "automaticDescription": "La prioridad se calcula automáticamente según los proveedores activos y su estado reciente. Los proveedores desactivados nunca se usan y las solicitudes explícitas de fuente se mantienen fijas.",
       "showOrder": "Mostrar orden de respaldo por mercado",
       "hideOrder": "Ocultar orden de respaldo",
-      "noEnabledProviders": "No hay proveedores activos para este mercado."
+      "noEnabledProviders": "No hay proveedores activos para este mercado.",
+      "disabledBuiltInGroup": "Proveedores integrados desactivados",
+      "disabledBuiltInHint": "Estos proveedores gratuitos se desactivaron antes. Vuelve a activar uno para restaurarlo como fuente de datos de respaldo.",
+      "reenable": "Reactivar"
     }
   },
   "agent": {

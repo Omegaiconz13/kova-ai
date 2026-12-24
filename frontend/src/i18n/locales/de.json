@@ -1957,7 +1957,10 @@
       "automaticDescription": "Die Priorität wird automatisch aus aktivierten Anbietern und dem letzten Zustand berechnet. Deaktivierte Anbieter werden nie verwendet, explizite Quellanfragen bleiben fest.",
       "showOrder": "Fallback-Reihenfolge nach Markt anzeigen",
       "hideOrder": "Fallback-Reihenfolge ausblenden",
-      "noEnabledProviders": "Keine aktivierten Anbieter für diesen Markt."
+      "noEnabledProviders": "Keine aktivierten Anbieter für diesen Markt.",
+      "disabledBuiltInGroup": "Deaktivierte integrierte Anbieter",
+      "disabledBuiltInHint": "Diese kostenlosen Anbieter wurden früher ausgeschaltet. Aktiviere einen wieder, um ihn als Fallback-Datenquelle wiederherzustellen.",
+      "reenable": "Wieder aktivieren"
     }
   },
   "agent": {

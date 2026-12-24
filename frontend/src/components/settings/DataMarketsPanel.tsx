@@ -16,6 +16,7 @@ import {
   hintClass,
   labelClass,
   primaryButtonClass,
+  secondaryButtonClass,
   sectionHeadingClass,
 } from "@/components/settings/settingsUi";
 import { marketLabel } from "@/components/settings/marketLabels";
@@ -127,6 +128,7 @@ export function DataMarketsPanel() {
 
   const providers = settings?.providers ?? [];
   const keyedProviders = providers.filter((provider) => provider.group === "keyed");
+  const disabledBuiltins = providers.filter((provider) => provider.group === "builtin" && !provider.enabled);
   const providerById = useMemo(
     () => new Map(providers.map((provider) => [provider.id, provider])),
     [providers],
@@ -373,6 +375,32 @@ export function DataMarketsPanel() {
               <h4 className="text-xs font-medium text-muted-foreground">{t("settings.dataProviders.keyedGroup")}</h4>
               <div className="divide-y divide-border rounded-xl border border-border bg-card">
                 {keyedProviders.map(renderKeyedProvider)}
+              </div>
+            </div>
+          ) : null}
+
+          {disabledBuiltins.length ? (
+            <div className="space-y-2 pt-3">
+              <h4 className="text-xs font-medium text-muted-foreground">{t("settings.dataProviders.disabledBuiltInGroup")}</h4>
+              <p className={hintClass}>{t("settings.dataProviders.disabledBuiltInHint")}</p>
+              <div className="divide-y divide-border rounded-xl border border-border bg-card">
+                {disabledBuiltins.map((provider) => (
+                  <div key={provider.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm text-foreground">{provider.label}</div>
+                      <div className="text-xs text-muted-foreground">{t("settings.off")}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void toggleProvider(provider, true)}
+                      disabled={togglingProviderId !== null}
+                      className={secondaryButtonClass}
+                    >
+                      {togglingProviderId === provider.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                      {t("settings.dataProviders.reenable")}
+                    </button>
+                  </div>
+                ))}
               </div>
             </div>
           ) : null}

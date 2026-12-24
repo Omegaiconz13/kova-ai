@@ -1957,7 +1957,10 @@
       "automaticDescription": "A prioridade é calculada automaticamente a partir dos provedores ativos e da saúde recente. Provedores desativados nunca são usados e solicitações explícitas de fonte permanecem fixas.",
       "showOrder": "Mostrar ordem de fallback por mercado",
       "hideOrder": "Ocultar ordem de fallback",
-      "noEnabledProviders": "Nenhum provedor ativo para este mercado."
+      "noEnabledProviders": "Nenhum provedor ativo para este mercado.",
+      "disabledBuiltInGroup": "Provedores integrados desativados",
+      "disabledBuiltInHint": "Estes provedores gratuitos foram desativados anteriormente. Reative um para restaurá-lo como fonte de dados de reserva.",
+      "reenable": "Reativar"
     }
   },
   "agent": {

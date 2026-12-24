@@ -1957,7 +1957,10 @@
       "automaticDescription": "Prioritas dihitung otomatis dari penyedia aktif dan kesehatan terbaru. Penyedia nonaktif tidak pernah dipakai, dan permintaan sumber eksplisit tetap terkunci.",
       "showOrder": "Tampilkan urutan cadangan per pasar",
       "hideOrder": "Sembunyikan urutan cadangan",
-      "noEnabledProviders": "Tidak ada penyedia aktif untuk pasar ini."
+      "noEnabledProviders": "Tidak ada penyedia aktif untuk pasar ini.",
+      "disabledBuiltInGroup": "Penyedia bawaan yang dinonaktifkan",
+      "disabledBuiltInHint": "Penyedia gratis ini sebelumnya dimatikan. Aktifkan kembali salah satunya untuk memulihkannya sebagai sumber data cadangan.",
+      "reenable": "Aktifkan kembali"
     }
   },
   "agent": {

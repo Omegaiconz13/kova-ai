@@ -99,6 +99,21 @@ describe("useDarkMode", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(false);
   });
 
+  it("keeps an unpersisted toggle when another subscriber mounts", () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Blocked", "SecurityError");
+    });
+    const first = renderHook(() => useDarkMode());
+    act(() => first.result.current.toggle());
+    expect(first.result.current.dark).toBe(false);
+
+    const second = renderHook(() => useDarkMode());
+
+    expect(second.result.current.dark).toBe(false);
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    setItem.mockRestore();
+  });
+
   it("returns to the dark default when the stored preference is removed", () => {
     localStorage.setItem("qa-theme", "light");
     const system = mockMatchMedia(false);

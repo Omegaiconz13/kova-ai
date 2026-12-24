@@ -1972,7 +1972,10 @@
       "automaticDescription": "Priority is calculated automatically from enabled providers and recent health. Disabled providers are never used, and explicit source requests stay pinned.",
       "showOrder": "Show fallback order by market",
       "hideOrder": "Hide fallback order",
-      "noEnabledProviders": "No enabled providers for this market."
+      "noEnabledProviders": "No enabled providers for this market.",
+      "disabledBuiltInGroup": "Disabled built-in providers",
+      "disabledBuiltInHint": "These free providers were turned off earlier. Re-enable one to restore it as a fallback data source.",
+      "reenable": "Re-enable"
     }
   },
   "agent": {

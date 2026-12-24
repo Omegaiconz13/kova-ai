@@ -1951,7 +1951,10 @@
       "automaticDescription": "우선순위는 활성화된 공급자와 최근 상태를 기준으로 자동 계산됩니다. 비활성화된 공급자는 사용되지 않으며 명시적 소스 요청은 고정됩니다.",
       "showOrder": "시장별 대체 순서 보기",
       "hideOrder": "대체 순서 숨기기",
-      "noEnabledProviders": "이 시장에 활성화된 공급자가 없습니다."
+      "noEnabledProviders": "이 시장에 활성화된 공급자가 없습니다.",
+      "disabledBuiltInGroup": "비활성화된 기본 제공 공급자",
+      "disabledBuiltInHint": "이 무료 공급자는 이전에 꺼져 있었습니다. 다시 활성화하면 대체 데이터 소스로 복원됩니다.",
+      "reenable": "다시 활성화"
     }
   },
   "agent": {

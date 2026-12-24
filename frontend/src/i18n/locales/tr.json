@@ -1905,7 +1905,10 @@
       "automaticDescription": "Öncelik, etkin sağlayıcılardan ve son durumdan otomatik olarak hesaplanır. Kapalı sağlayıcılar hiç kullanılmaz ve açık kaynak istekleri sabit kalır.",
       "showOrder": "Pazara göre yedek sırayı göster",
       "hideOrder": "Yedek sırayı gizle",
-      "noEnabledProviders": "Bu pazar için etkin sağlayıcı yok."
+      "noEnabledProviders": "Bu pazar için etkin sağlayıcı yok.",
+      "disabledBuiltInGroup": "Devre dışı bırakılmış yerleşik sağlayıcılar",
+      "disabledBuiltInHint": "Bu ücretsiz sağlayıcılar daha önce kapatıldı. Yedek veri kaynağı olarak geri yüklemek için birini yeniden etkinleştirin.",
+      "reenable": "Yeniden etkinleştir"
     }
   },
   "agent": {

@@ -14,6 +14,7 @@ function getPreferredTheme(): boolean {
 // Shared across every useDarkMode instance in the tab so the sidebar toggle and
 // the Settings appearance control stay in sync.
 let currentDark = getPreferredTheme();
+let unpersisted = false;
 const listeners = new Set<() => void>();
 let storageBound = false;
 
@@ -28,6 +29,7 @@ function applyTheme(dark: boolean, notify: boolean) {
 }
 
 function syncFromStorage() {
+  unpersisted = false;
   const next = getPreferredTheme();
   if (next !== currentDark) applyTheme(next, true);
   else publishThemeChange();
@@ -45,8 +47,10 @@ function bindStorage() {
 function subscribe(listener: () => void) {
   bindStorage();
   listeners.add(listener);
-  const stored = getPreferredTheme();
-  if (stored !== currentDark) applyTheme(stored, false);
+  if (!unpersisted) {
+    const stored = getPreferredTheme();
+    if (stored !== currentDark) applyTheme(stored, false);
+  }
   return () => {
     listeners.delete(listener);
   };
@@ -65,7 +69,9 @@ export function useDarkMode() {
 
   const toggle = useCallback(() => {
     const next = !currentDark;
-    safeSet(STORAGE_KEY, next ? "dark" : "light");
+    const stored = next ? "dark" : "light";
+    safeSet(STORAGE_KEY, stored);
+    unpersisted = safeGet(STORAGE_KEY) !== stored;
     applyTheme(next, true);
   }, []);
 
