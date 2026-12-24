@@ -1,8 +1,8 @@
 import i18n from "@/i18n";
+import { formatNumber } from "@/lib/format";
 import {
   CORR_NEGATIVE,
   CORR_POSITIVE,
-  formatCorrelation,
   rankCorrelationPairs,
   type CorrelationPair,
 } from "@/lib/correlation";
@@ -76,7 +76,7 @@ export function CorrelationPairRanking({ labels, matrix, selectedPair, onSelectP
                         />
                       </span>
                       <span className="w-12 shrink-0 text-right font-mono text-xs tabular-nums" style={{ color }}>
-                        {formatCorrelation(pair.r, 2, true)}
+                        {formatNumber(pair.r, { digits: 2, signed: true })}
                       </span>
                     </button>
                   </li>

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { api } from "@/lib/api";
 import type { OptionsLabParams, OptionsPayoffResponse } from "@/lib/options";
 import { clearAnalysisState } from "@/hooks/useAnalysisState";
@@ -17,7 +18,7 @@ it("aborts the previous request immediately on edit, even before the debounce st
   let resolve!: (r: OptionsPayoffResponse) => void;
   vi.mocked(api.analyzeOptionsPayoff).mockReturnValueOnce(new Promise((r) => { resolve = r; }));
   vi.mocked(api.analyzeOptionsPayoff).mockResolvedValueOnce(output);
-  render(<OptionsLab />); await tick();
+  render(<MemoryRouter><OptionsLab /></MemoryRouter>); await tick();
   const signal = vi.mocked(api.analyzeOptionsPayoff).mock.calls[0][1] as AbortSignal;
   fireEvent.click(screen.getByText("Edit spot")); expect(signal.aborted).toBe(true);
   await act(async () => resolve({ ...output, expiry_curve: { spot: [100], pnl: [999] } }));
@@ -26,11 +27,11 @@ it("aborts the previous request immediately on edit, even before the debounce st
 });
 it("keeps old chart parameters consistent and restores completed results without refetching", async () => {
   vi.mocked(api.analyzeOptionsPayoff).mockResolvedValue(output);
-  const page = render(<OptionsLab />); await tick();
+  const page = render(<MemoryRouter><OptionsLab /></MemoryRouter>); await tick();
   fireEvent.click(screen.getByText("Edit spot"));
   expect(screen.getByTestId("payoff")).toHaveTextContent("100:7");
   expect(screen.getByText("Showing the previous parameters’ result")).toBeInTheDocument();
-  await tick(); page.unmount(); render(<OptionsLab />); await tick();
+  await tick(); page.unmount(); render(<MemoryRouter><OptionsLab /></MemoryRouter>); await tick();
   expect(screen.getByTestId("payoff")).toHaveTextContent("110:7");
   expect(api.analyzeOptionsPayoff).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("chain loaded")).not.toBeInTheDocument();
@@ -42,7 +43,7 @@ it("exports the completed request snapshot after parameters change", async () =>
   Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
   Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  render(<OptionsLab />); await tick();
+  render(<MemoryRouter><OptionsLab /></MemoryRouter>); await tick();
   fireEvent.click(screen.getByText("Edit spot"));
 
   fireEvent.click(screen.getByRole("button", { name: "Export JSON" }));
@@ -64,7 +65,7 @@ it("sends saved legs with the current strategy and displays server comparisons",
     left_label: "Strategy 1", right_label: "Current strategy", status: "ok",
     metrics: { max_profit_return: { left_decimal: .21, right_decimal: .18, relation: "higher", difference_percentage_points: 3 } },
   }] });
-  render(<OptionsLab />); await tick();
+  render(<MemoryRouter><OptionsLab /></MemoryRouter>); await tick();
   fireEvent.click(screen.getByText("Save legs for comparison")); await tick();
   const sent = vi.mocked(api.analyzeOptionsPayoff).mock.lastCall![0];
   expect(sent.alternatives).toEqual([{ label: "Strategy 1", legs: sent.legs }]);
@@ -84,13 +85,13 @@ it("passes backend alternative curves into the shared payoff chart", async () =>
       expiry_curve: { spot: [100, 120], pnl: [5, 15] },
     }],
   });
-  render(<OptionsLab />); await tick();
+  render(<MemoryRouter><OptionsLab /></MemoryRouter>); await tick();
   expect(screen.getByTestId("comparison-curves")).toHaveTextContent("Strategy 1");
 });
 
 it("blocks blank and duplicate comparison labels inline before calling the backend", async () => {
   vi.mocked(api.analyzeOptionsPayoff).mockResolvedValue(output);
-  render(<OptionsLab />); await tick();
+  render(<MemoryRouter><OptionsLab /></MemoryRouter>); await tick();
   expect(api.analyzeOptionsPayoff).toHaveBeenCalledTimes(1);
 
   const current = screen.getByDisplayValue("Current strategy");
@@ -117,7 +118,7 @@ it("shows the reason for an unavailable comparison metric", async () => {
       metrics: { max_profit_return: { status: "unavailable", reason: "Unbounded payoff has no finite return" } },
     }],
   });
-  render(<OptionsLab />); await tick();
+  render(<MemoryRouter><OptionsLab /></MemoryRouter>); await tick();
   expect(screen.getByText("Unbounded payoff has no finite return")).toBeInTheDocument();
 });
 
@@ -128,7 +129,7 @@ it("keeps scenario comparison on the completed request while the builder changes
     comparisons: [{ left_label: "Strategy 1", right_label: "Current strategy", status: "unavailable", reason_code: "no_stock_notional" }],
     alternatives: [{ ...output, label: "Strategy 1", scenario_grid: grid }],
   });
-  render(<OptionsLab />); await tick();
+  render(<MemoryRouter><OptionsLab /></MemoryRouter>); await tick();
   fireEvent.click(screen.getByText("Save legs for comparison")); await tick();
   fireEvent.click(screen.getByRole("button", { name: /Spot x IV Scenario Matrix/ }));
   expect(screen.getByText(/Without a stock position/)).toBeInTheDocument();

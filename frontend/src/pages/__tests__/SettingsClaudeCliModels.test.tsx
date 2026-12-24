@@ -341,7 +341,7 @@ it("renders child settings sections with the full api module shape", async () =>
     baostock_message: "BaoStock available",
     env_path: "agent/.env",
   });
-  render(<Settings />);
+  render(<MemoryRouter><Settings /></MemoryRouter>);
 
   expect(await screen.findByText(/MiB used/)).toBeInTheDocument();
   expect(screen.queryByText("Custom OpenAI-compatible providers")).not.toBeInTheDocument();

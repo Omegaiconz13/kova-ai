@@ -442,7 +442,7 @@ describe("L68 parseHoldings trailing separators", () => {
 describe("M87 Settings API key status", () => {
   it("resets the key status when switching providers", async () => {
     stubSettingsMount(llmSettings());
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
 
     const providerSelect = await screen.findByDisplayValue("OpenRouter");
     expect(screen.getByText("Configured")).toBeInTheDocument();
@@ -534,7 +534,7 @@ describe("L70 + K12-M24 custom provider activation", () => {
     });
     vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
     expect(await screen.findByText("Loaded 2 available models.")).toBeInTheDocument();
     fireEvent.change(screen.getByDisplayValue("Claude Code CLI (local login)"), {
       target: { value: "custom:demo" },
@@ -579,7 +579,7 @@ describe("L70 + K12-M24 custom provider activation", () => {
     });
     vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
     fireEvent.change(await screen.findByDisplayValue("OpenRouter"), {
       target: { value: "custom:demo" },
     });
@@ -631,7 +631,7 @@ describe("L74 refreshModels request guard", () => {
       .mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve; }))
       .mockReturnValueOnce(new Promise((resolve) => { resolveSecond = resolve; }));
 
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
     await waitFor(() => expect(api.listLLMModels).toHaveBeenCalledTimes(1));
     const loadButton = screen.getByRole("button", { name: /Load models/ });
     expect(loadButton).toBeDisabled();
@@ -672,7 +672,7 @@ describe("K12-M22 Settings save and load guards", () => {
       new Promise((resolve) => { resolveUpdate = resolve; }),
     );
 
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
     const temperature = await waitFor(() => fieldByLabel("Temperature"));
     const providerSelect = screen.getByDisplayValue("OpenRouter");
     fireEvent.click(temperature.closest("form")!.querySelector('button[type="submit"]')!);
@@ -691,7 +691,7 @@ describe("K12-M22 Settings save and load guards", () => {
 
   it("does not reload settings and revert edits when the UI language changes", async () => {
     stubSettingsMount(llmSettings());
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
     const temperature = await waitFor(() => fieldByLabel("Temperature"));
     fireEvent.change(temperature, { target: { value: "0.9" } });
     expect(api.getLLMSettings).toHaveBeenCalledTimes(1);
@@ -707,7 +707,7 @@ describe("K12-M22 Settings save and load guards", () => {
   it("re-translates a settings load error on a language switch without reloading or dropping edits", async () => {
     stubSettingsMount(llmSettings());
     vi.mocked(api.getLLMSettings).mockRejectedValueOnce(new Error("offline"));
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
 
     expect(await screen.findByText("Failed to load LLM settings: offline")).toBeInTheDocument();
     expect(api.getLLMSettings).toHaveBeenCalledTimes(1);
@@ -733,7 +733,7 @@ describe("K12-low empty numeric inputs", () => {
     stubSettingsMount(settings);
     vi.spyOn(api, "updateLLMSettings").mockResolvedValue(settings);
 
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
     const temperature = await waitFor(() => fieldByLabel("Temperature"));
     const timeout = fieldByLabel("Timeout (seconds)");
     const retries = fieldByLabel("Max Retries");

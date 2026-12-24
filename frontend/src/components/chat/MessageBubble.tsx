@@ -1,5 +1,5 @@
 import i18n from '@/i18n';
-import { Component, lazy, memo, Suspense, useState, useCallback, type ReactNode } from "react";
+import { Component, lazy, memo, Suspense, useCallback, type ReactNode } from "react";
 import { XCircle, RefreshCw, Copy, Check, Paperclip, Users, Target, Clock3 } from "lucide-react";
 import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -11,6 +11,7 @@ import type { AgentMessage } from "@/types/agent";
 import type { StoredAgentMessage } from "@/stores/agent";
 import { AgentAvatar } from "./AgentAvatar";
 import { RunCompleteCard } from "./RunCompleteCard";
+import { useCopy } from "@/components/common/CopyButton";
 
 // singleDollarTextMath off: dollar amounts ("$150 to $120") must never parse as
 // formulas; LLM \(...\)/\[...\] delimiters are normalized to $$ before render.
@@ -120,44 +121,12 @@ export const MarkdownContent = memo(function MarkdownContent({
   );
 });
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to the selection-based compatibility path.
-  }
-
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-  let copied = false;
-  try {
-    copied = document.execCommand("copy");
-  } catch {
-    copied = false;
-  } finally {
-    textarea.remove();
-  }
-  return copied;
-}
-
 function CopyButton({ text, className }: { text: string; className?: string }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopy(text, 1500);
   const handleCopy = useCallback(async () => {
-    if (await copyText(text)) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-      return;
-    }
+    if (await copy()) return;
     toast.error(i18n.t("messageBubble.copyFailed"));
-  }, [text]);
+  }, [copy]);
   const label = copied ? i18n.t("messageBubble.copied") : i18n.t("messageBubble.copy");
   const placementClassName = className
     ?? "absolute top-2 end-2 bg-muted/80 hover:bg-muted opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100";

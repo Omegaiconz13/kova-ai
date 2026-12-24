@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useMemo } from "react";
+import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
@@ -15,191 +15,71 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DataProvenance } from "@/components/common/DataProvenance";
-import { api } from "@/lib/api";
+import { formatNumber } from "@/lib/format";
 import {
-  formatVaultCount,
-  vaultDescriptionPreview,
   vaultLanguageLabel,
   vaultReasonLabel,
   vaultStatusKey,
   VAULT_STATUSES,
   type VaultCoverage,
-  type VaultSearchResponse,
-  type VaultStrategySummary,
 } from "@/lib/vault";
-import { VaultStatusBadge } from "./vaultUi";
+import { FilterSelect, VaultRow, type FilterOption } from "./vaultUi";
 import { VaultStrategyDetail } from "./VaultStrategyDetail";
+import { useVaultSearch, VAULT_PAGE_SIZE } from "./useVaultSearch";
 
-const PAGE_SIZE = 25;
-
-const STATUS_DOT: Record<string, string> = {
-  translated: "bg-positive",
-  unsupported: "bg-warning",
-  not_portable: "bg-muted-foreground/60",
-  unknown: "bg-border",
+const STATUS_CLASS: Record<string, { dot: string; bar: string }> = {
+  translated: { dot: "bg-positive", bar: "bg-positive" },
+  unsupported: { dot: "bg-warning", bar: "bg-warning" },
+  not_portable: { dot: "bg-muted-foreground/60", bar: "bg-muted-foreground/50" },
+  unknown: { dot: "bg-border", bar: "bg-border" },
 };
 
-const STATUS_BAR: Record<string, string> = {
-  translated: "bg-positive",
-  unsupported: "bg-warning",
-  not_portable: "bg-muted-foreground/50",
-  unknown: "bg-border",
-};
-
-interface FilterOption {
-  value: string;
-  label: string;
+interface Props {
+  coverage: VaultCoverage | null;
+  coverageFetchedAt: number | null;
+  coverageLoading: boolean;
+  coverageError: string | null;
+  onRetryCoverage: () => void;
 }
 
-export function VaultBrowser() {
+export function VaultBrowser({
+  coverage,
+  coverageFetchedAt,
+  coverageLoading,
+  coverageError,
+  onRetryCoverage,
+}: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const searchParamsRef = useRef(searchParams);
-  searchParamsRef.current = searchParams;
-
-  const selectedId = searchParams.get("strategy");
-  const initialQuery = searchParams.get("q") ?? "";
-
-  const [coverage, setCoverage] = useState<VaultCoverage | null>(null);
-  const [coverageFetchedAt, setCoverageFetchedAt] = useState<number | null>(null);
-  const [coverageLoading, setCoverageLoading] = useState(true);
-  const [coverageError, setCoverageError] = useState<string | null>(null);
-  const [coverageNonce, setCoverageNonce] = useState(0);
-
-  const [query, setQuery] = useState(initialQuery);
-  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery.trim());
-  const [language, setLanguage] = useState("");
-  const [status, setStatus] = useState("");
-  const [reasonCode, setReasonCode] = useState("");
-  const [indicator, setIndicator] = useState("");
-  const [author, setAuthor] = useState("");
-  const [offset, setOffset] = useState(0);
-
-  const [result, setResult] = useState<VaultSearchResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [searchNonce, setSearchNonce] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    setCoverageLoading(true);
-    setCoverageError(null);
-    api
-      .getVaultCoverage(controller.signal)
-      .then((response) => {
-        if (!active) return;
-        setCoverage(response);
-        setCoverageFetchedAt(Date.now());
-      })
-      .catch((cause) => {
-        if (!active || controller.signal.aborted) return;
-        setCoverageError(cause instanceof Error ? cause.message : t("strategies.vault.loadError"));
-      })
-      .finally(() => {
-        if (active) setCoverageLoading(false);
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [coverageNonce, t]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [query]);
-
-  useEffect(() => {
-    setOffset(0);
-    const current = searchParamsRef.current;
-    const currentQuery = current.get("q") ?? "";
-    if (debouncedQuery === currentQuery) return;
-    const next = new URLSearchParams(current);
-    if (debouncedQuery) next.set("q", debouncedQuery);
-    else next.delete("q");
-    setSearchParams(next, { replace: true });
-  }, [debouncedQuery, setSearchParams]);
-
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    api
-      .searchVault(
-        {
-          q: debouncedQuery || undefined,
-          language: language || undefined,
-          status: status || undefined,
-          reason_code: reasonCode || undefined,
-          indicator: indicator || undefined,
-          author: author || undefined,
-          limit: PAGE_SIZE,
-          offset,
-        },
-        controller.signal,
-      )
-      .then((response) => {
-        if (!active) return;
-        setResult(response);
-      })
-      .catch((cause) => {
-        if (!active || controller.signal.aborted) return;
-        setError(cause instanceof Error ? cause.message : t("strategies.vault.loadError"));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [author, debouncedQuery, indicator, language, offset, reasonCode, searchNonce, status, t]);
-
-  function updateParams(patch: Record<string, string | null>) {
-    const next = new URLSearchParams(searchParamsRef.current);
-    for (const [key, value] of Object.entries(patch)) {
-      if (value) next.set(key, value);
-      else next.delete(key);
-    }
-    setSearchParams(next, { replace: true });
-  }
-
-  function selectStrategy(id: string) {
-    updateParams({ strategy: id });
-  }
-
-  function clearSelection() {
-    updateParams({ strategy: null });
-  }
-
-  function clearFilters() {
-    setQuery("");
-    setDebouncedQuery("");
-    setLanguage("");
-    setStatus("");
-    setReasonCode("");
-    setIndicator("");
-    setAuthor("");
-    setOffset(0);
-    updateParams({ q: null });
-  }
-
-  function applyStatus(nextStatus: string) {
-    setStatus(nextStatus);
-    if (nextStatus === "translated") setReasonCode("");
-    setOffset(0);
-  }
+  const {
+    selectedId,
+    query,
+    setQuery,
+    language,
+    setLanguage,
+    status,
+    reasonCode,
+    setReasonCode,
+    indicator,
+    setIndicator,
+    author,
+    setAuthor,
+    offset,
+    setOffset,
+    result,
+    loading,
+    error,
+    retry,
+    clearFilters,
+    applyStatus,
+    hasActiveFilters,
+    selectStrategy,
+    clearSelection,
+  } = useVaultSearch();
 
   function askAi(prompt: string) {
     navigate("/app", { state: { strategyDraft: prompt, strategyAttachments: [] } });
   }
-
-  const hasActiveFilters = Boolean(
-    query.trim() || language || status || reasonCode || indicator || author,
-  );
 
   const languageOptions = useMemo<FilterOption[]>(() => {
     if (!coverage) return [];
@@ -209,7 +89,7 @@ export function VaultBrowser() {
       const total = counts ? Object.values(counts).reduce((sum, value) => sum + value, 0) : null;
       return {
         value: code,
-        label: total != null ? `${vaultLanguageLabel(code)} (${formatVaultCount(total)})` : vaultLanguageLabel(code),
+        label: total != null ? `${vaultLanguageLabel(code)} (${formatNumber(total, { digits: 0 })})` : vaultLanguageLabel(code),
       };
     });
   }, [coverage]);
@@ -220,7 +100,7 @@ export function VaultBrowser() {
     if (counts.unknown) statuses.push("unknown");
     return statuses.map((code) => ({
       value: code,
-      label: `${t(vaultStatusKey(code) as never)}${counts[code] != null ? ` (${formatVaultCount(counts[code])})` : ""}`,
+      label: `${t(vaultStatusKey(code) as never)}${counts[code] != null ? ` (${formatNumber(counts[code], { digits: 0 })})` : ""}`,
     }));
   }, [coverage, t]);
 
@@ -228,7 +108,7 @@ export function VaultBrowser() {
     if (!coverage) return [];
     return Object.entries(coverage.reason_counts).map(([code, count]) => ({
       value: code,
-      label: `${vaultReasonLabel(code)} (${formatVaultCount(count)})`,
+      label: `${vaultReasonLabel(code)} (${formatNumber(count, { digits: 0 })})`,
     }));
   }, [coverage]);
 
@@ -236,7 +116,7 @@ export function VaultBrowser() {
     () =>
       (coverage?.top_indicators ?? []).map((entry) => ({
         value: entry.indicator,
-        label: `${entry.indicator} (${formatVaultCount(entry.count)})`,
+        label: `${entry.indicator} (${formatNumber(entry.count, { digits: 0 })})`,
       })),
     [coverage],
   );
@@ -245,7 +125,7 @@ export function VaultBrowser() {
     () =>
       (coverage?.top_authors ?? []).map((entry) => ({
         value: entry.author,
-        label: `${entry.author} (${formatVaultCount(entry.count)})`,
+        label: `${entry.author} (${formatNumber(entry.count, { digits: 0 })})`,
       })),
     [coverage],
   );
@@ -253,8 +133,8 @@ export function VaultBrowser() {
   const statusCounts = coverage?.status_counts ?? {};
   const coverageTotal = coverage?.total ?? 0;
   const coverageStatuses = [...VAULT_STATUSES, ...(statusCounts.unknown ? ["unknown"] : [])];
-  const page = Math.floor(offset / PAGE_SIZE) + 1;
-  const pages = result ? Math.max(1, Math.ceil(result.total / PAGE_SIZE)) : 1;
+  const page = Math.floor(offset / VAULT_PAGE_SIZE) + 1;
+  const pages = result ? Math.max(1, Math.ceil(result.total / VAULT_PAGE_SIZE)) : 1;
   const aiPrompt = query.trim()
     ? t("strategies.vault.aiSearchPrompt", { query: query.trim() })
     : t("strategies.vault.aiBrowsePrompt");
@@ -275,8 +155,8 @@ export function VaultBrowser() {
             <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
               {coverage
                 ? t("strategies.vault.intro", {
-                    total: formatVaultCount(coverage.total),
-                    translated: formatVaultCount(statusCounts.translated ?? 0),
+                    total: formatNumber(coverage.total, { digits: 0 }),
+                    translated: formatNumber(statusCounts.translated ?? 0, { digits: 0 }),
                   })
                 : coverageLoading
                   ? t("strategies.vault.loading")
@@ -299,7 +179,7 @@ export function VaultBrowser() {
                 <span>{coverageError}</span>
                 <button
                   type="button"
-                  onClick={() => setCoverageNonce((value) => value + 1)}
+                  onClick={onRetryCoverage}
                   className="inline-flex items-center gap-1 rounded-md border border-danger/40 px-2 py-1 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <RefreshCw className="h-3 w-3" aria-hidden="true" />
@@ -319,7 +199,7 @@ export function VaultBrowser() {
                     return (
                       <span
                         key={code}
-                        className={STATUS_BAR[code] ?? STATUS_BAR.unknown}
+                        className={(STATUS_CLASS[code] ?? STATUS_CLASS.unknown).bar}
                         style={{ width: `${(count / coverageTotal) * 100}%` }}
                       />
                     );
@@ -343,12 +223,12 @@ export function VaultBrowser() {
                         )}
                       >
                         <span
-                          className={cn("h-1.5 w-1.5 rounded-full", STATUS_DOT[code] ?? STATUS_DOT.unknown)}
+                          className={cn("h-1.5 w-1.5 rounded-full", (STATUS_CLASS[code] ?? STATUS_CLASS.unknown).dot)}
                           aria-hidden="true"
                         />
                         {t(vaultStatusKey(code) as never)}
                         <span className="font-mono text-[10px] text-muted-foreground">
-                          {formatVaultCount(count)}
+                          {formatNumber(count, { digits: 0 })}
                         </span>
                       </button>
                     );
@@ -466,8 +346,8 @@ export function VaultBrowser() {
         <span>
           {result
             ? t("strategies.vault.resultsCount", {
-                shown: formatVaultCount(result.count),
-                total: formatVaultCount(result.total),
+                shown: formatNumber(result.count, { digits: 0 }),
+                total: formatNumber(result.total, { digits: 0 }),
               })
             : t("strategies.vault.loading")}
         </span>
@@ -501,7 +381,7 @@ export function VaultBrowser() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setSearchNonce((value) => value + 1)}
+                  onClick={retry}
                   className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-[11px] hover:border-[#38BDF8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <RefreshCw className="h-3 w-3" aria-hidden="true" />
@@ -549,11 +429,11 @@ export function VaultBrowser() {
             )}
           </div>
 
-          {result && result.total > PAGE_SIZE ? (
+          {result && result.total > VAULT_PAGE_SIZE ? (
             <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
               <button
                 type="button"
-                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+                onClick={() => setOffset(Math.max(0, offset - VAULT_PAGE_SIZE))}
                 disabled={offset === 0 || loading}
                 className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 transition-colors hover:border-[#38BDF8]/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
               >
@@ -563,8 +443,8 @@ export function VaultBrowser() {
               <span>{t("strategies.vault.pageOf", { page, pages })}</span>
               <button
                 type="button"
-                onClick={() => setOffset(offset + PAGE_SIZE)}
-                disabled={offset + PAGE_SIZE >= result.total || loading}
+                onClick={() => setOffset(offset + VAULT_PAGE_SIZE)}
+                disabled={offset + VAULT_PAGE_SIZE >= result.total || loading}
                 className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 transition-colors hover:border-[#38BDF8]/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
               >
                 {t("strategies.vault.nextPage")}
@@ -613,107 +493,5 @@ export function VaultBrowser() {
         {t("strategies.vault.coverageNote")}
       </p>
     </div>
-  );
-}
-
-function FilterSelect({
-  label,
-  allLabel,
-  value,
-  options,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  allLabel: string;
-  value: string;
-  options: FilterOption[];
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <label className="block min-w-0">
-      <span className="block text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-        {label}
-      </span>
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={disabled}
-        className="mt-1 w-full truncate rounded-md border border-border bg-background px-2.5 py-1.5 text-xs focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
-      >
-        <option value="">{allLabel}</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function VaultRow({
-  item,
-  selected,
-  onSelect,
-}: {
-  item: VaultStrategySummary;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const { t } = useTranslation();
-  const preview = vaultDescriptionPreview(item.description);
-
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-current={selected ? "true" : undefined}
-        className={cn(
-          "w-full rounded-xl border px-3 py-2.5 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-          selected
-            ? "border-[#38BDF8]/50 bg-[#38BDF8]/[0.07]"
-            : "border-transparent hover:border-border hover:bg-muted/30",
-        )}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <span className="line-clamp-2 text-[13px] font-medium leading-snug">{item.name}</span>
-          <VaultStatusBadge status={item.status} className="shrink-0" />
-        </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-          <span>{item.author || "—"}</span>
-          <span aria-hidden="true">·</span>
-          <span>{vaultLanguageLabel(item.language)}</span>
-          {item.source_lines ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{t("strategies.vault.lines", { count: item.source_lines })}</span>
-            </>
-          ) : null}
-        </div>
-        {preview ? (
-          <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground/90">
-            {preview}
-          </p>
-        ) : null}
-        {item.status !== "translated" && item.reason ? (
-          <p className="mt-1.5 line-clamp-1 text-[11px] text-warning/90">{item.reason}</p>
-        ) : null}
-        {item.indicators?.length ? (
-          <div className="mt-2 flex flex-wrap gap-1">
-            {item.indicators.slice(0, 4).map((tag) => (
-              <span
-                key={tag}
-                className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-        ) : null}
-      </button>
-    </li>
   );
 }

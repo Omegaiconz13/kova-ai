@@ -133,7 +133,7 @@ def build_coverage_file(
 
 
 @lru_cache(maxsize=4)
-def _load_coverage_cached(path_str: str, mtime_ns: int) -> dict[str, Any]:
+def _load_gzip_cached(path_str: str, mtime_ns: int) -> dict[str, Any]:
     del mtime_ns
     return _read_gzip_json(Path(path_str))
 
@@ -143,13 +143,7 @@ def load_coverage(path: str | Path | None = None) -> dict[str, Any]:
     target = Path(path) if path is not None else DEFAULT_COVERAGE_PATH
     if not target.is_file():
         return {"schema_version": CATALOG_SCHEMA_VERSION, "summary": {}, "results": {}}
-    return _load_coverage_cached(str(target), target.stat().st_mtime_ns)
-
-
-@lru_cache(maxsize=4)
-def _load_catalog_cached(path_str: str, mtime_ns: int) -> dict[str, Any]:
-    del mtime_ns
-    return _read_gzip_json(Path(path_str))
+    return _load_gzip_cached(str(target), target.stat().st_mtime_ns)
 
 
 def load_catalog(path: str | Path | None = None) -> dict[str, Any]:
@@ -159,7 +153,7 @@ def load_catalog(path: str | Path | None = None) -> dict[str, Any]:
         raise FileNotFoundError(
             f"vault catalog not found at {target}; run tools/quant_vault_ingest.py"
         )
-    return _load_catalog_cached(str(target), target.stat().st_mtime_ns)
+    return _load_gzip_cached(str(target), target.stat().st_mtime_ns)
 
 
 def _summary(record: dict[str, Any], coverage: dict[str, Any] | None) -> dict[str, Any]:
@@ -169,6 +163,18 @@ def _summary(record: dict[str, Any], coverage: dict[str, Any] | None) -> dict[st
         out["reason_code"] = coverage.get("reason_code")
         out["reason"] = coverage.get("reason")
     return out
+
+
+def _search_blob(record: dict[str, Any]) -> str:
+    parts = [
+        record.get("name") or "",
+        record.get("id") or "",
+        record.get("author") or "",
+        record.get("description") or "",
+        " ".join(record.get("indicators") or []),
+        record.get("source") or "",
+    ]
+    return "\n".join(parts).lower()
 
 
 class VaultCatalog:
@@ -184,7 +190,6 @@ class VaultCatalog:
         self._coverage: dict[str, dict[str, Any]] = self._coverage_payload.get("results", {})
         self._records: list[dict[str, Any]] = self._catalog.get("strategies", [])
         self._by_id: dict[str, dict[str, Any]] = {row["id"]: row for row in self._records}
-        self._search_blob: dict[str, str] = {}
 
     @property
     def header(self) -> dict[str, Any]:
@@ -236,22 +241,6 @@ class VaultCatalog:
             code = entry.get("reason_code") or "unknown"
             counts[code] = counts.get(code, 0) + 1
         return dict(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
-
-    def _blob(self, record: dict[str, Any]) -> str:
-        strategy_id = record["id"]
-        blob = self._search_blob.get(strategy_id)
-        if blob is None:
-            parts = [
-                record.get("name") or "",
-                record.get("id") or "",
-                record.get("author") or "",
-                record.get("description") or "",
-                " ".join(record.get("indicators") or []),
-                record.get("source") or "",
-            ]
-            blob = "\n".join(parts).lower()
-            self._search_blob[strategy_id] = blob
-        return blob
 
     def find(self, key: str) -> dict[str, Any] | None:
         """Return the full record (including source) plus port status by id or slug."""
@@ -319,6 +308,7 @@ class VaultCatalog:
         reason_filter = reason_code.strip() if reason_code else None
 
         scored: list[tuple[int, int, dict[str, Any]]] = []
+        blobs: dict[str, str] = {}
         for index, record in enumerate(self._records):
             if language_filter and (record.get("language") or "").lower() != language_filter:
                 continue
@@ -335,7 +325,10 @@ class VaultCatalog:
                 continue
             score = 0
             if terms:
-                blob = self._blob(record)
+                blob = blobs.get(record["id"])
+                if blob is None:
+                    blob = _search_blob(record)
+                    blobs[record["id"]] = blob
                 if not all(term in blob for term in terms):
                     continue
                 name = (record.get("name") or "").lower()
@@ -360,7 +353,26 @@ class VaultCatalog:
         return {"total": total, "count": len(items), "offset": offset, "items": items}
 
 
+def _file_mtime_ns(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
 @lru_cache(maxsize=1)
-def get_catalog() -> VaultCatalog:
-    """Return the shared read-only catalog facade over the committed data files."""
+def _cached_catalog(catalog_mtime_ns: int, coverage_mtime_ns: int) -> VaultCatalog:
+    del catalog_mtime_ns, coverage_mtime_ns
     return VaultCatalog()
+
+
+def get_catalog() -> VaultCatalog:
+    """Return the shared read-only catalog facade over the committed data files.
+
+    Keyed on both data files' mtimes so rebuilding either file is picked up
+    without a server restart.
+    """
+    return _cached_catalog(
+        _file_mtime_ns(DEFAULT_CATALOG_PATH),
+        _file_mtime_ns(DEFAULT_COVERAGE_PATH),
+    )

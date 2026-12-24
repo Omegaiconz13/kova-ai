@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, useInRouterContext } from "react-router";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
 import { HistoryStorageSettings } from "@/components/settings/HistoryStorageSettings";
@@ -20,7 +20,6 @@ import { cn } from "@/lib/utils";
 
 export function SystemStoragePanel() {
   const { t } = useTranslation();
-  const inRouter = useInRouterContext();
   const isDesktop = window.vibeDesktop?.isDesktop === true;
   const [localApiKey, setLocalApiKeyState] = useState(() => getApiAuthKey());
 
@@ -86,15 +85,9 @@ export function SystemStoragePanel() {
 
       <SoftwareUpdateSettings />
 
-      {inRouter ? (
-        <Link to="/about" className={aboutClass}>
-          {aboutContent}
-        </Link>
-      ) : (
-        <a href="/about" className={aboutClass}>
-          {aboutContent}
-        </a>
-      )}
+      <Link to="/about" className={aboutClass}>
+        {aboutContent}
+      </Link>
     </div>
   );
 }

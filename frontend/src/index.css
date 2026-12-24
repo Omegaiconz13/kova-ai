@@ -165,35 +165,36 @@
 
 
 /* ===== Mobile touch targets =====
-   Phone-sized viewports get 44px minimum hit areas on interactive controls.
-   Unlayered on purpose so it wins over Tailwind height/width utilities. */
+   Phone-sized viewports get 44px minimum hit areas on interactive controls by
+   default. :where() keeps the selectors at zero specificity so explicit
+   Tailwind height/min-height utilities on compact controls still win. */
 @media (max-width: 639.98px) {
-  button:not(.sr-only):not([hidden]),
-  [role="button"]:not(.sr-only),
-  [role="tab"]:not(.sr-only),
-  [role="switch"]:not(.sr-only),
-  select,
-  input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),
-  textarea {
-    min-height: 44px !important;
-  }
-
-  button:not(.sr-only):not([hidden]),
-  [role="button"]:not(.sr-only),
-  [role="tab"]:not(.sr-only),
-  [role="switch"]:not(.sr-only) {
-    min-width: 44px;
-  }
-
-  nav a,
-  header a,
-  footer a,
-  main a {
+  :where(
+    button:not(.sr-only):not([hidden]),
+    [role="button"]:not(.sr-only),
+    [role="tab"]:not(.sr-only),
+    [role="switch"]:not(.sr-only),
+    select,
+    input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),
+    textarea
+  ) {
     min-height: 44px;
   }
 
-  label:has(> input[type="checkbox"]),
-  label:has(> input[type="radio"]) {
+  :where(
+    button:not(.sr-only):not([hidden]),
+    [role="button"]:not(.sr-only),
+    [role="tab"]:not(.sr-only),
+    [role="switch"]:not(.sr-only)
+  ) {
+    min-width: 44px;
+  }
+
+  :where(nav a, header a, footer a, main a) {
+    min-height: 44px;
+  }
+
+  :where(label:has(> input[type="checkbox"]), label:has(> input[type="radio"])) {
     min-height: 44px;
   }
 }

@@ -18,6 +18,7 @@ import pandas as pd
 
 from backtest.correlation import (
     REGIME_CORR_WINDOW,
+    _aligned_returns,
     _close_series,
     _fetch_price_series,
     calendar_days_for_bars,
@@ -108,33 +109,6 @@ def detect_regimes(
     )
 
 
-def _aligned_returns(price_series: Dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Build a date-aligned daily-returns frame (one column per code).
-
-    Mirrors the alignment in ``_rolling_correlation_matrix``: indexes are
-    normalized to midnight so cross-market assets (e.g. crypto at UTC
-    midnight vs US equity at EDT midnight) share dates, then inner-joined.
-    ``fill_method=None`` is explicit because under the project's
-    pandas>=2,<3 pin the ``pct_change`` default forward-fills missing
-    prices, silently manufacturing 0% returns.
-    """
-    close_frames = []
-    for code in sorted(price_series):
-        ts = _close_series(code, price_series[code])
-        ts.index = ts.index.tz_localize(None).normalize()
-        ts.name = code
-        close_frames.append(ts)
-
-    aligned = (
-        pd.concat(close_frames, axis=1, join="inner")
-        .pct_change(fill_method=None)
-        .dropna()
-    )
-    if aligned.empty:
-        raise ValueError("No overlapping return data between assets")
-    return aligned
-
-
 def _fused_episodes(dates: list[str], fused: list[int]) -> list[Dict[str, Optional[str]]]:
     """Contiguous FUSED intervals within the returned window.
 
@@ -167,6 +141,7 @@ def compute_regime_timeline(
     exit_threshold: float = 0.45,
     *,
     price_series: Dict[str, pd.DataFrame] | None = None,
+    aligned_returns: pd.DataFrame | None = None,
 ) -> Dict[str, object]:
     """Fetch price data and compute the correlation-regime timeline.
 
@@ -179,6 +154,9 @@ def compute_regime_timeline(
         enter_threshold: Smoothed density that opens a FUSED regime.
         exit_threshold: Smoothed density that closes it (must be below
             ``enter_threshold``).
+        price_series: Optional pre-fetched price frames.
+        aligned_returns: Optional precomputed aligned returns frame from
+            :func:`_aligned_returns`; computed from ``price_series`` when omitted.
 
     Returns:
         Dict with keys: labels, dates, density, smoothed, fused, episodes,
@@ -199,16 +177,19 @@ def compute_regime_timeline(
         datetime.now() - timedelta(days=calendar_days_for_bars(days + corr_window + 1))
     ).strftime("%Y-%m-%d")
 
-    if price_series is None:
-        price_series = _fetch_price_series(codes, start_date, end_date)
+    if aligned_returns is None:
+        if price_series is None:
+            price_series = _fetch_price_series(codes, start_date, end_date)
 
-    if len(price_series) < 2:
-        raise ValueError(
-            f"Could not fetch price data for at least 2 assets. "
-            f"Fetched: {list(price_series.keys())}"
-        )
+        if len(price_series) < 2:
+            raise ValueError(
+                f"Could not fetch price data for at least 2 assets. "
+                f"Fetched: {list(price_series.keys())}"
+            )
 
-    returns = _aligned_returns(price_series)
+        returns = _aligned_returns(price_series)
+    else:
+        returns = aligned_returns
     density = compute_edge_density(
         returns, corr_window=corr_window, edge_threshold=edge_threshold
     )

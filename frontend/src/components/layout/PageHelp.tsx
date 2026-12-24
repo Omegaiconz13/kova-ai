@@ -1,16 +1,10 @@
 import { ChevronDown, CircleHelp } from "lucide-react";
-import { Link, useInRouterContext, useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { isNavigationActive, NAVIGATION_GROUPS, type NavigationItem } from "./navigation";
 
 export function PageHelp({ className }: { className?: string } = {}) {
-  const inRouter = useInRouterContext();
-  if (!inRouter) return null;
-  return <RoutedPageHelp className={className} />;
-}
-
-function RoutedPageHelp({ className }: { className?: string } = {}) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const item = NAVIGATION_GROUPS.flatMap<NavigationItem>((group) => [...group.items]).find((entry) => isNavigationActive(entry.to, pathname));

@@ -6,10 +6,10 @@ import {
   MessagesSquare,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useInRouterContext, useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import {
-  CUSTOM_PROVIDER_PREFIX,
   ModelsSettingsPanel,
+  type ProviderSelection,
 } from "@/components/settings/ModelsSettingsPanel";
 import { DataMarketsPanel } from "@/components/settings/DataMarketsPanel";
 import { ChannelSettings } from "@/components/settings/ChannelSettings";
@@ -33,15 +33,12 @@ function parseSettingsTab(value: string | null): SettingsTab {
     : "models";
 }
 
-interface SettingsViewProps {
-  navigate?: (to: string) => void;
-  location?: { pathname: string; search: string };
-}
-
-function SettingsView({ navigate, location }: SettingsViewProps) {
+export function Settings() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [modelsRefreshToken, setModelsRefreshToken] = useState(0);
-  const [selectedProviderValue, setSelectedProviderValue] = useState("");
+  const [selectedProvider, setSelectedProvider] = useState<ProviderSelection | null>(null);
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (typeof window === "undefined") return "models";
     if (window.location.hash === "#history-storage") return "system";
@@ -86,11 +83,9 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
   const selectTab = (tab: SettingsTab) => {
     setActiveTab(tab);
     setPendingHistoryScroll(false);
-    const params = new URLSearchParams(location?.search ?? window.location.search);
+    const params = new URLSearchParams(location.search);
     params.set("tab", tab);
-    const target = `${location?.pathname ?? window.location.pathname}?${params.toString()}`;
-    if (navigate) navigate(target);
-    else window.history.replaceState(null, "", target);
+    navigate(`${location.pathname}?${params.toString()}`);
   };
 
   const panelClass = "min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
@@ -155,9 +150,9 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
               <div className="space-y-8">
                 <ModelsSettingsPanel
                   refreshToken={modelsRefreshToken}
-                  onSelectionChange={setSelectedProviderValue}
+                  onSelectionChange={setSelectedProvider}
                 />
-                {selectedProviderValue.startsWith(CUSTOM_PROVIDER_PREFIX) ? (
+                {selectedProvider?.kind === "custom" ? (
                   <CustomProviderManager onActivated={() => setModelsRefreshToken((value) => value + 1)} />
                 ) : null}
               </div>
@@ -199,13 +194,4 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
   );
 }
 
-function RoutedSettings() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  return <SettingsView navigate={navigate} location={location} />;
-}
 
-export function Settings() {
-  const inRouter = useInRouterContext();
-  return inRouter ? <RoutedSettings /> : <SettingsView />;
-}

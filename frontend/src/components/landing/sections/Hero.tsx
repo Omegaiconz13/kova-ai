@@ -21,9 +21,6 @@ function HeroMotionBackground({ reduce }: { reduce: boolean }) {
     if (reduce) return;
     const video = videoRef.current;
     if (!video) return;
-    if (video.readyState >= 3) setReady(true);
-    const onReady = () => setReady(true);
-    video.addEventListener("canplay", onReady);
 
     let observer: IntersectionObserver | null = null;
     if (typeof IntersectionObserver !== "undefined") {
@@ -49,7 +46,6 @@ function HeroMotionBackground({ reduce }: { reduce: boolean }) {
     }
 
     return () => {
-      video.removeEventListener("canplay", onReady);
       observer?.disconnect();
     };
   }, [reduce]);

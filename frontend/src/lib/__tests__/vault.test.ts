@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatVaultCount,
   stripVaultMarkdown,
   vaultDescriptionBlocks,
   vaultDescriptionPreview,
@@ -69,8 +68,4 @@ describe("vault display helpers", () => {
     expect(vaultReasonLabel("custom_reason")).toBe("Custom reason");
   });
 
-  it("formats counts with grouping", () => {
-    expect(formatVaultCount(4514)).toBe("4,514");
-    expect(formatVaultCount(null)).toBe("—");
-  });
 });

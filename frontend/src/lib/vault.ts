@@ -219,11 +219,6 @@ export function vaultReasonLabel(code: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : code;
 }
 
-export function formatVaultCount(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return value.toLocaleString("en-US");
-}
-
 /** Strip markdown decoration from a vault description so it reads as plain prose. */
 export function stripVaultMarkdown(description: string | null | undefined): string {
   if (!description) return "";

@@ -19,51 +19,22 @@ import {
   type LLMSettings,
 } from "@/lib/api";
 import { effortLabelKey } from "@/lib/reasoningEffort";
+import {
+  customProfileId,
+  numberOrEmpty,
+  toForm,
+  type CustomDraft,
+  type CustomStage,
+  type LLMFormState,
+  type SettingsLoadError,
+} from "./modelsSettingsUtils";
 
-interface LLMFormState {
-  provider: string;
-  model_name: string;
-  base_url: string;
-  temperature: number | "";
-  timeout_seconds: number | "";
-  max_retries: number | "";
-  reasoning_effort: string;
-}
-
-interface SettingsLoadError {
-  key: "settings.loadLlmSettingsFailed";
-  message: string | null;
-}
-
-function numberOrEmpty(value: string): number | "" {
-  if (value === "") return "";
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : "";
-}
-
-interface CustomDraft {
-  label: string;
-  base_url: string;
-  api_key: string;
-  model: string;
-}
-
-type CustomStage = "testing" | "saving" | "activating" | null;
-
-export const CUSTOM_PROVIDER_PREFIX = "custom:";
-const CUSTOM_PREFIX = CUSTOM_PROVIDER_PREFIX;
+const CUSTOM_PREFIX = "custom:";
 const NEW_CUSTOM_VALUE = `${CUSTOM_PREFIX}new`;
 
-function toForm(settings: LLMSettings): LLMFormState {
-  return {
-    provider: settings.provider,
-    model_name: settings.model_name,
-    base_url: settings.base_url,
-    temperature: settings.temperature,
-    timeout_seconds: settings.timeout_seconds,
-    max_retries: settings.max_retries,
-    reasoning_effort: settings.reasoning_effort || "",
-  };
+export interface ProviderSelection {
+  kind: "custom" | "builtin";
+  value: string;
 }
 
 function selectionForSettings(settings: LLMSettings, profiles: CustomProviderProfile[]): string {
@@ -72,29 +43,12 @@ function selectionForSettings(settings: LLMSettings, profiles: CustomProviderPro
   return active ? `${CUSTOM_PREFIX}${active.id}` : NEW_CUSTOM_VALUE;
 }
 
-function customProfileId(label: string, existing: CustomProviderProfile[]): string {
-  const base = label
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^[-._]+|[-._]+$/g, "")
-    .slice(0, 64) || "custom";
-  const ids = new Set(existing.map((profile) => profile.id));
-  let candidate = base;
-  let suffix = 2;
-  while (ids.has(candidate)) {
-    const tail = `-${suffix++}`;
-    candidate = `${base.slice(0, 64 - tail.length)}${tail}`;
-  }
-  return candidate;
-}
-
 export function ModelsSettingsPanel({
   refreshToken = 0,
   onSelectionChange,
 }: {
   refreshToken?: number;
-  onSelectionChange?: (selection: string) => void;
+  onSelectionChange?: (selection: ProviderSelection) => void;
 } = {}) {
   const { t } = useTranslation();
   const isDesktop = window.vibeDesktop?.isDesktop === true;
@@ -225,7 +179,10 @@ export function ModelsSettingsPanel({
   const isAddingCustom = selectedValue === NEW_CUSTOM_VALUE;
 
   useEffect(() => {
-    onSelectionChange?.(selectedValue);
+    onSelectionChange?.({
+      kind: selectedValue.startsWith(CUSTOM_PREFIX) ? "custom" : "builtin",
+      value: selectedValue,
+    });
   }, [onSelectionChange, selectedValue]);
 
   const currentSelectionRef = useRef(selectedValue);
