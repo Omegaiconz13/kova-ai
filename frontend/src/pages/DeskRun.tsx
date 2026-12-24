@@ -237,7 +237,7 @@ function Run({ id }: { id: string }) {
     </header>
     {!status && !error && <p role="status">{t("desk.loading")}</p>}
     {error && <div className="flex flex-wrap items-center gap-3">
-      <p role="alert" className="text-sm text-destructive">{t(error)}</p>
+      <p role="alert" className="text-sm text-danger">{t(error)}</p>
       <button type="button" className={deskButton} onClick={() => reload.current?.()}>{t("desk.retry")}</button>
     </div>}
     {status && <section className="min-w-0 space-y-3">
@@ -256,8 +256,8 @@ function Run({ id }: { id: string }) {
             {capabilities.retry && <button type="button" className={deskButton} disabled={retrying} onClick={() => void retry(false)}>{t("desk.restartRun")}</button>}
           </div>
         </div>}
-      {retryError && <p className="text-sm text-destructive" role="alert">{t(retryError)}</p>}
-      {cancelError && <p className="text-sm text-destructive" role="alert">{t(cancelError)}</p>}
+      {retryError && <p className="text-sm text-danger" role="alert">{t(retryError)}</p>}
+      {cancelError && <p className="text-sm text-danger" role="alert">{t(cancelError)}</p>}
       {lead ? <>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-y py-3 text-sm md:grid-cols-4">
           {([
@@ -310,7 +310,7 @@ function Run({ id }: { id: string }) {
         identityColumn={t("desk.step")} stepLabels={stepLabels} />}
       {!isActive(status) && !report && <p className="text-sm text-muted-foreground">{t("desk.noReport")}</p>}
     </section>}
-    {debateError && <p className="text-sm text-destructive" role="alert">{t(debateError)}</p>}
+    {debateError && <p className="text-sm text-danger" role="alert">{t(debateError)}</p>}
     {report && <DeskReport runId={id} markdown={report} debates={debates} leadEvidence={lead?.evidence_ids} />}
   </div>;
 }

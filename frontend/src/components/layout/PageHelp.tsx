@@ -10,7 +10,7 @@ export function PageHelp() {
   if (!item || item.id === "agent" || item.id === "markets") return null;
   return (
     <details key={item.id} className="group border-b border-border/60 bg-card/40 px-4 py-1.5">
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
         <CircleHelp className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         {t("navigation.howTo", { feature: t(`layout.${item.id}`) })}
         <ChevronDown className="ms-auto h-3 w-3 transition-transform group-open:rotate-180" aria-hidden="true" />

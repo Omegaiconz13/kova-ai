@@ -36,7 +36,7 @@ export const QueuedInputs = memo(function QueuedInputs({ inputs, display, onDisc
                     onClick={() => onDiscard(input.inputId)}
                     aria-label={t("agent.queue.discard" as never)}
                     title={t("agent.queue.discard" as never)}
-                    className="ms-1 rounded-full p-0.5 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="ms-1 rounded-full p-0.5 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <X className="h-3 w-3" />
                   </button>

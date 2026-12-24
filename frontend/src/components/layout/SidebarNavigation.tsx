@@ -88,7 +88,7 @@ export function SidebarNavigation({
               title={`${label} — ${t(`navigation.descriptions.${itemId}`)}`}
               onClick={handleNavigate}
               className={cn(
-                "group relative flex h-9 items-center rounded-md text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                "group relative flex h-9 items-center rounded-md text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                 isDrawer ? "gap-2.5 px-2.5" : "w-full",
                 active
                   ? "font-medium text-foreground"
@@ -100,13 +100,13 @@ export function SidebarNavigation({
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "pointer-events-none absolute inset-y-0 start-0 rounded-md bg-[#E50914]/[0.09]",
+                      "pointer-events-none absolute inset-y-0 start-0 rounded-md bg-primary/10",
                       isDrawer ? "w-full" : "w-11",
                     )}
                   />
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-2 start-0 w-0.5 rounded-full bg-[#E50914]"
+                    className="pointer-events-none absolute inset-y-2 start-0 w-0.5 rounded-full bg-primary"
                   />
                 </>
               ) : null}
@@ -156,7 +156,7 @@ export function SidebarNavigation({
             aria-controls="sidebar-feature-menu"
             onClick={() => setMenuOpen((open) => !open)}
             className={cn(
-              "flex h-9 w-full items-center justify-center rounded-md border border-border/70 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+              "flex h-9 w-full items-center justify-center rounded-md border border-border/70 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
               !collapsed && "md:hidden",
             )}
           >

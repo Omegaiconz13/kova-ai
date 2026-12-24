@@ -60,7 +60,7 @@ export function RunnerBudgetControls({ broker, budget, running, onRefresh }: {
         <p className="text-muted-foreground">{t("runnerBudget.limitsNote")}</p>
         <p className="text-muted-foreground">{t("runnerBudget.pricesNote")}</p>
         {running && <p>{t("runnerBudget.stopToEdit")}</p>}
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-danger">{error}</p>}
       </form>
     </details>
   </div>;

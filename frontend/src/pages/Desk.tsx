@@ -203,7 +203,7 @@ export function Desk() {
       </header>
       <div className="grid min-w-0 gap-5 md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
         <div className="min-w-0 space-y-5">
-          {loadError && <p role="alert" className="text-sm text-destructive">{t(loadError)}</p>}
+          {loadError && <p role="alert" className="text-sm text-danger">{t(loadError)}</p>}
           {!catalog && !loadError && <p role="status" className="text-[13px] text-muted-foreground">{t("desk.loading")}</p>}
           {catalog && <form className="grid gap-2" onSubmit={composeWorkflow} aria-busy={composing}>
             <label className="grid gap-2 text-[13px] font-semibold">{t("desk.playbook.task")}
@@ -214,7 +214,7 @@ export function Desk() {
             <button type="submit" className={deskPrimary} disabled={!task.trim() || copyBusy || planBusy || launchBusy}>
               {t(composing ? "desk.playbook.composing" : "desk.playbook.compose")}
             </button>
-            {composeError && <p role="alert" className="text-sm text-destructive">{t("desk.playbook.composeError")}</p>}
+            {composeError && <p role="alert" className="text-sm text-danger">{t("desk.playbook.composeError")}</p>}
           </form>}
           {catalog && <details className="rounded-lg border bg-card p-3">
             <summary className="cursor-pointer text-sm font-semibold">{t("desk.playbook.startBlank")}</summary>
@@ -225,7 +225,7 @@ export function Desk() {
               <button type="submit" className={deskPrimary} disabled={copyBusy || planBusy || launchBusy}>
                 {t("desk.playbook.createBlank")}
               </button>
-              {createError && <p role="alert" className="text-sm text-destructive">{t(createError)}</p>}
+              {createError && <p role="alert" className="text-sm text-danger">{t(createError)}</p>}
             </form>
           </details>}
           {catalog && ([["templates", catalog.templates], ["saved", catalog.definitions]] as const).map(([label, ids]) =>
@@ -244,7 +244,7 @@ export function Desk() {
                         { const next = new URLSearchParams(query); next.set("definition", id); setQuery(next); }
                         planHeading.current?.focus();
                       }}
-                      className="min-h-10 w-full px-3 py-2 text-start text-[13px] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-info/50 aria-pressed:bg-info/10">
+                      className="min-h-10 w-full px-3 py-2 text-start text-[13px] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-info/10">
                       <bdi className={`break-words font-medium ${displayName || template ? "" : "capitalize"}`}>
                         {displayName ?? template?.title ?? definitionName(id)}
                       </bdi>
@@ -268,7 +268,7 @@ export function Desk() {
           )}
           <section className="space-y-2">
             <h2 className="text-[13px] font-semibold">{t("desk.runs")}</h2>
-            {runError && <p role="alert" className="text-sm text-destructive">{t(runError)}</p>}
+            {runError && <p role="alert" className="text-sm text-danger">{t(runError)}</p>}
             {runs?.length === 0 && <p className="text-[13px] text-muted-foreground">{t("desk.empty")}</p>}
             {runs?.map((run) => {
               const definitionId = deskDefinitionRef(run.definition_id);
@@ -288,7 +288,7 @@ export function Desk() {
           <h2 ref={planHeading} tabIndex={-1} className="text-base font-semibold">{t("desk.plan")}</h2>
           {!selected && <p className="text-[13px] text-muted-foreground">{t("desk.choose")}</p>}
           {selected && !plan && !planError && <p role="status" className="text-[13px] text-muted-foreground">{t("desk.loading")}</p>}
-          {planError && <p role="alert" className="break-words text-sm text-destructive">{t(planError)}</p>}
+          {planError && <p role="alert" className="break-words text-sm text-danger">{t(planError)}</p>}
           {plan && plan.definition_id === selected && <>
             <div className="space-y-1">
               <h3 className="break-words font-semibold"><bdi>{selectedDisplayName ?? selectedTemplate?.title ?? definitionName(selected)}</bdi></h3>
@@ -336,7 +336,7 @@ export function Desk() {
                 className={deskPrimary}>{t(launchBusy ? "desk.launching" : "desk.run")}</button>
               {launchError && (
                 <div className="space-y-1">
-                  <p role="alert" className="break-words text-sm text-destructive">
+                  <p role="alert" className="break-words text-sm text-danger">
                     {t(launchErrorCopy?.key ?? (
                       launchError.status === 400 && launchError.message.startsWith("Historical Desk runs require frozen collectors.")
                         ? "desk.historicalCollectorsRequired"
@@ -361,7 +361,7 @@ export function Desk() {
                 <button disabled={copyBusy || launchBusy} className={deskButton}>{t("desk.copy")}</button>
               </form>
             )}
-            {copyError && <p role="alert" className="break-words text-sm text-destructive">{t(copyError)}</p>}
+            {copyError && <p role="alert" className="break-words text-sm text-danger">{t(copyError)}</p>}
           </>}
         </section>
       </div>

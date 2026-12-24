@@ -265,7 +265,7 @@ export function ChannelSettings() {
                 onChange={(event) => setQuery(event.target.value)}
                 aria-label={t("settings.channels.searchPlaceholder")}
                 placeholder={t("settings.channels.searchPlaceholder")}
-                className="h-9 w-full rounded-lg border border-border bg-background ps-9 pe-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15"
+                className="h-9 w-full rounded-lg border border-border bg-background ps-9 pe-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition-colors placeholder:text-muted-foreground/70 focus:border-primary"
               />
             </div>
             <div className="flex items-center justify-between gap-3 sm:justify-end">

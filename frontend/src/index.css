@@ -5,89 +5,57 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    /* Kova AI palette — Pure Black 60-30-10
+  :root,
+  .dark {
+    color-scheme: dark;
+
+    /* Kova AI palette — single source of truth (HSL triplets so Tailwind
+       opacity modifiers keep working via hsl(var(--token) / alpha)).
        60% Base        Pure Black   #000000
        30% Surfaces    Carbon Panel #0B0B0D · Graphite Lift #141418
                        Borders #232329
-       10% Accents     Netflix Red #E50914 · Ice Blue #38BDF8
-       Text            #F5F5F7 · Muted #8E8E95 · Gain #22C55E · Loss #E50914 */
-    --kova-pure-black: #000000;
-    --kova-carbon-panel: #0b0b0d;
-    --kova-graphite-lift: #141418;
-    --kova-border: #232329;
-    --kova-red: #e50914;
-    --kova-ice: #38bdf8;
-    --kova-text: #f5f5f7;
-    --kova-muted: #8e8e95;
-    --kova-gain: #22c55e;
-    --kova-loss: #e50914;
+       10% Accents     Brand Red #E50914 · Primary Ice Blue #38BDF8
+       Text            #F5F5F7 · Muted #8E8E95 · Gain #22C55E
+       Loss text       #F87171 (AA on dark) · Destructive surface #E50914 */
+    --kova-pure-black: 0 0% 0%;
+    --kova-carbon-panel: 240 8.3% 4.7%;
+    --kova-graphite-lift: 240 9.1% 8.6%;
+    --kova-border: 240 7.9% 14.9%;
+    --kova-brand: 357 92.4% 46.7%;
+    --kova-primary: 198.4 93.2% 59.6%;
+    --kova-primary-foreground: 0 0% 0%;
+    --kova-text: 240 11.1% 96.5%;
+    --kova-muted: 240 3.2% 57.1%;
+    --kova-gain: 142.1 70.6% 45.3%;
+    --kova-loss: 0 90.6% 70.8%;
+    --kova-destructive: 357 92.4% 46.7%;
+    --kova-destructive-foreground: 0 0% 100%;
+    --kova-warning: 38 92% 55%;
+    --kova-ring: var(--kova-primary);
 
-    /* Light mode surfaces */
-    --background: 210 20% 98%;
-    --foreground: 222 39% 8%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 39% 8%;
-
-    /* Popover: a slightly elevated surface used for floating menus,
-       tooltips, and the language switcher dropdown. Falls back to a
-       solid white (light) or surface-1 (dark) so dropdowns never
-       appear transparent and let underlying content bleed through. */
-    --popover: 0 0% 100%;
-    --popover-foreground: 222 39% 8%;
-
-    /* Brand accent — Netflix Red. White on it measures 4.8:1. */
-    --primary: 357 92% 47%;
-    --primary-foreground: 0 0% 100%;
-
-    --muted: 215 16% 95%;
-    --muted-foreground: 215 16% 40%;
-    --destructive: 8 58% 39%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 215 16% 88%;
+    /* shadcn semantic tokens mapped from the Kova palette. */
+    --background: var(--kova-pure-black);
+    --foreground: var(--kova-text);
+    --card: var(--kova-carbon-panel);
+    --card-foreground: var(--kova-text);
+    --popover: var(--kova-graphite-lift);
+    --popover-foreground: var(--kova-text);
+    --primary: var(--kova-primary);
+    --primary-foreground: var(--kova-primary-foreground);
+    --muted: var(--kova-graphite-lift);
+    --muted-foreground: var(--kova-muted);
+    --destructive: var(--kova-destructive);
+    --destructive-foreground: var(--kova-destructive-foreground);
+    --border: var(--kova-border);
+    --brand: var(--kova-brand);
     --radius: 0.5rem;
 
     /* Semantic colors */
-    --success: 142 71% 39%;
-    --danger: 357 92% 42%;
-    --warning: 38 92% 50%;
-    --info: 198 93% 42%;
-
-    /* Chart tokens */
-    --chart-grid: 215 16% 90%;
-    --chart-text: 215 16% 40%;
-    --chart-axis: 215 16% 80%;
-    --chart-compare-a: #10b981;
-    --chart-compare-b: #06b6d4;
-  }
-
-  .dark {
-    /* Dark mode: 4-level surface system. Keep >=5 lightness points between
-       adjacent surfaces — smaller deltas are indistinguishable on most
-       panels (sidebar vs main blended at 5%/8%). */
-    --background: 0 0% 0%;         /* 60% Pure Black #000000 */
-    --foreground: 240 1% 96.5%;    /* #F5F5F7 */
-    --card: 240 1% 4.7%;           /* 30% Carbon Panel #0B0B0D */
-    --card-foreground: 240 1% 96.5%;
-
-    --popover: 240 2% 8.6%;        /* 30% Graphite Lift #141418 */
-    --popover-foreground: 240 1% 96.5%;
-
-    --primary: 357 92% 47%;        /* 10% Netflix Red #E50914 */
-    /* White on Netflix Red measures 4.8:1, above the 4.5:1 text floor. */
-    --primary-foreground: 0 0% 100%;
-
-    --muted: 240 2% 8.6%;          /* Graphite Lift — hover / elevated input */
-    --muted-foreground: 240 3% 57%;    /* Muted #8E8E95 */
-    --destructive: 0 84% 60%;      /* Soft red: 4.8:1 on muted, 5.2:1 on card */
-    --destructive-foreground: 0 0% 100%;
-    --border: 240 3% 14.9%;        /* #232329 */
-
-    /* Semantic colors */
-    --success: 142 71% 45%;        /* Gain #22C55E */
-    --danger: 357 92% 47%;         /* Loss #E50914 */
-    --warning: 38 92% 55%;
-    --info: 198 93% 60%;           /* Ice Blue #38BDF8 */
+    --success: var(--kova-gain);
+    --danger: var(--kova-loss);
+    --warning: var(--kova-warning);
+    --info: var(--kova-primary);
+    --ring: var(--kova-ring);
 
     /* Chart tokens */
     --chart-grid: 240 3% 10%;
@@ -95,6 +63,34 @@
     --chart-axis: 240 3% 21%;
     --chart-compare-a: #22c55e;
     --chart-compare-b: #38bdf8;
+  }
+
+  /* Light mode is legacy and not maintained in this pass; these overrides keep
+     the existing theme toggle from rendering unstyled tokens. */
+  :root:not(.dark) {
+    color-scheme: light;
+    --background: 210 20% 98%;
+    --foreground: 222 39% 8%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 39% 8%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 39% 8%;
+    --primary: 357 92% 47%;
+    --primary-foreground: 0 0% 100%;
+    --muted: 215 16% 95%;
+    --muted-foreground: 215 16% 40%;
+    --destructive: 8 58% 39%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 215 16% 88%;
+    --success: 142 71% 39%;
+    --danger: 357 92% 42%;
+    --warning: 38 92% 50%;
+    --info: 198 93% 42%;
+    --chart-grid: 215 16% 90%;
+    --chart-text: 215 16% 40%;
+    --chart-axis: 215 16% 80%;
+    --chart-compare-a: #10b981;
+    --chart-compare-b: #06b6d4;
   }
 
   * { @apply border-border; }

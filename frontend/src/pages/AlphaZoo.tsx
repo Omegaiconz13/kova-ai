@@ -272,7 +272,7 @@ function BrowseView() {
                 setSearch(e.target.value);
                       }}
               placeholder={i18n.t("alphaZoo.searchPlaceholder")}
-              className="w-full pl-9 pr-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+              className="w-full pl-9 pr-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
           </div>
         </div>
@@ -282,7 +282,7 @@ function BrowseView() {
             id="alpha-zoo-filter"
             value={zooFilter}
             onChange={(e) => setZooFilter(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <option value="">{i18n.t("alphaZoo.allZoos")}</option>
             {ZOO_CARDS.map((z) => (
@@ -300,7 +300,7 @@ function BrowseView() {
             id="alpha-theme-filter"
             value={themeFilter}
             onChange={(e) => setThemeFilter(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <option value="">{i18n.t("alphaZoo.allThemes")}</option>
             {themeOptions.map((tname) => (
@@ -318,7 +318,7 @@ function BrowseView() {
             id="alpha-universe-filter"
             value={universeFilter}
             onChange={(e) => setUniverseFilter(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <option value="">{i18n.t("alphaZoo.allUniverses")}</option>
             {FILTER_UNIVERSE_OPTIONS.map((u) => (
@@ -706,7 +706,7 @@ function BenchView() {
             value={zoo}
             onChange={(e) => setZoo(e.target.value)}
             disabled={busy || Boolean(alphaId)}
-            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
           >
             {ZOO_CARDS.map((z) => (
               <option key={z.id} value={z.id}>
@@ -722,7 +722,7 @@ function BenchView() {
             value={universe}
             onChange={(e) => setUniverse(e.target.value)}
             disabled={busy}
-            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
           >
             <UniverseOptions readiness={readiness} selected={universe} />
           </select>
@@ -735,7 +735,7 @@ function BenchView() {
             onChange={(e) => setPeriod(e.target.value)}
             disabled={busy}
             placeholder="2020-2025"
-            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
           />
         </div>
         <div>
@@ -755,7 +755,7 @@ function BenchView() {
               setTop(Number.isFinite(next) ? Math.min(5, Math.max(1, next)) : 5);
             }}
             disabled={busy}
-            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -1124,7 +1124,7 @@ function CompareView() {
             disabled={busy}
             rows={2}
             placeholder="alpha101_1, alpha101_2, gtja191_5"
-            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
           />
           <p className="text-[11px] text-muted-foreground mt-1">
             {i18n.t("alphaZoo.alphaIdsHint")}
@@ -1139,7 +1139,7 @@ function CompareView() {
               value={universe}
               onChange={(e) => setUniverse(e.target.value)}
               disabled={busy}
-              className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+              className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
             >
               <UniverseOptions readiness={readiness} selected={universe} />
             </select>
@@ -1152,7 +1152,7 @@ function CompareView() {
               onChange={(e) => setPeriod(e.target.value)}
               disabled={busy}
               placeholder="2020-2025"
-              className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+              className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
             />
           </div>
           <div>
@@ -1162,7 +1162,7 @@ function CompareView() {
               value={sort}
               onChange={(e) => setSort(e.target.value)}
               disabled={busy}
-              className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+              className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
             >
               {SORT_OPTIONS.map((s) => (
                 <option key={s.value} value={s.value}>

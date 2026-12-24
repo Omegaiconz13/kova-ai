@@ -99,7 +99,7 @@ export function DeskConnections({ definition, cards, label, change }: Props) {
         {t("desk.addBinding")}
       </button>
     </details>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     <ul className="divide-y border-t">
       {definition.edges.map((edge, index) => {
         const source = definition.nodes.find((node) => node.node_id === edge.source);

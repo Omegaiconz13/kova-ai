@@ -30,7 +30,7 @@ export function Ticker({ markets, onSelect, duration = 70, className, ...props }
         {[0, 1].map((copy) => (
           <div key={copy} aria-hidden={copy === 1} className={cn('flex shrink-0 items-center gap-7 pr-7', copy === 1 && 'motion-reduce:hidden')}>
             {markets.map((m) => (
-              <button key={m.symbol} type="button" tabIndex={copy === 1 ? -1 : 0} onClick={() => onSelect?.(m)} className="flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-accent">
+              <button key={m.symbol} type="button" tabIndex={copy === 1 ? -1 : 0} onClick={() => onSelect?.(m)} className="flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                 {m.logo ? <img src={m.logo} alt="" className="size-3.5 rounded-sm bg-thumb" /> : <span className="size-3.5 rounded-sm bg-thumb" />}
                 <b className="font-medium text-ink">{m.symbol}</b>
                 <span className={cn('rounded-sm tabular-nums', m.change24h < 0 ? 'text-down' : 'text-up')}>{formatChange(m.change24h)}</span>

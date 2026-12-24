@@ -18,7 +18,7 @@ const TEXT = "#F5F5F7";
 const MUTED = "#8E8E95";
 const BLUE = "#38BDF8";
 const GREEN = "#22C55E";
-const RED = "#E50914";
+const RED = "#F87171";
 
 function money(value: number, currency: string): string {
   try {

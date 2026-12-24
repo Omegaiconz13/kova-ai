@@ -68,6 +68,7 @@ const BORDER = "#232329";
 const TEXT = "#F5F5F7";
 const MUTED = "#8E8E95";
 const RED = "#E50914";
+const LOSS_TEXT = "#F87171";
 const GREEN = "#22C55E";
 const ICE = "#38BDF8";
 const GRID = "rgba(255, 255, 255, 0.055)";
@@ -1557,17 +1558,17 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           .kova-vela .vela-widget-action[data-action-id="kova.trade"] {
             height: 26px;
             padding: 0 11px;
-            border: 1px solid ${RED};
+            border: 1px solid #38BDF8;
             border-radius: 6px;
-            background: ${RED};
-            color: #FFFFFF;
+            background: #38BDF8;
+            color: #000000;
             font-weight: 600;
             letter-spacing: 0;
           }
           .kova-vela .vela-widget-action[data-action-id="kova.trade"]:hover {
-            border-color: #FF2230;
-            background: #FF2230;
-            color: #FFFFFF;
+            border-color: #7DD3FC;
+            background: #7DD3FC;
+            color: #000000;
           }
           /* Quick Journal side panel. */
           .kova-vela .kova-journal {
@@ -1595,7 +1596,7 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           .kova-vela .kova-journal-pnl { font-size: 12px; font-weight: 600; }
           .kova-vela .kova-journal-value { font-size: 11px; font-weight: 600; }
           .kova-vela .is-up { color: ${GREEN}; }
-          .kova-vela .is-down { color: ${RED}; }
+          .kova-vela .is-down { color: ${LOSS_TEXT}; }
           .kova-vela .kova-journal-list { display: flex; flex-direction: column; gap: 6px; }
           .kova-vela .kova-journal-row {
             padding: 7px 8px;
@@ -1730,11 +1731,11 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             cursor: pointer;
           }
           .kova-vela .kova-btn-accent {
-            border-color: ${RED};
-            background: ${RED};
-            color: #FFFFFF;
+            border-color: #38BDF8;
+            background: #38BDF8;
+            color: #000000;
           }
-          .kova-vela .kova-btn-accent:hover { background: #FF2230; }
+          .kova-vela .kova-btn-accent:hover { background: #7DD3FC; }
           .kova-vela .kova-icon-btn {
             display: inline-flex;
             align-items: center;
@@ -1749,7 +1750,7 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             line-height: 1;
             cursor: pointer;
           }
-          .kova-vela .kova-icon-btn:hover { background: rgba(229, 9, 20, 0.16); color: ${RED}; }
+          .kova-vela .kova-icon-btn:hover { background: rgba(229, 9, 20, 0.16); color: ${LOSS_TEXT}; }
 
           /* Price Alerts. */
           .kova-vela .kova-alert-form {
@@ -1808,7 +1809,7 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           .kova-vela .kova-ob-price,
           .kova-vela .kova-ob-qty,
           .kova-vela .kova-ob-total { position: relative; }
-          .kova-vela .kova-ob-asks .kova-ob-price { color: ${RED}; }
+          .kova-vela .kova-ob-asks .kova-ob-price { color: ${LOSS_TEXT}; }
           .kova-vela .kova-ob-bids .kova-ob-price { color: ${GREEN}; }
           .kova-vela .kova-ob-qty,
           .kova-vela .kova-ob-total { color: ${TEXT}; }
@@ -1838,7 +1839,7 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             text-align: right;
           }
           .kova-vela .kova-trade-row.is-up .kova-trade-price { color: ${GREEN}; }
-          .kova-vela .kova-trade-row.is-down .kova-trade-price { color: ${RED}; }
+          .kova-vela .kova-trade-row.is-down .kova-trade-price { color: ${LOSS_TEXT}; }
           .kova-vela .kova-trade-qty { color: ${TEXT}; }
           .kova-vela .kova-trade-time { color: ${MUTED}; }
 
@@ -1890,7 +1891,7 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
             text-align: right;
           }
           .kova-vela .kova-screen-pct.is-up { color: ${GREEN}; }
-          .kova-vela .kova-screen-pct.is-down { color: ${RED}; }
+          .kova-vela .kova-screen-pct.is-down { color: ${LOSS_TEXT}; }
 
           /* Calendar panel. */
           .kova-vela .kova-calendar-row {

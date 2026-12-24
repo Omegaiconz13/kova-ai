@@ -123,7 +123,7 @@ export function Reports() {
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t("reports.searchPlaceholder")}
               aria-label={t("alphaZoo.search")}
-              className="w-full rounded-md border bg-background py-2 ps-9 pe-3 text-sm outline-none transition focus:border-primary"
+              className="w-full rounded-md border bg-background py-2 ps-9 pe-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition focus:border-primary"
             />
           </label>
           <select

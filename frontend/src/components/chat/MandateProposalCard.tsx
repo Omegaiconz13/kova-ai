@@ -150,7 +150,7 @@ function ProfileTile({
               }
             }}
             placeholder={i18n.t("mandate.adjustPlaceholder")}
-            className="w-full rounded-lg border bg-background px-3 py-1.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+            className="w-full rounded-lg border bg-background px-3 py-1.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           />
           <div className="flex justify-end gap-2">
             <button
@@ -382,7 +382,7 @@ export const MandateProposalCard = memo(function MandateProposalCard({ proposal,
           )}
           {proposal.halt_note && (
             <p className="flex items-start gap-1.5">
-              <OctagonX className="mt-0.5 h-3 w-3 shrink-0 text-destructive" />
+              <OctagonX className="mt-0.5 h-3 w-3 shrink-0 text-danger" />
               <span>{proposal.halt_note}</span>
             </p>
           )}
@@ -416,7 +416,7 @@ export const MandateProposalCard = memo(function MandateProposalCard({ proposal,
           </p>
         )}
         {accountOptions.status === "error" && (
-          <p role="alert" className="mb-2 break-words text-[11px] text-destructive">
+          <p role="alert" className="mb-2 break-words text-[11px] text-danger">
             {i18n.t("mandate.accountLoadFailed", { error: accountOptions.error })}
           </p>
         )}

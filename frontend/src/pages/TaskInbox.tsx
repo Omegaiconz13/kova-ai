@@ -406,7 +406,7 @@ export function TaskInbox() {
       {(error || actionError) && (
         <p
           role={actionError ? "alert" : "status"}
-          className="text-sm text-destructive"
+          className="text-sm text-danger"
         >
           {t("inbox.error")}
         </p>

@@ -115,7 +115,7 @@ export function PaperSnapshot({ onCreated }: { onCreated: (id: string) => void }
           </div>
         </fieldset>
       </form>
-      {error && <p role="alert" className="mt-3 text-destructive">{error}</p>}
+      {error && <p role="alert" className="mt-3 text-danger">{error}</p>}
       {result && <div aria-live="polite" className="mt-3">
         {create ? <p>{t("paper.saved")} {result.id}</p> : <pre dir="ltr" className="max-h-80 overflow-auto rounded-lg bg-background p-3 text-xs">{JSON.stringify(audit ? {audit, result} : result, null, 2)}</pre>}
       </div>}

@@ -28,7 +28,7 @@ function EditDefinition({ id }: { id: string }) {
   return <div className={deskPage}>
     <Link to="/desk" className="text-sm text-primary underline underline-offset-4">{t("desk.back")}</Link>
     {editable && !error ? <p role="status">{t("desk.loading")}</p> :
-      <p role="alert" className="text-sm text-destructive">{t(error ?? "desk.chooseSaved")}</p>}
+      <p role="alert" className="text-sm text-danger">{t(error ?? "desk.chooseSaved")}</p>}
   </div>;
 }
 

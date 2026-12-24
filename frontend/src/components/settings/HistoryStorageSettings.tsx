@@ -128,8 +128,8 @@ export function HistoryStorageSettings() {
         <p className={hintClass}>{t("history.description")}</p>
       </header>
 
-      {connectionError ? <p role="alert" className="text-sm text-destructive">{connectionError}</p> : null}
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      {connectionError ? <p role="alert" className="text-sm text-danger">{connectionError}</p> : null}
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
 
       <div className="space-y-4 rounded-xl border border-border bg-background/40 p-4">
         {storage ? (
@@ -142,7 +142,7 @@ export function HistoryStorageSettings() {
               })}
             </p>
             <progress
-              className="h-1.5 w-full accent-[#E50914]"
+              className="h-1.5 w-full accent-primary"
               max={storage.quota_bytes}
               value={storage.used_bytes + storage.reserved_bytes}
               aria-label={t("history.title")}
@@ -379,7 +379,7 @@ export function HistoryStorageSettings() {
                   {job.state === "downloaded" ? (
                     <p className="text-xs text-muted-foreground">{t("history.coverageHint")}</p>
                   ) : null}
-                  {job.error ? <p className="break-words text-destructive">{job.error}</p> : null}
+                  {job.error ? <p className="break-words text-danger">{job.error}</p> : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button

@@ -409,13 +409,13 @@ export function DeskEditor({ initial, library }: Props) {
       cancelLabel={t("desk.leaveDraft.continue")} confirmLabel={t("desk.discard")}
       onCancel={() => blocker.reset?.()} onConfirm={() => { discardDraft(); blocker.proceed?.(); }} />
     {conflict && <section className="space-y-2 rounded-md border bg-card p-3">
-      <p className="text-sm text-destructive" role="alert">{t("desk.versionConflict.description")}</p>
+      <p className="text-sm text-danger" role="alert">{t("desk.versionConflict.description")}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={deskButton} disabled={busy} onClick={() => resolveConflict(false)}>{t("desk.versionConflict.load")}</button>
         <button type="button" className={deskButton} disabled={busy || !canSubmitDraft} onClick={() => resolveConflict(true)}>{t("desk.versionConflict.keep")}</button>
       </div>
     </section>}
-    {error && <p className="break-words text-sm text-destructive" role="alert">{t(error)}</p>}
+    {error && <p className="break-words text-sm text-danger" role="alert">{t(error)}</p>}
     {notice && <p className="text-sm text-primary" role="status">{t("desk.saveComplete")}</p>}
     {goal && <label className="grid gap-1 text-sm font-semibold">{t("desk.playbook.task")}
       <textarea className={`${deskField} resize-y font-normal`} dir="auto" rows={2} required disabled={busy}

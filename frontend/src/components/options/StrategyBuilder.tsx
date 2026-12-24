@@ -20,7 +20,7 @@ interface Props {
 }
 
 const INPUT_CLS =
-  "w-full rounded-md border border-border/60 bg-background px-2 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/40";
+  "w-full rounded-md border border-border/60 bg-background px-2 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 
 export function StrategyBuilder({
   legs,

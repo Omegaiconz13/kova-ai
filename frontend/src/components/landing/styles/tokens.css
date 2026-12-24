@@ -2,7 +2,7 @@
    Palette matches the app's dark theme in src/index.css:
    60% Pure Black #000000; 30% Carbon Panel #0B0B0D · Graphite Lift #141418 ·
    Borders #232329; 10% Netflix Red #E50914 · Ice Blue #38BDF8;
-   Text #F5F5F7 · Muted #8E8E95 · Positive #38BDF8 · Loss #E50914. */
+   Text #F5F5F7 · Muted #8E8E95 · Primary #38BDF8 · Loss text #F87171 · Destructive #E50914. */
 .landing-root {
   --pure-black: #000000;
   --carbon-panel: #0b0b0d;
@@ -26,6 +26,12 @@
   --accent: var(--netflix-red);
   --accent-2: var(--ice-blue);
   --accent-ink: #ffffff;
+  --brand: var(--netflix-red);
+  --primary: var(--ice-blue);
+  --primary-ink: #000000;
+  --primary-hover: #7dd3fc;
+  --destructive: var(--loss-red);
+  --destructive-ink: #ffffff;
   --focus: var(--ice-blue);
   --gain: var(--ice-blue);
   --loss: var(--loss-red);
@@ -140,8 +146,8 @@ html.landing-active body {
   left: 12px;
   z-index: 100;
   transform: translateY(-200%);
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--primary);
+  color: var(--primary-ink);
   padding: 12px 16px;
   border-radius: 6px;
   font-size: 13px;
@@ -205,12 +211,12 @@ html.landing-active body {
 }
 
 .landing-btn--primary {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--primary);
+  color: var(--primary-ink);
 }
 
 .landing-btn--primary:hover {
-  background: #c40812;
+  background: var(--primary-hover);
 }
 
 .landing-btn--ghost {

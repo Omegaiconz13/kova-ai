@@ -194,7 +194,7 @@ export const StrategyComposer = forwardRef<StrategyComposerHandle, Props>(
 
     return (
       <div className="mt-4 text-start">
-        <div className="rounded-2xl border border-border bg-[#0b0b0d] p-3 shadow-sm transition-colors focus-within:border-[#38BDF8]/50 focus-within:ring-2 focus-within:ring-[#38BDF8]/10">
+        <div className="rounded-2xl border border-border bg-[#0b0b0d] p-3 shadow-sm transition-colors focus-within:border-[#38BDF8]/50">
           <textarea
             ref={textareaRef}
             value={input}
@@ -208,7 +208,7 @@ export const StrategyComposer = forwardRef<StrategyComposerHandle, Props>(
             rows={3}
             placeholder={t("strategies.promptPlaceholder")}
             aria-label={t("strategies.composerLabel")}
-            className="max-h-40 min-h-[72px] w-full resize-none overflow-y-auto bg-transparent px-1 py-1 text-sm leading-relaxed outline-none placeholder:text-muted-foreground/80"
+            className="max-h-40 min-h-[72px] w-full resize-none overflow-y-auto bg-transparent px-1 py-1 text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 placeholder:text-muted-foreground/80"
           />
 
           {attachments.length > 0 && (
@@ -226,7 +226,7 @@ export const StrategyComposer = forwardRef<StrategyComposerHandle, Props>(
                     onClick={() =>
                       setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))
                     }
-                    className="transition-colors hover:text-destructive"
+                    className="transition-colors hover:text-danger"
                   >
                     <X className="h-3 w-3" />
                   </button>

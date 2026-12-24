@@ -298,7 +298,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
           <span className="inline-flex items-center gap-1.5 rounded-md border border-info/30 bg-info/10 px-2 py-1 text-[11px] font-medium text-info">
             <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
             {t("desk.title")}
-            <button type="button" onClick={onCancelDesk} aria-label={t("desk.closeMode")} className="transition-colors hover:text-destructive">
+            <button type="button" onClick={onCancelDesk} aria-label={t("desk.closeMode")} className="transition-colors hover:text-danger">
               <X className="h-3 w-3" />
             </button>
           </span>
@@ -309,7 +309,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
           <span className="inline-flex items-center gap-1.5 rounded-md border border-info/30 bg-info/10 px-2 py-1 text-[11px] font-medium text-info">
             <Target className="h-3.5 w-3.5" strokeWidth={1.75} />
             {t("agent.newResearchGoal")}
-            <button type="button" onClick={onCancelGoal} className="transition-colors hover:text-destructive">
+            <button type="button" onClick={onCancelGoal} className="transition-colors hover:text-danger">
               <X className="h-3 w-3" />
             </button>
           </span>
@@ -327,7 +327,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
                 type="button"
                 aria-label={t("agent.removeAttachment", { filename: attachment.filename })}
                 onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                className="hover:text-destructive transition-colors"
+                className="hover:text-danger transition-colors"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -343,8 +343,8 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
       )}
       <LiveRuntimeControl />
       {/* Input box: the textarea sits on top; attach (+), permissions, model controls,
-          voice input, export and the red send button share the bottom row. */}
-      <div className="rounded-xl border border-border bg-card p-2 transition-colors focus-within:border-info/60 focus-within:ring-2 focus-within:ring-info/15">
+          voice input, export and the primary send button share the bottom row. */}
+      <div className="rounded-xl border border-border bg-card p-2 transition-colors focus-within:border-info/60">
         <input
           ref={fileInputRef}
           type="file"
@@ -400,7 +400,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
           aria-label={t("agent.messageInputLabel")}
           aria-readonly={inputLocked}
           className={[
-            "block max-h-32 min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-2 py-2.5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground/80",
+            "block max-h-32 min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-2 py-2.5 text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 placeholder:text-muted-foreground/80",
             inputLocked ? "cursor-not-allowed text-muted-foreground/70" : "",
           ].join(" ")}
           readOnly={inputLocked}

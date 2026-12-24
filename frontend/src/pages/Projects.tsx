@@ -132,7 +132,7 @@ function ProjectList() {
           ))}
         </div>
 
-        {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
+        {error && <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</div>}
 
         {loading && projects.length === 0 ? (
           <div className="flex justify-center p-8"><Loader2 className="h-5 w-5 animate-spin" aria-hidden /></div>
@@ -254,7 +254,7 @@ function ProjectDetailView({ projectId }: { projectId: string }) {
         <Link to="/projects" className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden />{t("projects.back")}
         </Link>
-        {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
+        {error && <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</div>}
         {project && detail && (
           <>
             <section className="border-b pb-6">
@@ -444,7 +444,7 @@ function IdeaForm({ projectId, onDone }: { projectId: string; onDone: (createdId
       <label className="block text-sm">{t("projects.universe")}
         <input className={field} value={universe} onChange={(event) => setUniverse(event.target.value)} />
       </label>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       <button type="submit" disabled={saving || !title.trim()} className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
         {saving ? t("projects.saving") : t("projects.addIdea")}
       </button>
@@ -513,7 +513,7 @@ function NoteForm({ projectId, ideas, onDone }: {
       <label className="block text-sm">{t("projects.additionalEvidence")}
         <textarea rows={2} className={field} value={evidence} onChange={(event) => setEvidence(event.target.value)} />
       </label>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       <button type="submit" disabled={saving || !subject.trim() || !body.trim()} className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
         {saving ? t("projects.saving") : t("projects.saveNote")}
       </button>

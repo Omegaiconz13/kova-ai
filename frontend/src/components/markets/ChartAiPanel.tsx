@@ -1068,7 +1068,7 @@ function ChartAiPanel() {
           tabIndex={-1}
           role="region"
           aria-label="Drawing templates"
-          className="min-h-0 flex-1 overflow-y-auto bg-[#0D0D10] p-2 outline-none"
+          className="min-h-0 flex-1 overflow-y-auto bg-[#0D0D10] p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <div className="mb-2 flex items-center justify-between gap-2 px-1">
             <div className="flex min-w-0 items-baseline gap-2">
@@ -1411,7 +1411,7 @@ function ChartAiPanel() {
                 type="button"
                 disabled={!draft.trim()}
                 onClick={sendMessage}
-                className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md border border-[#E50914] bg-[#E50914] px-3 text-[12px] font-semibold text-white transition-colors hover:bg-[#FF2230] disabled:cursor-not-allowed disabled:border-[#3A1A1D] disabled:bg-[#2A1416] disabled:text-[#8E6A6D]"
+                className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md border border-[#38BDF8] bg-[#38BDF8] px-3 text-[12px] font-semibold text-black transition-colors hover:bg-[#7DD3FC] disabled:cursor-not-allowed disabled:border-[#232329] disabled:bg-[#141418] disabled:text-[#5E5E66]"
                 aria-label="Send message"
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />

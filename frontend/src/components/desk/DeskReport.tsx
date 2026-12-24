@@ -141,7 +141,7 @@ export function DeskReport({ runId, markdown, debates, leadEvidence }: Props) {
   }, [runId, selection]);
 
   function cite(id: string, nodeId?: string, snapshotId?: string, label?: React.ReactNode) {
-    return <button key={id} type="button" className="inline min-h-8 break-all rounded px-1 text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-primary"
+    return <button key={id} type="button" className="inline min-h-8 break-all rounded px-1 text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       aria-label={t("desk.openEvidence", { id })}
       onClick={() => setSelection({ id, nodeId, snapshotId })}><bdi>{label ?? id}</bdi></button>;
   }
@@ -166,7 +166,7 @@ export function DeskReport({ runId, markdown, debates, leadEvidence }: Props) {
         <h2 id="desk-report" className="text-lg font-semibold">{t("desk.report")}</h2>
         <button type="button" className={deskButton} onClick={download}>{t("desk.download")}</button>
       </div>
-      {downloadError && <p role="alert" className="text-sm text-destructive">{t(downloadError)}</p>}
+      {downloadError && <p role="alert" className="text-sm text-danger">{t(downloadError)}</p>}
       <div className="prose prose-sm max-w-none overflow-x-auto break-words dark:prose-invert" dir="auto">
         <DeskMarkdown remarkPlugins={[[remarkDeskCitations, { leadEvidence }]]} strong={({ node, children }) =>
           node?.properties["data-desk-verification"] === "unverified"
@@ -190,7 +190,7 @@ export function DeskReport({ runId, markdown, debates, leadEvidence }: Props) {
         <h2 id="desk-evidence" ref={evidenceHeading} tabIndex={-1} className="font-semibold">{t("desk.evidence")}</h2>
         {!selection && <p className="text-sm text-muted-foreground">{t("desk.evidenceHint")}</p>}
         {selection && !error && !evidence && <p role="status" className="text-sm">{t("desk.loading")}</p>}
-        {error && <p role="alert" className="break-words text-sm text-destructive">{t(error)}</p>}
+        {error && <p role="alert" className="break-words text-sm text-danger">{t(error)}</p>}
         {evidence && !selectedRecord && <p className="text-sm">{t("desk.evidenceMissing")}</p>}
         {selectedRecord && evidence && <>
           <p className="break-words text-sm font-medium"><bdi>{selectedRecord.subject} · {selectedRecord.field ?? selectedRecord.evidence_id}</bdi></p>

@@ -265,7 +265,7 @@ function BrokerRow({
                     className={[
                       "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
                       countdown.expired
-                        ? "bg-destructive/10 text-destructive"
+                        ? "bg-danger/10 text-danger"
                         : countdown.soon
                           ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
                           : "bg-muted text-muted-foreground",
@@ -289,7 +289,7 @@ function BrokerRow({
 
           <div className="flex items-center justify-between gap-2">
             {halted ? (
-              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-destructive">
+              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-danger">
                 <OctagonX className="h-3 w-3" />
                 {i18n.t("runnerStatus.haltedControlsDisabled")}
               </span>
@@ -305,7 +305,7 @@ function BrokerRow({
               className={[
                 "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-40",
                 runnerAlive
-                  ? "border-destructive/40 text-destructive hover:bg-destructive/10"
+                  ? "border-danger/40 text-danger hover:bg-danger/10"
                   : "border-primary/40 text-primary hover:bg-primary/10",
               ].join(" ")}
               title={runnerAlive ? i18n.t("runnerStatus.stopRunnerTitle") : i18n.t("runnerStatus.startRunnerTitle")}
@@ -383,7 +383,7 @@ export const RunnerStatus = memo(function RunnerStatus({ status, unavailable, ha
           </span>
         )}
         {isHalted && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+          <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-1.5 py-0.5 text-[10px] font-medium text-danger">
             <OctagonX className="h-2.5 w-2.5" />
             {i18n.t("runnerStatus.halted")}
           </span>

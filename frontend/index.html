@@ -1,9 +1,9 @@
 ﻿<!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" style="color-scheme: dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
     <title>Kova AI: Ask in plain English. Backtest the idea.</title>
     <link rel="icon" type="image/svg+xml" href="/brand/kova-ai-app-icon.svg" />
     <link rel="apple-touch-icon" href="/brand/kova-ai-app-icon.svg" />
@@ -11,8 +11,8 @@
     <link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/inter-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin />
     <style>
-      html { background-color: hsl(210 20% 98%); }
-      html.dark { background-color: hsl(0 0% 0%); }
+      html { background-color: #000000; color-scheme: dark; }
+      html:not(.dark) { background-color: hsl(210 20% 98%); color-scheme: light; }
       html.landing-active { background-color: #000000; }
 
       @font-face {

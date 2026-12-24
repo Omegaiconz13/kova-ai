@@ -731,7 +731,7 @@ export function ModelsSettingsPanel({ refreshToken = 0 }: { refreshToken?: numbe
                   </div>
                 </div>
                 {customError ? (
-                  <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                  <div role="alert" className="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">
                     {customError}
                   </div>
                 ) : null}
@@ -781,7 +781,7 @@ export function ModelsSettingsPanel({ refreshToken = 0 }: { refreshToken?: numbe
                   <span>{t("customProviders.description")}</span>
                 </div>
                 {customError ? (
-                  <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                  <div role="alert" className="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">
                     {customError}
                   </div>
                 ) : null}

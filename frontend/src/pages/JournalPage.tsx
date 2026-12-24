@@ -57,7 +57,7 @@ const INPUT = "#141418";
 const BORDER = "#232329";
 const TEXT = "#F5F5F7";
 const MUTED = "#8E8E95";
-const RED = "#E50914";
+const RED = "#F87171";
 const BLUE = "#38BDF8";
 const GREEN = "#22C55E";
 
@@ -339,8 +339,8 @@ export function JournalPage() {
             <button
               type="button"
               onClick={openNewTrade}
-              className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-xs font-medium text-white transition-colors hover:bg-[#FF2230]"
-              style={{ backgroundColor: RED }}
+              className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-xs font-medium text-black transition-colors hover:bg-[#7DD3FC]"
+              style={{ backgroundColor: BLUE }}
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={2} />
               Log trade
@@ -721,7 +721,7 @@ function ReflectionPanel({
           rows={6}
           placeholder={selectedDay ? "What did you see? What did you break?" : "Select a day to write notes."}
           aria-label="Daily reflection notes"
-          className="min-h-[120px] w-full flex-1 resize-none rounded-md border p-3 text-sm outline-none transition focus:border-[#38BDF8] disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-h-[120px] w-full flex-1 resize-none rounded-md border p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition focus:border-[#38BDF8] disabled:cursor-not-allowed disabled:opacity-50"
           style={{ borderColor: BORDER, backgroundColor: INPUT, color: TEXT }}
         />
 
@@ -729,8 +729,8 @@ function ReflectionPanel({
           type="button"
           onClick={onAsk}
           disabled={disabled}
-          className="inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-xs font-medium text-white transition-colors hover:bg-[#FF2230] disabled:cursor-not-allowed disabled:opacity-40"
-          style={{ backgroundColor: RED }}
+          className="inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-xs font-medium text-black transition-colors hover:bg-[#7DD3FC] disabled:cursor-not-allowed disabled:opacity-40"
+          style={{ backgroundColor: BLUE }}
         >
           <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.75} />
           AI trade reflection
@@ -1024,7 +1024,7 @@ function TradeModal({
     });
   }
 
-  const field = "w-full rounded-md border px-2.5 py-1.5 text-sm outline-none transition focus:border-[#38BDF8]";
+  const field = "w-full rounded-md border px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition focus:border-[#38BDF8]";
   const fieldStyle = { borderColor: BORDER, backgroundColor: INPUT, color: TEXT };
 
   return (
@@ -1128,8 +1128,8 @@ function TradeModal({
             <button
               type="button"
               onClick={submit}
-              className="h-8 rounded-md px-3 text-xs font-medium text-white transition-colors hover:bg-[#FF2230]"
-              style={{ backgroundColor: RED }}
+              className="h-8 rounded-md px-3 text-xs font-medium text-black transition-colors hover:bg-[#7DD3FC]"
+              style={{ backgroundColor: BLUE }}
             >
               Save trade
             </button>

@@ -32,7 +32,7 @@ export function ConnectionBanner({ status, retryAttempt }: Props) {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="ms-auto rounded-md border border-warning/40 px-2 py-0.5 font-medium transition-colors hover:bg-warning/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning/40"
+            className="ms-auto rounded-md border border-warning/40 px-2 py-0.5 font-medium transition-colors hover:bg-warning/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             {t('connection.reload' as never)}
           </button>

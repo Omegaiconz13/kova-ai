@@ -30,7 +30,7 @@ const QUICK_SYMBOLS = ["SPY", "QQQ", "IWM", "AAPL", "MSFT", "NVDA", "TSLA", "AMZ
 const MULTIPLIER = 100;
 
 const fieldClass =
-  "mt-1 w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm tabular-nums outline-none focus:border-primary focus:ring-2 focus:ring-primary/30";
+  "mt-1 w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-primary";
 
 function formatNumber(value: number | null | undefined, digits = 2): string {
   if (value == null || !Number.isFinite(value)) return "—";

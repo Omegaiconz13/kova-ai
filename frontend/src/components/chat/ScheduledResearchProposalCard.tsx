@@ -113,7 +113,7 @@ export const ScheduledResearchProposalCard = memo(function ScheduledResearchProp
         </dl>
       )}
 
-      {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+      {error && <p className="mt-3 text-sm text-danger">{error}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <button
           type="button"

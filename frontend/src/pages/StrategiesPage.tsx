@@ -462,7 +462,7 @@ export function StrategiesPage() {
                       onChange={(event) => setQuery(event.target.value)}
                       placeholder={t("strategies.searchPlaceholder")}
                       aria-label={t("strategies.searchLabel")}
-                      className="w-52 rounded-md border border-border bg-background py-1.5 pe-2.5 ps-8 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
+                      className="w-52 rounded-md border border-border bg-background py-1.5 pe-2.5 ps-8 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:border-primary"
                     />
                   </label>
                   <span className="text-[11px] text-muted-foreground">

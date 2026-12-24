@@ -87,6 +87,6 @@ export function DeskLeadCard({ runId, title }: { runId: string; title?: string }
       {capabilities.resume && <button type="button" className={deskButton} disabled={retrying} onClick={() => void retry(true)}>{t("desk.resumeRun")}</button>}
       {capabilities.retry && <button type="button" className={deskButton} disabled={retrying} onClick={() => void retry(false)}>{t("desk.restartRun")}</button>}
     </div>}
-    {retryError && <p className="text-sm text-destructive" role="alert">{t(retryError)}</p>}
+    {retryError && <p className="text-sm text-danger" role="alert">{t(retryError)}</p>}
   </article>;
 }

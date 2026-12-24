@@ -18,6 +18,8 @@ export default {
         danger: "hsl(var(--danger))",
         warning: "hsl(var(--warning))",
         info: "hsl(var(--info))",
+        ring: "hsl(var(--ring))",
+        brand: "hsl(var(--brand))",
         // UltraFinance UI kit tokens: resolve through the CSS variables set by UltraFinanceTheme.
         page: "var(--page)",
         panel: "var(--panel)",
@@ -73,6 +75,7 @@ export default {
         mono: ["JetBrains Mono", "ui-monospace", "monospace"],
       },
       borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 2px)", sm: "calc(var(--radius) - 4px)" },
+      ringOffsetColor: { DEFAULT: "hsl(var(--background))" },
     },
   },
   plugins: [
