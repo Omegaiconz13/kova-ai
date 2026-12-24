@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useNavigate } from "react-router";
+import { PageHelp } from "@/components/layout/PageHelp";
 import {
   ChevronLeft,
   ChevronRight,
@@ -358,6 +359,10 @@ export function JournalPage() {
             />
           </div>
         </header>
+
+        <div className="dark">
+          <PageHelp className="rounded-lg border border-border bg-card/40" />
+        </div>
 
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard

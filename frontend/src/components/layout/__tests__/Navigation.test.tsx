@@ -69,6 +69,25 @@ it("closes the feature menu after selecting a destination", () => {
   expect(screen.getByText("How to use Desk")).toBeInTheDocument();
 });
 
+it("hides page help on chat and charts and stays safe outside a router", () => {
+  const chat = render(<MemoryRouter initialEntries={["/app"]}><PageHelp /></MemoryRouter>);
+  expect(screen.queryByText(/How to use/)).not.toBeInTheDocument();
+  chat.unmount();
+  const charts = render(<MemoryRouter initialEntries={["/charts"]}><PageHelp /></MemoryRouter>);
+  expect(screen.queryByText(/How to use/)).not.toBeInTheDocument();
+  charts.unmount();
+  expect(() => render(<PageHelp />)).not.toThrow();
+  expect(screen.queryByText(/How to use/)).not.toBeInTheDocument();
+});
+
+it("shows page help on settings and options", () => {
+  const settings = render(<MemoryRouter initialEntries={["/settings"]}><PageHelp /></MemoryRouter>);
+  expect(screen.getByText("How to use Settings")).toBeInTheDocument();
+  settings.unmount();
+  render(<MemoryRouter initialEntries={["/options"]}><PageHelp /></MemoryRouter>);
+  expect(screen.getByText("How to use Options")).toBeInTheDocument();
+});
+
 it("links paper accounts and explains completed-session simulation", () => {
   renderNavigation("/paper-trading");
   expect(screen.getByRole("link", { name: "Accounts" })).toHaveAttribute("aria-current", "page");

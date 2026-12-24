@@ -22,7 +22,6 @@ import {
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { WorkspaceShell, type WorkspaceTab } from "@/components/layout/WorkspaceShell";
-import { PageHelp } from "@/components/layout/PageHelp";
 import { PaperRunsPanel } from "@/components/strategies/PaperRunsPanel";
 import { VaultBrowser } from "@/components/strategies/VaultBrowser";
 import {
@@ -206,8 +205,6 @@ export function StrategiesPage() {
       {activeTab === "paper" ? <PaperRunsPanel /> : null}
       {activeTab === "studio" ? (
         <div className="space-y-5">
-          <PageHelp className="rounded-xl border border-border border-b-0 bg-card/40" />
-
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <section className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 sm:p-6">
               <div

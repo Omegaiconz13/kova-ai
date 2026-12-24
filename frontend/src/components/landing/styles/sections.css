@@ -1602,6 +1602,16 @@
   color: var(--text-muted);
 }
 
+.gt-settings-note a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.gt-settings-note a:hover {
+  color: var(--primary-hover);
+}
+
 .gt-empty {
   font-family: var(--font-mono);
   font-size: 12px;

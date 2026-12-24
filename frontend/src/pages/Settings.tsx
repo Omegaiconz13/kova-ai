@@ -15,6 +15,7 @@ import { DataMarketsPanel } from "@/components/settings/DataMarketsPanel";
 import { ChannelSettings } from "@/components/settings/ChannelSettings";
 import { SystemStoragePanel } from "@/components/settings/SystemStoragePanel";
 import { CustomProviderManager } from "@/components/settings/CustomProviderManager";
+import { PageHelp } from "@/components/layout/PageHelp";
 import { cn } from "@/lib/utils";
 
 const SETTINGS_TABS = [
@@ -101,6 +102,8 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
           <h1 className="text-xl font-semibold tracking-tight">{t("settings.title")}</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{t("settings.subtitle")}</p>
         </header>
+
+        <PageHelp className="mt-4 rounded-xl border border-border bg-card/40" />
 
         <div className="mt-6 lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10">
           <nav

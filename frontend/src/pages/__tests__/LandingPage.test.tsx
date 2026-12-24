@@ -357,7 +357,8 @@ describe("LandingPage", () => {
     expect(screen.queryByRole("img", { name: /US equities, lse/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/\bLSE\b/)).not.toBeInTheDocument();
     expect(screen.getByText("Optional data keys")).toBeInTheDocument();
-    expect(screen.getByText("Provider keys are optional and managed in the main dashboard.")).toBeInTheDocument();
+    expect(screen.getByText(/Provider keys are optional and managed in the/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "main dashboard" })).toHaveAttribute("href", "/settings?tab=data");
     expect(screen.queryByText(/Open the terminal/i)).not.toBeInTheDocument();
 
     expect(await screen.findByText("4 agents")).toBeInTheDocument();

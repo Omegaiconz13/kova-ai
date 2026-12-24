@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { Activity, BarChart3, Database, Gauge, Loader2, Play, Upload } from "lucide-react";
+import { Activity, Database, Gauge, Loader2, Play, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatedNumber } from "@/components/common/AnimatedNumber";
 import { api } from "@/lib/api";
@@ -42,8 +41,6 @@ const RED = "#F87171";
 const BLUE = "#38BDF8";
 const GREEN = "#22C55E";
 const MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
-
-type TabId = "edge" | "prop";
 
 function pct(value: number | null, digits = 1): string {
   if (value === null || !Number.isFinite(value)) return "—";
@@ -951,69 +948,6 @@ export function PropFirmTab() {
           </div>
         )}
       </Card>
-    </div>
-  );
-}
-
-// ── page ───────────────────────────────────────────────────────
-
-export function EdgeLabPage() {
-  const [tab, setTab] = useState<TabId>("edge");
-
-  const tabs: Array<{ id: TabId; label: string; hint: string; icon: typeof BarChart3 }> = [
-    { id: "edge", label: "Edge Stats", hint: "Conditional probabilities", icon: BarChart3 },
-    { id: "prop", label: "Prop-Firm Simulator", hint: "Monte Carlo challenge odds", icon: Gauge },
-  ];
-
-  return (
-    <div className="min-h-[calc(100vh-3rem)] bg-black text-[#F5F5F7]">
-      <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
-        <header className="border-b pb-4" style={{ borderColor: BORDER }}>
-          <h1 className="text-2xl font-semibold tracking-tight">Edge Lab</h1>
-          <p className="mt-1 text-[13px]" style={{ color: MUTED }}>
-            Test your setup as a probability, then price the challenge fee against it.
-          </p>
-        </header>
-
-        <div role="tablist" aria-label="Edge Lab tabs" className="flex flex-wrap items-center gap-1 border-b" style={{ borderColor: BORDER }}>
-          {tabs.map(({ id, label, hint, icon: Icon }) => {
-            const active = tab === id;
-            return (
-              <button
-                key={id}
-                role="tab"
-                aria-selected={active}
-                type="button"
-                onClick={() => setTab(id)}
-                className="relative -mb-px inline-flex h-9 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-[13px] transition-colors"
-                style={{
-                  borderColor: active ? BLUE : "transparent",
-                  color: active ? TEXT : MUTED,
-                  fontWeight: active ? 500 : 400,
-                }}
-              >
-                <Icon size={15} strokeWidth={1.75} color={active ? BLUE : MUTED} />
-                <span>{label}</span>
-                <span className="hidden text-[11px] sm:inline" style={{ color: MUTED }}>
-                  {hint}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={tab}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-          >
-            {tab === "edge" ? <EdgeStatsTab /> : <PropFirmTab />}
-          </motion.div>
-        </AnimatePresence>
-      </div>
     </div>
   );
 }

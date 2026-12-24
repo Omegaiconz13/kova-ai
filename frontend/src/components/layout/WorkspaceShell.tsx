@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { PageHelp } from "./PageHelp";
 
 export type WorkspaceTab<T extends string> = {
   id: T;
@@ -35,6 +36,8 @@ export function WorkspaceShell<T extends string>({
             <p className="mt-1 max-w-3xl text-[13px] text-muted-foreground">{subtitle}</p>
           ) : null}
         </header>
+
+        <PageHelp className="mt-4 rounded-xl border border-border bg-card/40" />
 
         <div
           role="tablist"

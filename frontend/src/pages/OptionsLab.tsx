@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CandlestickChart, Download, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageHelp } from "@/components/layout/PageHelp";
 import { api } from "@/lib/api";
 import {
   buildPayoffRequest,
@@ -190,6 +191,8 @@ export function OptionsLab() {
         </div>
         <p className="mt-1 text-sm text-muted-foreground">{t("options.subtitle")}</p>
       </div>
+
+      <PageHelp className="rounded-lg border border-border bg-card/40" />
 
       {/* Builder + results */}
       <div role="status" aria-live="polite" className="rounded-lg border bg-card px-3 py-2 text-sm">
