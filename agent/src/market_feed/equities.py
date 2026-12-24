@@ -551,13 +551,16 @@ def _session_close_ms(ms: int, tz_name: str, session: str) -> int | None:
     match = _SESSION_RANGE_RE.match(session or "")
     if match is None:
         return None
+    open_hour, open_minute = int(match.group(1)), int(match.group(2))
     hour, minute = int(match.group(3)), int(match.group(4))
-    if hour > 23 or minute > 59:
+    if open_hour > 23 or open_minute > 59 or hour > 23 or minute > 59:
         return None
     try:
         tz = ZoneInfo(tz_name or "UTC")
         local = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).astimezone(tz)
         close_dt = datetime(local.year, local.month, local.day, hour, minute, tzinfo=tz)
+        if (open_hour, open_minute) > (hour, minute) and (local.hour, local.minute) >= (open_hour, open_minute):
+            close_dt += timedelta(days=1)
         return int(close_dt.timestamp() * 1000)
     except Exception:  # noqa: BLE001 - unknown zone or bad timestamp falls back to no close
         return None

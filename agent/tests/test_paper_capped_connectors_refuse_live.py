@@ -196,7 +196,7 @@ def _is_error_return(value: ast.AST | None) -> bool:
     if isinstance(value, ast.Call):
         func = value.func
         name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
-        return "refused" in name.lower() or "error" in name.lower()
+        return "refused" in name.lower() or "refusal" in name.lower() or "error" in name.lower()
     return False
 
 

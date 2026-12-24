@@ -190,7 +190,7 @@ def test_tool_schema_exposes_optional_variables() -> None:
 
 
 def test_crypto_target_falls_back_to_the_prompt_when_no_asset_is_known() -> None:
-    variables = swarm_tool._build_variables(
+    variables = desk_tool._build_variables(
         "crypto_research_lab",
         "Analyze the medium-term outlook for the sector",
     )

@@ -109,7 +109,7 @@ def test_roundtrip_prices_use_the_same_caliber_as_qty() -> None:
         ("2026-01-03 09:30:00", "AAPL.US", "Apple", "sell", 10.0, 100.0, 1000.0, 0.0),
         ("2026-01-06 09:30:00", "AAPL.US", "Apple", "buy", 20.0, 45.0, 900.0, 0.0),
     ])
-    adjust = build_frame_adjust(_frames())
+    adjust = lambda *_: 0.5
 
     long_rt = pair_trades_fifo(long_df, adjust=adjust)[0]
     assert long_rt["qty"] == 20.0
