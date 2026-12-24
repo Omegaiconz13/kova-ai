@@ -174,10 +174,38 @@ def _close_series(code: str, df: pd.DataFrame) -> pd.Series:
     return ts.sort_index()
 
 
+def _aligned_returns(price_series: Dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Build a date-aligned daily-returns frame (one column per code).
+
+    Indexes are normalized to midnight so cross-market assets (e.g. crypto at
+    UTC midnight vs US equity at EDT midnight) share dates, then inner-joined.
+    ``fill_method=None`` is explicit because under the project's pandas>=2,<3
+    pin the ``pct_change`` default forward-fills missing prices, silently
+    manufacturing 0% returns.
+    """
+    close_frames = []
+    for code in sorted(price_series):
+        ts = _close_series(code, price_series[code])
+        ts.index = ts.index.tz_localize(None).normalize()
+        ts.name = code
+        close_frames.append(ts)
+
+    aligned = (
+        pd.concat(close_frames, axis=1, join="inner")
+        .pct_change(fill_method=None)
+        .dropna()
+    )
+    if aligned.empty:
+        raise ValueError("No overlapping return data between assets")
+    return aligned
+
+
 def _rolling_correlation_matrix(
     price_series: Dict[str, pd.DataFrame],
     window: int,
     method: Literal["pearson", "spearman"],
+    *,
+    aligned: pd.DataFrame | None = None,
 ) -> tuple[list[str], list[list[float | None]]]:
     """Compute correlation matrix for multiple price series.
 
@@ -185,6 +213,8 @@ def _rolling_correlation_matrix(
         price_series: Mapping of asset code -> DataFrame with a ``close`` column.
         window: Rolling window size in days.
         method: "pearson" or "spearman".
+        aligned: Optional precomputed aligned returns frame from
+            :func:`_aligned_returns`; computed from ``price_series`` when omitted.
 
     Returns:
         (labels, matrix) where labels is the sorted list of codes and matrix
@@ -194,42 +224,8 @@ def _rolling_correlation_matrix(
         return [], []
 
     codes = sorted(price_series.keys())
-
-    # Build a aligned returns DataFrame (row index = date)
-    close_frames = []
-    closes = {}
-    for code, df in price_series.items():
-        closes[code] = _close_series(code, df)
-
-    for code in codes:
-        ts = closes[code]
-        # Normalize to date-only (midnight) so that cross-market assets
-        # (e.g. crypto via OKX/CCXT at UTC midnight vs US equity via
-        # yfinance at EDT midnight = 04:00 UTC) align correctly.
-        ts.index = ts.index.tz_localize(None).normalize()
-        ts.name = code
-        close_frames.append(ts)
-
-    # Align closes on common dates before differencing, so every column's
-    # return spans the same interval (a crypto Sun->Mon return must not be
-    # paired with an equity Fri->Mon return). ``fill_method=None`` is
-    # explicit because under the project's pandas>=2,<3 pin the
-    # ``pct_change`` default forward-fills missing prices.
-    aligned = (
-        pd.concat(close_frames, axis=1, join="inner")
-        .pct_change(fill_method=None)
-        .dropna()
-    )
-    if aligned.empty:
-        ranges = {
-            code: f"{closes[code].index.min()} .. {closes[code].index.max()}"
-            for code in codes
-            if len(closes[code]) > 0
-        }
-        raise ValueError(
-            f"No overlapping return data between assets. "
-            f"Date ranges: {ranges}"
-        )
+    if aligned is None:
+        aligned = _aligned_returns(price_series)
 
     # Apply the trailing window — only use the last `window` rows of aligned data
     if len(aligned) > window:
@@ -397,7 +393,7 @@ def compute_correlation_analysis(
         and independent errors.
     """
     from datetime import datetime, timedelta
-    from backtest.regime import _aligned_returns, compute_regime_timeline
+    from backtest.regime import compute_regime_timeline
 
     normalized = [_normalize_symbol(code, infer_market(code)) for code in codes]
     if len(set(normalized)) != len(normalized):
@@ -417,9 +413,11 @@ def compute_correlation_analysis(
     if len(frames) < 2:
         output["errors"]["correlation"] = "Fewer than two assets returned prices. Check the symbols, source configuration and date range."
         return output
+    aligned_full = None
     try:
-        aligned = _aligned_returns(frames).iloc[-days:]
-        labels, matrix = _rolling_correlation_matrix(frames, days, method)
+        aligned_full = _aligned_returns(frames)
+        aligned = aligned_full.iloc[-days:]
+        labels, matrix = _rolling_correlation_matrix(frames, days, method, aligned=aligned)
         # The aligned return series behind the matrix lets the client draw
         # rolling correlation and return scatter for any pair without a second
         # fetch. Columns are sorted like ``labels``; rows are the same trailing
@@ -441,7 +439,8 @@ def compute_correlation_analysis(
     if include_regime:
         try:
             output["regime"] = compute_regime_timeline(
-                codes, days, price_series=frames, corr_window=corr_window, edge_threshold=edge_threshold,
+                codes, days, price_series=frames, aligned_returns=aligned_full,
+                corr_window=corr_window, edge_threshold=edge_threshold,
                 smooth_window=smooth_window, enter_threshold=enter_threshold, exit_threshold=exit_threshold,
             )
         except ValueError as exc:
