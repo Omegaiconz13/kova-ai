@@ -213,7 +213,6 @@ vi.mock("@/lib/velaKovaProvider", () => ({
     }
   },
   dropFormingBars: (bars: Array<{ closed?: boolean }>) => bars.filter((bar) => bar.closed !== false),
-  getKovaLastPrice: () => null,
 }));
 
 function makeBars(count = 60, stepMs = 3_600_000): TestBar[] {

@@ -10,7 +10,7 @@
 
 import { DataUnavailableError, type BarRange, type DataProvider, type OHLCV, type SymbolDescriptor, type SymbolInfo } from "@luxalgo/vela";
 import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
-import { SYMBOL_CATALOG, bareSymbol, symbolMeta } from "@/lib/velaKovaMarket";
+import { SYMBOL_CATALOG, getLastPrice, rememberPrice, symbolMeta } from "@/lib/velaKovaMarket";
 import { symbolIconUrl } from "@/lib/velaKovaIcons";
 
 export const KOVA_STATUS_EVENT = "kova:market-status";
@@ -32,14 +32,6 @@ export type KovaMarketStatus = {
 };
 
 let latestStatus: KovaMarketStatus | null = null;
-const lastPriceBySymbol = new Map<string, { price: number; at: number }>();
-
-/** Last traded price seen for a symbol (from loaded bars or live ticks). */
-export function getKovaLastPrice(symbol: string): number | null {
-  const bare = bareSymbol(symbol);
-  const entry = lastPriceBySymbol.get(bare);
-  return entry && Number.isFinite(entry.price) && entry.price > 0 ? entry.price : null;
-}
 
 export function getKovaStatus(): KovaMarketStatus | null {
   return latestStatus;
@@ -380,11 +372,8 @@ export class KovaMarketProvider implements DataProvider {
       if (bars.length) {
         const lastClose = bars[bars.length - 1]!.close;
         if (Number.isFinite(lastClose) && lastClose > 0) {
-          const key = bareSymbol(symbol);
           const historical = Number.isFinite(to) && to < Date.now() - 60_000;
-          if (!historical || !lastPriceBySymbol.has(key)) {
-            lastPriceBySymbol.set(key, { price: lastClose, at: Date.now() });
-          }
+          if (!historical || getLastPrice(symbol) == null) rememberPrice(symbol, lastClose);
         }
       }
       if (!bars.length) {
@@ -439,9 +428,7 @@ export class KovaMarketProvider implements DataProvider {
 
     const deliver = (bar: VelaBar | null) => {
       if (!bar) return;
-      if (Number.isFinite(bar.close) && bar.close > 0) {
-        lastPriceBySymbol.set(bareSymbol(ticker), { price: bar.close, at: Date.now() });
-      }
+      if (Number.isFinite(bar.close) && bar.close > 0) rememberPrice(ticker, bar.close);
       onBar(bar);
     };
 

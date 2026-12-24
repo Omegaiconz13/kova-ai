@@ -640,7 +640,7 @@ const svwapDescriptor = makeNative(
     }
     return { series: [lineSeries("svwap", "SVWAP", pointsFrom(bars, values), VIOLET, { width: 2, overlay: true })] };
   },
-  {},,
+  {},
   async (ctx) => {
     const info = await ctx.data.symbolInfo(ctx.symbol);
     if (!info) return null;

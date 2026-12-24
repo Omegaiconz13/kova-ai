@@ -106,6 +106,7 @@ export function mountCalendar(_ctx: WidgetContext, body: HTMLElement) {
     chip.dataset.impact = id;
     chip.addEventListener("click", () => {
       impactFilter = id;
+      rebuildDayIndex();
       render();
     });
     chipButtons.set(id, chip);
@@ -115,6 +116,7 @@ export function mountCalendar(_ctx: WidgetContext, body: HTMLElement) {
   currencySelect.setAttribute("aria-label", "Filter calendar by currency");
   currencySelect.addEventListener("change", () => {
     currencyFilter = currencySelect.value;
+    rebuildDayIndex();
     render();
   });
   filtersRow.append(chipsWrap, currencySelect);
@@ -139,24 +141,30 @@ export function mountCalendar(_ctx: WidgetContext, body: HTMLElement) {
 
   root.append(monthRow, filtersRow, strip, countBar, list, footer);
 
-  const filteredEvents = () =>
-    events.filter((event) => {
-      if (impactFilter !== "all" && normalizeImpact(event.impact) !== impactFilter) return false;
-      if (currencyFilter !== "all" && event.currency !== currencyFilter) return false;
-      return true;
-    });
+  let eventsByDay = new Map<string, CalendarEvent[]>();
 
-  const eventsForDay = (key: string) =>
-    filteredEvents()
-      .filter((event) => {
-        const when = new Date(event.date);
-        return Number.isFinite(when.getTime()) && dayKey(when) === key;
-      })
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  const rebuildDayIndex = () => {
+    const index = new Map<string, CalendarEvent[]>();
+    for (const event of events) {
+      if (impactFilter !== "all" && normalizeImpact(event.impact) !== impactFilter) continue;
+      if (currencyFilter !== "all" && event.currency !== currencyFilter) continue;
+      const when = new Date(event.date);
+      if (!Number.isFinite(when.getTime())) continue;
+      const key = dayKey(when);
+      const bucket = index.get(key);
+      if (bucket) bucket.push(event);
+      else index.set(key, [event]);
+    }
+    for (const bucket of index.values()) {
+      bucket.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    }
+    eventsByDay = index;
+  };
+
+  const eventsForDay = (key: string) => eventsByDay.get(key) ?? [];
 
   const renderCurrencyOptions = () => {
     const codes = [...new Set(events.map((event) => event.currency).filter(Boolean))].sort();
-    if (currencyFilter !== "all" && !codes.includes(currencyFilter)) currencyFilter = "all";
     const signature = codes.join(",");
     if (currencySelect.dataset.options !== signature) {
       currencySelect.dataset.options = signature;
@@ -293,12 +301,16 @@ export function mountCalendar(_ctx: WidgetContext, body: HTMLElement) {
     errorText = "";
     render();
     try {
-      const payload = await fetchJsonWithTimeout<CalendarPayload>("/api/markets/feed/calendar?week=this", {}, 12_000);
+      const payload = await fetchJsonWithTimeout<CalendarPayload>("/api/markets/feed/calendar", {}, 12_000);
       if (disposed) return;
       if (payload.ok === false) throw new Error(payload.error || "Calendar unavailable");
       events = Array.isArray(payload.events) ? payload.events : [];
       sourceLabel = payload.sourceLabel || "Forex Factory";
       weekStart = startOfWeek(new Date());
+      if (currencyFilter !== "all" && !events.some((event) => event.currency === currencyFilter)) {
+        currencyFilter = "all";
+      }
+      rebuildDayIndex();
       if (!eventsForDay(selectedKey).length) {
         const todayEvents = eventsForDay(dayKey(new Date()));
         if (!todayEvents.length) {
@@ -323,6 +335,7 @@ export function mountCalendar(_ctx: WidgetContext, body: HTMLElement) {
     }
   };
 
+  rebuildDayIndex();
   render();
   void load(true);
   const timer = window.setInterval(() => void load(true), 900_000);

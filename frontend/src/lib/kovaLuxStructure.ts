@@ -5,6 +5,7 @@
  */
 
 import type { DrawingBox, DrawingLine, MarkerPoint, NativeIndicatorDescriptor, OHLCV } from "@luxalgo/vela/plugin";
+import { formatCompact as formatVolumeCompact } from "@/lib/velaKovaMarket";
 import {
   AMBER,
   AMBER_FILL,
@@ -25,14 +26,6 @@ import {
   markersSeries,
   swingPivots,
 } from "./kovaLuxMath";
-
-function formatCompact(value: number): string {
-  const abs = Math.abs(value);
-  if (abs >= 1e9) return `${(value / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${(value / 1e6).toFixed(1)}M`;
-  if (abs >= 1e3) return `${(value / 1e3).toFixed(1)}K`;
-  return value.toFixed(0);
-}
 
 // ── 1. Liquidity Sweeps ─────────────────────────────────────────────────────
 
@@ -601,7 +594,7 @@ export function computeEqhEql(
         bottom,
         isEqh ? RED_FILL : GREEN_FILL,
         isEqh ? RED : GREEN,
-        `${zone.count}x ${zone.type}${showVolume ? ` · ${formatCompact(zone.volume)}` : ""}`,
+        `${zone.count}x ${zone.type}${showVolume ? ` · ${formatVolumeCompact(zone.volume)}` : ""}`,
         { borderStyle: zone.swept ? "dotted" : "solid" },
       ),
     );

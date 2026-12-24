@@ -519,6 +519,23 @@ export function seedQuoteCache(quotes: Record<string, Quote> | Quote[]): void {
   for (const quote of rows) quoteCache.set(bareSymbol(quote.symbol), quote);
 }
 
+const lastPriceCache = new Map<string, number>();
+
+/** Record the latest traded price seen for a symbol (loaded bars or live ticks). */
+export function rememberPrice(symbol: string, price: number): void {
+  if (!Number.isFinite(price) || price <= 0) return;
+  const key = bareSymbol(symbol);
+  if (lastPriceCache.size >= 200 && !lastPriceCache.has(key)) {
+    const oldest = lastPriceCache.keys().next().value;
+    if (oldest) lastPriceCache.delete(oldest);
+  }
+  lastPriceCache.set(key, price);
+}
+
+export function getLastPrice(symbol: string): number | null {
+  return lastPriceCache.get(bareSymbol(symbol)) ?? null;
+}
+
 type YahooChart = {
   chart?: {
     result?: Array<{

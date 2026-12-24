@@ -26,7 +26,7 @@ import {
   type ChartAiController,
 } from "@/lib/chartAiBridge";
 import { extractPineLocation, parsePineError } from "@/lib/kovaPineLogs";
-import type { ChartBar } from "@/lib/chartAccessibility";
+import { normalizeBars, type ChartBar } from "@/lib/chartAccessibility";
 import {
   createKovaPineEngineFactory,
   type TrackedPineEngineFactory,
@@ -390,6 +390,47 @@ function readDrawings(workspace: VelaWorkspace | null): ChartDrawingsDocument {
   }
 }
 
+type VelaRawBar = {
+  time?: unknown;
+  open?: unknown;
+  high?: unknown;
+  low?: unknown;
+  close?: unknown;
+  volume?: unknown;
+};
+
+/**
+ * The active chart's loaded bars as normalized `ChartBar[]`.
+ *
+ * Source: Vela's orchestrator keeps the active bar view on `orchestrator.bars`
+ * (it equals `orchestrator.rawBars` unless a price style transforms the
+ * series; both are index-aligned and use the feed's OHLCV shape).
+ */
+function readBars(workspace: VelaWorkspace | null): ChartBar[] {
+  if (!workspace) return [];
+  try {
+    const chart = workspace.chart as unknown as {
+      orchestrator?: { bars?: readonly VelaRawBar[]; rawBars?: readonly VelaRawBar[] };
+    };
+    const raw = chart.orchestrator?.bars ?? chart.orchestrator?.rawBars;
+    if (!Array.isArray(raw)) return [];
+    const bars: ChartBar[] = [];
+    for (const bar of raw) {
+      const time = Number(bar?.time);
+      const open = Number(bar?.open);
+      const high = Number(bar?.high);
+      const low = Number(bar?.low);
+      const close = Number(bar?.close);
+      if (![time, open, high, low, close].every(Number.isFinite)) continue;
+      const volume = Number(bar?.volume);
+      bars.push({ time, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 });
+    }
+    return normalizeBars(bars);
+  } catch {
+    return [];
+  }
+}
+
 function readIndicatorSpecs(workspace: VelaWorkspace | null): ChartIndicatorSpec[] {
   if (!workspace) return [];
   const specs: ChartIndicatorSpec[] = [];
@@ -706,11 +747,6 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           }
 
           workspaceRef.current = workspace;
-          try {
-            workspace.chart.renderer.set("priceStyle", "hollow");
-          } catch {
-            /* older renderer without the hollow style */
-          }
           const ws = workspace;
           // Persist script indicators added through the Pine editor. Vela's
           // workspace state keeps native/manifest indicators only, so keep the
@@ -1501,39 +1537,7 @@ export const VelaPineChart = forwardRef<VelaPineChartHandle, VelaPineChartProps>
           return restoreDrawingsDocument(workspaceRef.current, document);
         },
         getBars(): ChartBar[] {
-          const workspace = workspaceRef.current;
-          if (!workspace) return [];
-          try {
-            type RawBar = {
-              time?: unknown;
-              open?: unknown;
-              high?: unknown;
-              low?: unknown;
-              close?: unknown;
-              volume?: unknown;
-            };
-            const chart = workspace.chart as unknown as {
-              bars?: readonly RawBar[];
-              rawBars?: readonly RawBar[];
-              orchestrator?: { bars?: readonly RawBar[]; rawBars?: readonly RawBar[] };
-            };
-            const raw = chart.orchestrator?.bars ?? chart.orchestrator?.rawBars ?? chart.bars ?? chart.rawBars;
-            if (!Array.isArray(raw)) return [];
-            const bars: ChartBar[] = [];
-            for (const bar of raw) {
-              const time = Number(bar?.time);
-              const open = Number(bar?.open);
-              const high = Number(bar?.high);
-              const low = Number(bar?.low);
-              const close = Number(bar?.close);
-              if (![time, open, high, low, close].every(Number.isFinite)) continue;
-              const volume = Number(bar?.volume);
-              bars.push({ time, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 });
-            }
-            return bars;
-          } catch {
-            return [];
-          }
+          return readBars(workspaceRef.current);
         },
         setVisibleRange(range: { from: number; to: number }): boolean {
           const workspace = workspaceRef.current;
