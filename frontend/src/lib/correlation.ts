@@ -54,7 +54,15 @@ export function correlationTextColor(value: number): string {
   return Math.abs(value) < 0.25 ? "#E5E7EB" : "#FFFFFF";
 }
 
-export function pearson(x: readonly number[], y: readonly number[]): number | null {
+interface Moments {
+  meanX: number;
+  meanY: number;
+  cov: number;
+  varX: number;
+  varY: number;
+}
+
+function moments(x: readonly number[], y: readonly number[]): Moments | null {
   const n = Math.min(x.length, y.length);
   if (n < 2) return null;
   let meanX = 0;
@@ -75,8 +83,13 @@ export function pearson(x: readonly number[], y: readonly number[]): number | nu
     varX += dx * dx;
     varY += dy * dy;
   }
-  if (varX <= 0 || varY <= 0) return null;
-  const r = cov / Math.sqrt(varX * varY);
+  return { meanX, meanY, cov, varX, varY };
+}
+
+export function pearson(x: readonly number[], y: readonly number[]): number | null {
+  const m = moments(x, y);
+  if (!m || m.varX <= 0 || m.varY <= 0) return null;
+  const r = m.cov / Math.sqrt(m.varX * m.varY);
   if (!Number.isFinite(r)) return null;
   return Math.max(-1, Math.min(1, r));
 }
@@ -112,30 +125,11 @@ export function rollingCorrelation(
 }
 
 export function linearFit(x: readonly number[], y: readonly number[]): LinearFit | null {
-  const n = Math.min(x.length, y.length);
-  if (n < 2) return null;
-  let meanX = 0;
-  let meanY = 0;
-  for (let i = 0; i < n; i++) {
-    meanX += x[i];
-    meanY += y[i];
-  }
-  meanX /= n;
-  meanY /= n;
-  let cov = 0;
-  let varX = 0;
-  let varY = 0;
-  for (let i = 0; i < n; i++) {
-    const dx = x[i] - meanX;
-    const dy = y[i] - meanY;
-    cov += dx * dy;
-    varX += dx * dx;
-    varY += dy * dy;
-  }
-  if (varX <= 0 || varY <= 0) return null;
-  const slope = cov / varX;
-  const intercept = meanY - slope * meanX;
-  const r = cov / Math.sqrt(varX * varY);
+  const m = moments(x, y);
+  if (!m || m.varX <= 0 || m.varY <= 0) return null;
+  const slope = m.cov / m.varX;
+  const intercept = m.meanY - slope * m.meanX;
+  const r = m.cov / Math.sqrt(m.varX * m.varY);
   const r2 = Math.max(0, Math.min(1, r * r));
   if (!Number.isFinite(slope) || !Number.isFinite(intercept) || !Number.isFinite(r2)) return null;
   return { slope, intercept, r, r2 };
@@ -174,10 +168,4 @@ export function strongestPair(
   }
   if (best) return [best.a, best.b];
   return labels.length >= 2 ? [labels[0], labels[1]] : null;
-}
-
-export function formatCorrelation(value: number | null | undefined, digits = 2, signed = false): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  const text = value.toFixed(digits);
-  return signed && value > 0 ? `+${text}` : text;
 }

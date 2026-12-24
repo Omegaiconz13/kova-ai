@@ -18,8 +18,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { formatNumber } from "@/lib/format";
 import {
-  formatVaultCount,
   vaultDescriptionBlocks,
   vaultLanguageLabel,
   vaultStatusKey,
@@ -348,7 +348,7 @@ export function VaultStrategyDetail({ strategyId, onBack, onAskAi }: Props) {
                 label={t("strategies.vault.statusLabel")}
                 value={<VaultStatusBadge status={detail.status} />}
               />
-              <MetaItem label={t("strategies.vault.sourceLines")} value={formatVaultCount(detail.source_lines)} mono />
+              <MetaItem label={t("strategies.vault.sourceLines")} value={formatNumber(detail.source_lines, { digits: 0 })} mono />
               <MetaItem
                 label={t("strategies.vault.template")}
                 value={detail.port?.template || "—"}
@@ -356,7 +356,7 @@ export function VaultStrategyDetail({ strategyId, onBack, onAskAi }: Props) {
               />
               <MetaItem
                 label={t("strategies.vault.engineLines")}
-                value={detail.port?.engine_lines != null ? formatVaultCount(detail.port.engine_lines) : "—"}
+                value={detail.port?.engine_lines != null ? formatNumber(detail.port.engine_lines, { digits: 0 }) : "—"}
                 mono
               />
               {detail.port?.engine_hash ? (
@@ -479,7 +479,7 @@ export function VaultStrategyDetail({ strategyId, onBack, onAskAi }: Props) {
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                   <span>
                     {t("strategies.vault.engineLines")}:{" "}
-                    <span className="font-mono text-foreground">{formatVaultCount(engine.engine_lines)}</span>
+                    <span className="font-mono text-foreground">{formatNumber(engine.engine_lines, { digits: 0 })}</span>
                   </span>
                   <span>
                     {t("strategies.vault.engineHash")}:{" "}
@@ -634,13 +634,13 @@ export function VaultStrategyDetail({ strategyId, onBack, onAskAi }: Props) {
                       <span>
                         {t("strategies.vault.signalChanges")}:{" "}
                         <span className="font-mono text-foreground">
-                          {formatVaultCount(validation.signal_changes ?? 0)}
+                          {formatNumber(validation.signal_changes ?? 0, { digits: 0 })}
                         </span>
                       </span>
                       <span>
                         {t("strategies.vault.nonzeroBars")}:{" "}
                         <span className="font-mono text-foreground">
-                          {formatVaultCount(validation.nonzero_bars ?? 0)}
+                          {formatNumber(validation.nonzero_bars ?? 0, { digits: 0 })}
                         </span>
                       </span>
                     </div>

@@ -3,7 +3,7 @@ import i18n from "@/i18n";
 import { getChartTheme } from "@/lib/chart-theme";
 import { escapeHtml } from "@/lib/escapeHtml";
 import { useChartLifecycle } from "@/hooks/useChartLifecycle";
-import { formatCorrelation } from "@/lib/correlation";
+import { formatNumber } from "@/lib/format";
 
 interface Props {
   dates: string[];
@@ -35,7 +35,7 @@ export function RollingCorrelationChart({ dates, values, window, staticCorrelati
         yAxis: staticCorrelation,
         lineStyle: { color: t.warningColor, type: "dashed", width: 1 },
         label: {
-          formatter: `${staticLabel} ${formatCorrelation(staticCorrelation, 2, true)}`,
+          formatter: `${staticLabel} ${formatNumber(staticCorrelation, { digits: 2, signed: true })}`,
           position: "insideStartTop",
           fontSize: 10,
           color: t.warningColor,
@@ -53,7 +53,7 @@ export function RollingCorrelationChart({ dates, values, window, staticCorrelati
           const params = raw as Array<{ dataIndex?: number }>;
           if (!Array.isArray(params) || !params.length) return "";
           const index = params[0].dataIndex ?? 0;
-          return `<b>${escapeHtml(dates[index] ?? "")}</b><br/>${escapeHtml(rollingLabel)}: <b>${formatCorrelation(values[index], 3, true)}</b>`;
+          return `<b>${escapeHtml(dates[index] ?? "")}</b><br/>${escapeHtml(rollingLabel)}: <b>${formatNumber(values[index], { digits: 3, signed: true })}</b>`;
         },
       },
       grid: { left: 8, right: 12, top: 24, bottom: 8, containLabel: true },

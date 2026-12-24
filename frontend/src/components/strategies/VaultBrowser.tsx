@@ -16,8 +16,8 @@ import {
 import { cn } from "@/lib/utils";
 import { DataProvenance } from "@/components/common/DataProvenance";
 import { api } from "@/lib/api";
+import { formatNumber } from "@/lib/format";
 import {
-  formatVaultCount,
   vaultDescriptionPreview,
   vaultLanguageLabel,
   vaultReasonLabel,
@@ -209,7 +209,7 @@ export function VaultBrowser() {
       const total = counts ? Object.values(counts).reduce((sum, value) => sum + value, 0) : null;
       return {
         value: code,
-        label: total != null ? `${vaultLanguageLabel(code)} (${formatVaultCount(total)})` : vaultLanguageLabel(code),
+        label: total != null ? `${vaultLanguageLabel(code)} (${formatNumber(total, { digits: 0 })})` : vaultLanguageLabel(code),
       };
     });
   }, [coverage]);
@@ -220,7 +220,7 @@ export function VaultBrowser() {
     if (counts.unknown) statuses.push("unknown");
     return statuses.map((code) => ({
       value: code,
-      label: `${t(vaultStatusKey(code) as never)}${counts[code] != null ? ` (${formatVaultCount(counts[code])})` : ""}`,
+      label: `${t(vaultStatusKey(code) as never)}${counts[code] != null ? ` (${formatNumber(counts[code], { digits: 0 })})` : ""}`,
     }));
   }, [coverage, t]);
 
@@ -228,7 +228,7 @@ export function VaultBrowser() {
     if (!coverage) return [];
     return Object.entries(coverage.reason_counts).map(([code, count]) => ({
       value: code,
-      label: `${vaultReasonLabel(code)} (${formatVaultCount(count)})`,
+      label: `${vaultReasonLabel(code)} (${formatNumber(count, { digits: 0 })})`,
     }));
   }, [coverage]);
 
@@ -236,7 +236,7 @@ export function VaultBrowser() {
     () =>
       (coverage?.top_indicators ?? []).map((entry) => ({
         value: entry.indicator,
-        label: `${entry.indicator} (${formatVaultCount(entry.count)})`,
+        label: `${entry.indicator} (${formatNumber(entry.count, { digits: 0 })})`,
       })),
     [coverage],
   );
@@ -245,7 +245,7 @@ export function VaultBrowser() {
     () =>
       (coverage?.top_authors ?? []).map((entry) => ({
         value: entry.author,
-        label: `${entry.author} (${formatVaultCount(entry.count)})`,
+        label: `${entry.author} (${formatNumber(entry.count, { digits: 0 })})`,
       })),
     [coverage],
   );
@@ -275,8 +275,8 @@ export function VaultBrowser() {
             <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
               {coverage
                 ? t("strategies.vault.intro", {
-                    total: formatVaultCount(coverage.total),
-                    translated: formatVaultCount(statusCounts.translated ?? 0),
+                    total: formatNumber(coverage.total, { digits: 0 }),
+                    translated: formatNumber(statusCounts.translated ?? 0, { digits: 0 }),
                   })
                 : coverageLoading
                   ? t("strategies.vault.loading")
@@ -348,7 +348,7 @@ export function VaultBrowser() {
                         />
                         {t(vaultStatusKey(code) as never)}
                         <span className="font-mono text-[10px] text-muted-foreground">
-                          {formatVaultCount(count)}
+                          {formatNumber(count, { digits: 0 })}
                         </span>
                       </button>
                     );
@@ -466,8 +466,8 @@ export function VaultBrowser() {
         <span>
           {result
             ? t("strategies.vault.resultsCount", {
-                shown: formatVaultCount(result.count),
-                total: formatVaultCount(result.total),
+                shown: formatNumber(result.count, { digits: 0 }),
+                total: formatNumber(result.total, { digits: 0 }),
               })
             : t("strategies.vault.loading")}
         </span>

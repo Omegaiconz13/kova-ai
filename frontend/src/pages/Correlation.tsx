@@ -12,12 +12,11 @@ import { shannon } from "@/lib/shannon";
 import { ShannonPortfolio } from "@/components/charts/ShannonPortfolio";
 import { cn } from "@/lib/utils";
 import { DataProvenance } from "@/components/common/DataProvenance";
+import { formatNumber } from "@/lib/format";
 import {
   CORR_NEGATIVE,
   CORR_POSITIVE,
-  formatCorrelation,
   linearFit,
-  pearson,
   rollingCorrelation,
   strongestPair,
 } from "@/lib/correlation";
@@ -153,12 +152,6 @@ function CorrelationAnalysis() {
     return rollingCorrelation(seriesA, seriesB, effectiveRollingWindow);
   }, [hasSeries, seriesA, seriesB, effectiveRollingWindow]);
   const rollingReady = hasSeries && observations >= effectiveRollingWindow;
-  // The rolling series is Pearson, so its full-window reference must be
-  // Pearson too — the matrix cell may be Spearman.
-  const windowPearson = useMemo(() => {
-    if (!hasSeries || !seriesA || !seriesB) return null;
-    return pearson(seriesA, seriesB);
-  }, [hasSeries, seriesA, seriesB]);
   const scatterPoints = useMemo(() => {
     if (!hasSeries || !seriesA || !seriesB) return [];
     const points: { date: string; x: number; y: number }[] = [];
@@ -425,7 +418,7 @@ function CorrelationAnalysis() {
                       className="font-mono text-sm tabular-nums"
                       style={{ color: pairR === null ? undefined : pairR >= 0 ? CORR_POSITIVE : CORR_NEGATIVE }}
                     >
-                      {formatCorrelation(pairR, 3, true)}
+                      {formatNumber(pairR, { digits: 3, signed: true })}
                     </span>
                   </div>
                 </div>
@@ -477,7 +470,7 @@ function CorrelationAnalysis() {
                           dates={dates}
                           values={rollingValues}
                           window={effectiveRollingWindow}
-                          staticCorrelation={windowPearson}
+                          staticCorrelation={fit?.r ?? null}
                           labelA={activePair[0]}
                           labelB={activePair[1]}
                           height={260}

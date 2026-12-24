@@ -4,7 +4,6 @@ import {
   CORR_POSITIVE,
   correlationColor,
   correlationTextColor,
-  formatCorrelation,
   linearFit,
   pearson,
   rankCorrelationPairs,
@@ -79,15 +78,6 @@ describe("strongestPair", () => {
     expect(strongestPair(["A", "B", "C"], [[1, 0.2, -0.9], [0.2, 1, 0.1], [-0.9, 0.1, 1]])).toEqual(["A", "C"]);
     expect(strongestPair(["A", "B"], [[1, null], [null, 1]])).toEqual(["A", "B"]);
     expect(strongestPair(["A"], [[1]])).toBeNull();
-  });
-});
-
-describe("formatCorrelation", () => {
-  it("formats signed values and missing evidence", () => {
-    expect(formatCorrelation(0.5, 2, true)).toBe("+0.50");
-    expect(formatCorrelation(-0.5, 2, true)).toBe("-0.50");
-    expect(formatCorrelation(0, 2, true)).toBe("0.00");
-    expect(formatCorrelation(null)).toBe("—");
   });
 });
 

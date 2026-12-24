@@ -42,7 +42,8 @@ import {
   type StrategyPlatformId,
 } from "@/lib/strategyCatalog";
 import { buildPresetLegs } from "@/lib/options";
-import { formatVaultCount, type VaultCoverage } from "@/lib/vault";
+import { formatNumber } from "@/lib/format";
+import type { VaultCoverage } from "@/lib/vault";
 import { DataProvenance } from "@/components/common/DataProvenance";
 
 type StrategiesTab = "studio" | "vault" | "paper";
@@ -196,8 +197,8 @@ export function StrategiesPage() {
 
   const vaultMeta = vaultCoverage
     ? t("strategies.sourcesVaultMeta", {
-        total: formatVaultCount(vaultCoverage.total),
-        translated: formatVaultCount(vaultCoverage.status_counts.translated ?? 0),
+        total: formatNumber(vaultCoverage.total, { digits: 0 }),
+        translated: formatNumber(vaultCoverage.status_counts.translated ?? 0, { digits: 0 }),
       })
     : undefined;
 
@@ -317,7 +318,7 @@ export function StrategiesPage() {
                     body={t("strategies.sourcesFactorsBody")}
                     meta={
                       factorCount != null
-                        ? t("strategies.sourcesFactorsMeta", { count: formatVaultCount(factorCount) })
+                        ? t("strategies.sourcesFactorsMeta", { count: formatNumber(factorCount, { digits: 0 }) })
                         : undefined
                     }
                   />
