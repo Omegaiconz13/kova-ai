@@ -89,6 +89,16 @@ describe("useDarkMode", () => {
     expect(document.documentElement.style.colorScheme).toBe("dark");
   });
 
+  it("keeps every hook instance in sync within the same tab", () => {
+    const first = renderHook(() => useDarkMode());
+    const second = renderHook(() => useDarkMode());
+
+    act(() => first.result.current.toggle());
+
+    expect(second.result.current.dark).toBe(false);
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+
   it("returns to the dark default when the stored preference is removed", () => {
     localStorage.setItem("qa-theme", "light");
     const system = mockMatchMedia(false);

@@ -294,7 +294,7 @@ export function EdgeStatsTab() {
           }
         }
         if (!lse.ok && lse.needsApiKey) {
-          toast.error(lse.message ?? "Add your LSE Data API key in Settings → Data Sources to load Stocks & FX.");
+          toast.error(lse.message ?? "Add your LSE Data API key in Settings → Data & Markets to load Stocks & FX.");
           return;
         }
       }

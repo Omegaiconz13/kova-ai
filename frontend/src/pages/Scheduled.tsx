@@ -628,7 +628,11 @@ export function Scheduled() {
             {channelLoadError ? (
               <p className="text-xs text-danger">{t("scheduled.deliveryChannelsLoadFailed")}</p>
             ) : configuredDeliveryChannels.length === 0 && !deliveryChannel ? (
-              <p className={hintClass}>{t("scheduled.deliveryNoChannels")}</p>
+              <p className={hintClass}>
+                <Link to="/settings?tab=channels" className="text-primary underline underline-offset-2">
+                  {t("scheduled.deliveryNoChannels")}
+                </Link>
+              </p>
             ) : (
               <p className={hintClass}>{t("scheduled.deliveryHint")}</p>
             )}
