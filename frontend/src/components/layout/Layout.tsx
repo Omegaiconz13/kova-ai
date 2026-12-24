@@ -473,7 +473,7 @@ export function Layout() {
                     : "Show navigation"
             }
             onClick={cycleNavMode}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:h-8 md:w-8"
           >
             <Menu className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -487,10 +487,10 @@ export function Layout() {
           <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs">
             <span className="font-medium">{t("layout.sessionsLoadFailed")}</span>
             <span className="text-muted-foreground">{sessionsError}</span>
-            <button type="button" onClick={loadSessions} disabled={sessionsLoading} className="ms-auto rounded-md border px-2 py-1 disabled:opacity-50">
+            <button type="button" onClick={loadSessions} disabled={sessionsLoading} className="ms-auto inline-flex min-h-11 items-center rounded-md border px-2 py-1 disabled:opacity-50">
               {sessionsLoading ? t("settings.loading") : t("connection.retry")}
             </button>
-            <Link to="/settings" className="text-primary underline">{t("layout.settings")}</Link>
+            <Link to="/settings" className="inline-flex min-h-11 items-center text-primary underline">{t("layout.settings")}</Link>
           </div>
         ) : <ConnectionBanner status={sseStatus} retryAttempt={sseRetryAttempt} />}
         <main id="main" className="flex flex-1 min-h-0 flex-col overflow-auto">
@@ -525,7 +525,7 @@ export function Layout() {
                   to="/"
                   aria-label="Kova AI"
                   onClick={() => setMobileOpen(false)}
-                  className="flex items-center gap-2"
+                  className="flex min-h-11 items-center gap-2"
                 >
                   <BrandMark className="h-6 w-6 shrink-0" />
                   <span className="text-sm font-semibold tracking-[-0.01em]">Kova AI</span>
@@ -534,7 +534,7 @@ export function Layout() {
                   type="button"
                   aria-label="Close navigation"
                   onClick={() => setMobileOpen(false)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>

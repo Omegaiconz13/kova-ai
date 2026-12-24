@@ -29,7 +29,7 @@ export type ChartAccessibilityLayerProps = {
 };
 
 const BUTTON_CLASS =
-  "inline-flex h-8 min-w-8 items-center justify-center rounded-md border border-[#232329] bg-[#141418] px-2.5 text-[11px] font-medium text-[#F5F5F7] transition-colors hover:border-[#38BDF8]/60 hover:text-[#38BDF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+  "inline-flex h-11 min-w-11 items-center justify-center rounded-md border border-[#232329] bg-[#141418] px-2.5 text-[11px] font-medium text-[#F5F5F7] transition-colors hover:border-[#38BDF8]/60 hover:text-[#38BDF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:h-8 sm:min-w-8";
 
 function priceDigits(value: number): number {
   const abs = Math.abs(value);

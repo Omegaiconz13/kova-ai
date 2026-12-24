@@ -1274,7 +1274,7 @@ export function MarketsPage() {
           <div
             role="tablist"
             aria-label="Chart tabs"
-            className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-[#232329] bg-[#0B0B0D] px-2"
+            className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b border-[#232329] bg-[#0B0B0D] px-2 sm:h-8"
           >
             {tabs.map((tab) => {
               const selected = tab.id === activeTabId;
@@ -1286,7 +1286,7 @@ export function MarketsPage() {
                   aria-selected={selected}
                   onClick={() => switchChartTab(tab.id)}
                   className={cn(
-                    "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 font-mono text-[11px] font-medium transition-colors",
+                    "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md border px-2 font-mono text-[11px] font-medium transition-colors sm:h-7",
                     selected
                       ? "border-[#38BDF8]/35 bg-[#38BDF8]/10 text-[#F5F5F7]"
                       : "border-transparent bg-transparent text-[#8E8E95] hover:border-[#232329] hover:bg-[#141418] hover:text-[#F5F5F7]",
@@ -1311,7 +1311,7 @@ export function MarketsPage() {
               onClick={addChartTab}
               aria-label="New chart tab"
               title="New chart tab"
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-transparent text-[14px] leading-none text-[#8E8E95] transition-colors hover:border-[#232329] hover:bg-[#141418] hover:text-[#F5F5F7]"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-transparent text-[14px] leading-none text-[#8E8E95] transition-colors hover:border-[#232329] hover:bg-[#141418] hover:text-[#F5F5F7] sm:h-6 sm:w-6"
             >
               +
             </button>

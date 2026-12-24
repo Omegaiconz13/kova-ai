@@ -113,7 +113,7 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
             <div
               role="tablist"
               aria-label={t("settings.tabs.label")}
-              className="flex gap-2 overflow-x-auto lg:flex-col lg:gap-2 lg:overflow-visible lg:border-e lg:border-border lg:pe-6"
+              className="flex flex-wrap gap-2 lg:flex-col lg:gap-2 lg:overflow-visible lg:border-e lg:border-border lg:pe-6"
             >
               {SETTINGS_TABS.map(({ id, labelKey, icon: Icon }) => {
                 const selected = activeTab === id;
