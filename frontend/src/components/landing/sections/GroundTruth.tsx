@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import type { LiveResource } from "@/hooks/useLiveResource";
 import type {
   AlphaReadiness,
@@ -226,7 +227,8 @@ export function GroundTruth({ capabilities, dataSources, readiness }: GroundTrut
                   </li>
                 </ul>
                 <p className="gt-settings-note">
-                  Provider keys are optional and managed in the main dashboard.
+                  Provider keys are optional and managed in the{" "}
+                  <Link to="/settings?tab=data">main dashboard</Link>.
                 </p>
               </DataState>
             </TiltPanel>

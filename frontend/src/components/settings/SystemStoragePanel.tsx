@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Save } from "lucide-react";
+import { ArrowRight, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Link, useInRouterContext } from "react-router";
 import { toast } from "sonner";
 import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
 import { HistoryStorageSettings } from "@/components/settings/HistoryStorageSettings";
@@ -15,9 +16,11 @@ import {
   sectionHeadingClass,
 } from "@/components/settings/settingsUi";
 import { getApiAuthKey, setApiAuthKey } from "@/lib/apiAuth";
+import { cn } from "@/lib/utils";
 
 export function SystemStoragePanel() {
   const { t } = useTranslation();
+  const inRouter = useInRouterContext();
   const isDesktop = window.vibeDesktop?.isDesktop === true;
   const [localApiKey, setLocalApiKeyState] = useState(() => getApiAuthKey());
 
@@ -27,6 +30,23 @@ export function SystemStoragePanel() {
     toast.success(t("settings.localApiKeySaved"));
     window.location.reload();
   };
+
+  const aboutClass = cn(
+    cardClass,
+    "group flex flex-wrap items-center justify-between gap-3 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+  );
+  const aboutContent = (
+    <>
+      <div className="space-y-1">
+        <h2 className={sectionHeadingClass}>{t("layout.about")}</h2>
+        <p className={hintClass}>{t("app.version")}</p>
+      </div>
+      <ArrowRight
+        className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+        aria-hidden="true"
+      />
+    </>
+  );
 
   return (
     <div className="space-y-6">
@@ -65,6 +85,16 @@ export function SystemStoragePanel() {
       <AppearanceSettings />
 
       <SoftwareUpdateSettings />
+
+      {inRouter ? (
+        <Link to="/about" className={aboutClass}>
+          {aboutContent}
+        </Link>
+      ) : (
+        <a href="/about" className={aboutClass}>
+          {aboutContent}
+        </a>
+      )}
     </div>
   );
 }

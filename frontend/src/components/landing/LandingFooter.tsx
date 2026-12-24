@@ -34,6 +34,7 @@ export function LandingFooter() {
               <Link to="/charts">Charts</Link>
               <Link to="/journal">Journal</Link>
               <Link to="/quant-lab">Quant Lab</Link>
+              <Link to="/about">About</Link>
             </div>
             <div>
               <h3>Open source</h3>
