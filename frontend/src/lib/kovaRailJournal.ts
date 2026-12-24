@@ -126,10 +126,12 @@ export function mountJournalDrawer(_ctx: WidgetContext, body: HTMLElement) {
   });
 
   const addWrap = el("div", "kova-j-add-wrap");
+  const statsWrap = el("div", "kova-j-stats");
+  statsWrap.hidden = true;
   const listWrap = el("div", "kova-j-list");
   const statusEl = el("p", "kova-panel-note kova-j-status");
   statusEl.hidden = true;
-  root.append(toolbar, filterInput, addWrap, listWrap, statusEl);
+  root.append(toolbar, filterInput, addWrap, statsWrap, listWrap, statusEl);
 
   const flashStatus = (text: string) => {
     statusEl.textContent = text;
@@ -249,6 +251,15 @@ export function mountJournalDrawer(_ctx: WidgetContext, body: HTMLElement) {
     addWrap.appendChild(form);
   };
 
+  const statCard = (label: string, value: string, tone: string) => {
+    const card = el("div", "kova-j-stat");
+    card.append(
+      el("span", "kova-j-stat-label", label),
+      el("span", `kova-j-stat-value${tone ? ` ${tone}` : ""}`, value),
+    );
+    return card;
+  };
+
   const renderList = () => {
     if (disposed) return;
     const allTrades = [...loadTrades()].sort((a, b) => new Date(b.closedAt).getTime() - new Date(a.closedAt).getTime());
@@ -260,9 +271,21 @@ export function mountJournalDrawer(_ctx: WidgetContext, body: HTMLElement) {
       );
     }
     if (!allTrades.length) {
+      statsWrap.hidden = true;
+      statsWrap.replaceChildren();
       listWrap.replaceChildren(el("p", "kova-empty-state kova-j-empty", "No trades logged yet — place a paper trade or add a manual entry"));
       return;
     }
+    const net = trades.reduce((sum, trade) => sum + (Number.isFinite(trade.pnl) ? trade.pnl : 0), 0);
+    const wins = trades.filter((trade) => trade.pnl > 0).length;
+    const losses = trades.filter((trade) => trade.pnl < 0).length;
+    const winRate = wins + losses > 0 ? Math.round((wins / (wins + losses)) * 100) : 0;
+    statsWrap.hidden = false;
+    statsWrap.replaceChildren(
+      statCard("Net P&L", signedMoney(net), net > 0 ? "is-up" : net < 0 ? "is-down" : ""),
+      statCard("Win rate", `${winRate}%`, winRate >= 50 ? "is-up" : ""),
+      statCard("Trades", String(trades.length), ""),
+    );
     if (!trades.length) {
       listWrap.replaceChildren(el("p", "kova-panel-empty", "No trades match this filter."));
       return;
@@ -278,12 +301,33 @@ export function mountJournalDrawer(_ctx: WidgetContext, body: HTMLElement) {
           el("span", `kova-side-badge ${trade.side === "LONG" ? "is-long" : "is-short"}`, trade.side),
         );
         const pnl = el("span", `kova-j-pnl ${trade.pnl > 0 ? "is-up" : trade.pnl < 0 ? "is-down" : ""}`, signedMoney(trade.pnl));
-        top.append(left, pnl);
+        const right = el("div", "kova-j-row-right");
+        const delBtn = el("button", "kova-j-del", "×");
+        delBtn.type = "button";
+        delBtn.title = `Delete ${trade.symbol} trade`;
+        delBtn.setAttribute("aria-label", `Delete ${trade.symbol} trade`);
+        delBtn.addEventListener("click", () => {
+          saveTrades(loadTrades().filter((item) => item.id !== trade.id));
+          emitJournalChanged();
+          renderList();
+        });
+        right.append(pnl, delBtn);
+        top.append(left, right);
 
+        const when = new Date(trade.closedAt);
+        const whenText = Number.isFinite(when.getTime())
+          ? when.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+          : "";
         const meta = el(
           "div",
           "kova-j-meta",
-          `${trade.size} @ ${formatPrice(trade.entryPrice)}${trade.exitPrice && trade.exitPrice !== trade.entryPrice ? ` → ${formatPrice(trade.exitPrice)}` : ""}${trade.setupTag ? ` · ${trade.setupTag}` : ""}`,
+          [
+            `${trade.size} @ ${formatPrice(trade.entryPrice)}${trade.exitPrice && trade.exitPrice !== trade.entryPrice ? ` → ${formatPrice(trade.exitPrice)}` : ""}`,
+            trade.setupTag,
+            whenText,
+          ]
+            .filter(Boolean)
+            .join(" · "),
         );
         const note = el("input", "kova-input kova-j-note");
         note.type = "text";
