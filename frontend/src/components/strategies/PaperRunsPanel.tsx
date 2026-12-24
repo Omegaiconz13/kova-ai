@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { Loader2, RefreshCw, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Layers, Loader2, RefreshCw, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   fetchSpotPrice,
@@ -46,39 +46,68 @@ export function PaperRunsPanel({ strategyId }: { strategyId?: string }) {
   const { t } = useTranslation();
   const allRuns = usePaperRuns();
   const runs = strategyId ? allRuns.filter((run) => run.strategyId === strategyId) : allRuns;
-  const unrealized = runs.reduce(
-    (sum, run) => sum + (run.status === "open" && run.mark ? run.mark.pnl : 0),
-    0,
-  );
+  const openRuns = runs.filter((run) => run.status === "open");
+  const unrealized = openRuns.reduce((sum, run) => sum + (run.mark ? run.mark.pnl : 0), 0);
+  const realized = runs
+    .filter((run) => run.status === "closed")
+    .reduce((sum, run) => sum + (run.realizedPnl ?? 0), 0);
 
   return (
-    <section className="rounded-xl border border-border bg-card p-4">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+    <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+      <header className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-sm font-semibold">{t("strategies.paperTitle")}</h2>
-          <p className="mt-1 max-w-2xl text-xs text-muted-foreground">
+          <h2 className="text-base font-semibold tracking-tight">{t("strategies.paperTitle")}</h2>
+          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
             {t("strategies.paperHint")}
           </p>
         </div>
         {runs.length > 0 ? (
-          <div className="text-end">
-            <div className="text-[11px] text-muted-foreground">
-              {t("strategies.unrealizedPnl")}
+          <dl className="grid shrink-0 grid-cols-3 gap-4">
+            <div>
+              <dt className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                {t("strategies.open")}
+              </dt>
+              <dd className="mt-0.5 font-mono text-sm tabular-nums">{openRuns.length}</dd>
             </div>
-            <div className={cn("font-mono text-sm", pnlClass(unrealized))}>
-              {money(unrealized)}
+            <div>
+              <dt className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                {t("strategies.unrealizedPnl")}
+              </dt>
+              <dd className={cn("mt-0.5 font-mono text-sm tabular-nums", pnlClass(unrealized))}>
+                {money(unrealized)}
+              </dd>
             </div>
-          </div>
+            <div>
+              <dt className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                {t("strategies.realizedPnl")}
+              </dt>
+              <dd className={cn("mt-0.5 font-mono text-sm tabular-nums", pnlClass(realized))}>
+                {money(realized)}
+              </dd>
+            </div>
+          </dl>
         ) : null}
       </header>
 
       {runs.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border p-8 text-center">
-          <p className="text-sm font-medium">{t("strategies.paperEmptyTitle")}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{t("strategies.paperEmpty")}</p>
+        <div className="mt-4 flex flex-col items-center rounded-xl border border-dashed border-border p-10 text-center">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-background">
+            <Layers className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          </span>
+          <p className="mt-3 text-sm font-medium">{t("strategies.paperEmptyTitle")}</p>
+          <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+            {t("strategies.paperEmpty")}
+          </p>
+          <Link
+            to="/strategies"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-3 py-1.5 text-xs font-medium text-[#38BDF8] transition-colors hover:border-[#38BDF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            {t("strategies.paperBrowse")}
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
         </div>
       ) : (
-        <div className="mt-3 grid gap-3">
+        <div className="mt-4 grid gap-3">
           {runs.map((run) => (
             <PaperRunCard key={run.id} run={run} />
           ))}
@@ -174,13 +203,13 @@ function PaperRunCard({ run }: { run: StrategyPaperRun }) {
   const pnl = open ? run.mark?.pnl : run.realizedPnl;
 
   return (
-    <article className="rounded-lg border border-border bg-background/60 p-3">
+    <article className="rounded-xl border border-border bg-background/60 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to={`/strategies/${run.strategyId}`}
-              className="truncate text-sm font-medium hover:text-primary"
+              className="truncate text-sm font-medium transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {run.strategyName}
             </Link>
@@ -205,11 +234,11 @@ function PaperRunCard({ run }: { run: StrategyPaperRun }) {
         <button
           type="button"
           onClick={() => removePaperRun(run.id)}
-          className="rounded-md border border-border p-1.5 text-muted-foreground hover:border-danger/50 hover:text-danger"
+          className="rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-danger/50 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           aria-label={t("strategies.deleteRun")}
           title={t("strategies.deleteRun")}
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
 
@@ -280,12 +309,12 @@ function PaperRunCard({ run }: { run: StrategyPaperRun }) {
             type="button"
             onClick={() => void updateMark()}
             disabled={busy != null || !validSpot}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs transition-colors hover:border-[#38BDF8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
           >
             {busy === "mark" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             {t("strategies.updateMark")}
           </button>
@@ -293,10 +322,10 @@ function PaperRunCard({ run }: { run: StrategyPaperRun }) {
             type="button"
             onClick={() => void useLivePrice()}
             disabled={busy != null}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs transition-colors hover:border-[#38BDF8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
           >
             {busy === "quote" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : null}
             {t("strategies.useLivePrice")}
           </button>
@@ -304,12 +333,12 @@ function PaperRunCard({ run }: { run: StrategyPaperRun }) {
             type="button"
             onClick={() => void closeRun()}
             disabled={busy != null || !validSpot}
-            className="ms-auto inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
+            className="ms-auto inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
           >
             {busy === "close" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             {t("strategies.closeRun")}
           </button>

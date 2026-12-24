@@ -10,6 +10,14 @@ import type {
 import type { SurfaceDiagnosticsRequest, SurfaceDiagnosticsResponse } from "@/lib/surfaceDiagnostics";
 import type { ChartAiDrawRequest, ChartAiDrawResponse } from "@/lib/chartAi";
 import type {
+  VaultCoverage,
+  VaultEngineResponse,
+  VaultSearchParams,
+  VaultSearchResponse,
+  VaultStrategyDetail,
+  VaultValidationResponse,
+} from "@/lib/vault";
+import type {
   DeskCatalog, DeskDebate, DeskDefinition, DeskEvidence, DeskPlan, DeskRoleLibrary, DeskRunSummary,
 } from "@/components/desk/types";
 
@@ -1221,6 +1229,49 @@ export const api = {
     }),
   alphaCompareStreamUrl: (jobId: string) =>
     withAuthTicket(`${BASE}/alpha/compare/${encodeURIComponent(jobId)}/stream`),
+
+  // Quant Trading Vault
+  getVaultCoverage: (signal?: AbortSignal) =>
+    request<VaultCoverage>("/vault/coverage", { signal }, METADATA_TIMEOUT_MS),
+  searchVault: (params: VaultSearchParams = {}, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (params.q) query.set("q", params.q);
+    if (params.language) query.set("language", params.language);
+    if (params.author) query.set("author", params.author);
+    if (params.indicator) query.set("indicator", params.indicator);
+    if (params.status) query.set("status", params.status);
+    if (params.reason_code) query.set("reason_code", params.reason_code);
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.offset !== undefined) query.set("offset", String(params.offset));
+    const qs = query.toString();
+    return request<VaultSearchResponse>(`/vault/strategies${qs ? `?${qs}` : ""}`, { signal });
+  },
+  getVaultStrategy: (strategyId: string, includeSource = true, signal?: AbortSignal) =>
+    request<VaultStrategyDetail>(
+      `/vault/strategies/${encodeURIComponent(strategyId)}?include_source=${includeSource}`,
+      { signal },
+    ),
+  materializeVaultStrategy: (strategyId: string, signal?: AbortSignal) =>
+    request<VaultEngineResponse>(
+      `/vault/strategies/${encodeURIComponent(strategyId)}/engine`,
+      { signal },
+      60_000,
+    ),
+  validateVaultStrategy: (
+    strategyId: string,
+    params: { bars?: number; seed?: number } = {},
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams();
+    if (params.bars !== undefined) query.set("bars", String(params.bars));
+    if (params.seed !== undefined) query.set("seed", String(params.seed));
+    const qs = query.toString();
+    return request<VaultValidationResponse>(
+      `/vault/strategies/${encodeURIComponent(strategyId)}/validate${qs ? `?${qs}` : ""}`,
+      { method: "POST", signal },
+      120_000,
+    );
+  },
 
   // Options Lab
   analyzeOptionsPayoff: (body: OptionsPayoffRequest, signal?: AbortSignal) =>

@@ -22,4 +22,8 @@ describe("Vite API proxy config", () => {
   it("proxies authentication endpoints", () => {
     expect(config).toContain('"/auth"');
   });
+
+  it("lets browser navigation to /vault reach the SPA while proxying the vault API", () => {
+    expect(config).toContain('"/vault": apiProxyWithHtmlFallback');
+  });
 });

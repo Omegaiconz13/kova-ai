@@ -8,9 +8,8 @@ import {
   type ChangeEvent,
   type KeyboardEvent,
 } from "react";
-import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ArrowUp, Loader2, Paperclip, Sparkles, X } from "lucide-react";
+import { ArrowUp, Loader2, Paperclip, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type LLMSettings } from "@/lib/api";
 import type { UploadedAttachment } from "@/lib/attachments";
@@ -277,9 +276,9 @@ export const StrategyComposer = forwardRef<StrategyComposerHandle, Props>(
                 aria-label={t("strategies.sendPrompt")}
                 title={t("strategies.sendPrompt")}
                 className={cn(
-                  "inline-flex h-9 w-9 items-center justify-center rounded-full transition-all",
+                  "inline-flex h-9 w-9 items-center justify-center rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   canSend
-                    ? "bg-[#D7D7DB] text-black hover:bg-white"
+                    ? "bg-primary text-primary-foreground hover:opacity-90"
                     : "bg-muted text-muted-foreground",
                 )}
               >
@@ -295,13 +294,6 @@ export const StrategyComposer = forwardRef<StrategyComposerHandle, Props>(
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground">
           <span>{t("strategies.promptHint")}</span>
-          <Link
-            to="/quant-lab?tab=factors"
-            className="inline-flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <Sparkles className="h-3 w-3" aria-hidden="true" />
-            {t("strategies.factorLibrary")}
-          </Link>
         </div>
       </div>
     );

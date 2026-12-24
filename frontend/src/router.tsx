@@ -113,6 +113,7 @@ export const router = createBrowserRouter([
       { path: "/agent", element: wrap(Agent) },
       { path: "/strategies", element: wrap(StrategiesPage) },
       { path: "/strategies/:strategyId", element: wrap(StrategyDetailPage) },
+      { path: "/vault", element: <RedirectWithQuery to="/strategies" tab="vault" /> },
       { path: "/accounts", element: wrap(AccountsPage) },
       { path: "/portfolio", element: <RedirectWithQuery to="/accounts" tab="portfolio" /> },
       { path: "/paper-trading", element: <RedirectWithQuery to="/accounts" tab="paper" /> },

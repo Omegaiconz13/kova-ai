@@ -17,6 +17,7 @@ const PROXY_PATHS = [
   "/shadow-reports",
   "/scheduled-runs",
   "/options",
+  "/vault",
 ];
 
 export default defineConfig(({ mode }) => {
@@ -54,6 +55,9 @@ export default defineConfig(({ mode }) => {
         // (/options/payoff, /options/chain) — same dual role as /correlation.
         // Overrides the plain PROXY_PATHS entry above.
         "/options": apiProxyWithHtmlFallback,
+        // /vault is both the SPA redirect route and the /vault/* API prefix.
+        // Browser navigation must reach index.html; API calls still proxy.
+        "/vault": apiProxyWithHtmlFallback,
         "^/alpha(?:/|$)": apiProxy,
         // Yahoo Finance chart proxy for delayed stock/FX watchlist quotes.
         "/yahoo-chart": {
