@@ -50,9 +50,13 @@ interface CustomDraft {
 
 type CustomStage = "testing" | "saving" | "activating" | null;
 
-export const CUSTOM_PROVIDER_PREFIX = "custom:";
-const CUSTOM_PREFIX = CUSTOM_PROVIDER_PREFIX;
+const CUSTOM_PREFIX = "custom:";
 const NEW_CUSTOM_VALUE = `${CUSTOM_PREFIX}new`;
+
+export interface ProviderSelection {
+  kind: "custom" | "builtin";
+  value: string;
+}
 
 function toForm(settings: LLMSettings): LLMFormState {
   return {
@@ -94,7 +98,7 @@ export function ModelsSettingsPanel({
   onSelectionChange,
 }: {
   refreshToken?: number;
-  onSelectionChange?: (selection: string) => void;
+  onSelectionChange?: (selection: ProviderSelection) => void;
 } = {}) {
   const { t } = useTranslation();
   const isDesktop = window.vibeDesktop?.isDesktop === true;
@@ -225,7 +229,10 @@ export function ModelsSettingsPanel({
   const isAddingCustom = selectedValue === NEW_CUSTOM_VALUE;
 
   useEffect(() => {
-    onSelectionChange?.(selectedValue);
+    onSelectionChange?.({
+      kind: selectedValue.startsWith(CUSTOM_PREFIX) ? "custom" : "builtin",
+      value: selectedValue,
+    });
   }, [onSelectionChange, selectedValue]);
 
   const currentSelectionRef = useRef(selectedValue);

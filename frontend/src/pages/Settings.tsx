@@ -8,8 +8,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { useInRouterContext, useLocation, useNavigate } from "react-router";
 import {
-  CUSTOM_PROVIDER_PREFIX,
   ModelsSettingsPanel,
+  type ProviderSelection,
 } from "@/components/settings/ModelsSettingsPanel";
 import { DataMarketsPanel } from "@/components/settings/DataMarketsPanel";
 import { ChannelSettings } from "@/components/settings/ChannelSettings";
@@ -41,7 +41,7 @@ interface SettingsViewProps {
 function SettingsView({ navigate, location }: SettingsViewProps) {
   const { t } = useTranslation();
   const [modelsRefreshToken, setModelsRefreshToken] = useState(0);
-  const [selectedProviderValue, setSelectedProviderValue] = useState("");
+  const [selectedProvider, setSelectedProvider] = useState<ProviderSelection | null>(null);
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (typeof window === "undefined") return "models";
     if (window.location.hash === "#history-storage") return "system";
@@ -155,9 +155,9 @@ function SettingsView({ navigate, location }: SettingsViewProps) {
               <div className="space-y-8">
                 <ModelsSettingsPanel
                   refreshToken={modelsRefreshToken}
-                  onSelectionChange={setSelectedProviderValue}
+                  onSelectionChange={setSelectedProvider}
                 />
-                {selectedProviderValue.startsWith(CUSTOM_PROVIDER_PREFIX) ? (
+                {selectedProvider?.kind === "custom" ? (
                   <CustomProviderManager onActivated={() => setModelsRefreshToken((value) => value + 1)} />
                 ) : null}
               </div>
