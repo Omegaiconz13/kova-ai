@@ -1102,3 +1102,94 @@ def test_footprint_reports_coverage_metadata(monkeypatch):
     assert five_min["timeframeSupported"] is True
     assert five_min["coveredBars"] == 1
     assert five_min["totalBars"] == 2
+
+
+def test_catalog_includes_etfs_commodities_and_full_forex():
+    svc = service.MarketFeedService()
+    items = svc.list_symbols("", limit=2000)
+    by_type: dict[str, list[str]] = {}
+    for item in items:
+        by_type.setdefault(item["type"], []).append(item["ticker"])
+    assert "SPY" in by_type["etf"] and "QQQ" in by_type["etf"]
+    assert "GOLD" in by_type["commodity"] and "WTI" in by_type["commodity"]
+    assert len(by_type["forex"]) >= 80
+    assert "EURHUF" in by_type["forex"] and "USDKES" in by_type["forex"]
+    assert equities.instrument_for("GOLD").asset_class == "commodity"
+    assert equities.instrument_for("SPY").asset_class == "etf"
+    assert equities._yahoo_symbol("GOLD") == "GC=F"
+    assert equities._yahoo_symbol("WTI") == "CL=F"
+    assert equities._yahoo_symbol("EURHUF") == "EURHUF=X"
+    etfs = svc.list_symbols("", limit=2000, asset_class="etf")
+    assert etfs and all(item["type"] == "etf" for item in etfs)
+
+
+def test_news_uses_rss_for_crypto_and_yahoo_for_other_assets(monkeypatch):
+    svc = service.MarketFeedService()
+    rss_calls: list[str] = []
+
+    def fake_rss(url: str, limit: int):
+        rss_calls.append(url)
+        return [{
+            "title": "Bitcoin rallies",
+            "publisher": "CoinDesk",
+            "link": "https://example.com/btc",
+            "publishedAt": 1700000000000,
+            "summary": None,
+        }]
+
+    monkeypatch.setattr(service, "_rss_news", fake_rss)
+    crypto_news = svc.get_news("BTCUSDT", limit=5)
+    assert crypto_news["ok"] is True and crypto_news["source"] == "google-news"
+    assert crypto_news["items"][0]["title"] == "Bitcoin rallies"
+    assert "bitcoin" in rss_calls[0].lower()
+
+    yahoo_calls: list[str] = []
+
+    def fake_yahoo(query: str, limit: int):
+        yahoo_calls.append(query)
+        return [{
+            "title": "Gold steady",
+            "publisher": "Reuters",
+            "link": "https://example.com/gold",
+            "providerPublishTime": 1700000000,
+            "summary": "s",
+        }]
+
+    monkeypatch.setattr(svc, "_yahoo_news", fake_yahoo)
+    gold_news = svc.get_news("GOLD", limit=5)
+    assert gold_news["source"] == "yahoo"
+    assert yahoo_calls == ["GC=F"]
+    assert gold_news["items"][0]["title"] == "Gold steady"
+
+
+def test_calendar_normalizes_and_filters_events(monkeypatch):
+    import requests
+
+    svc = service.MarketFeedService()
+    calls: list[str] = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [
+                {"title": "CPI y/y", "country": "USD", "date": "2026-12-24T08:30:00-05:00", "impact": "High", "forecast": "2.6%", "previous": "2.7%"},
+                {"title": "Retail Sales", "country": "EUR", "date": "2026-12-23T05:00:00-05:00", "impact": "Medium", "forecast": "0.2%", "previous": "0.1%"},
+                {"title": "", "country": "USD", "date": "2026-12-24T09:00:00-05:00", "impact": "Low"},
+            ]
+
+    def fake_get(url: str, **kwargs):
+        calls.append(url)
+        return FakeResponse()
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    payload = svc.get_calendar()
+    assert payload["ok"] is True and payload["source"] == "forexfactory"
+    assert [event["title"] for event in payload["events"]] == ["Retail Sales", "CPI y/y"]
+    assert payload["events"][1]["currency"] == "USD"
+    high = svc.get_calendar(impact="high")
+    assert [event["title"] for event in high["events"]] == ["CPI y/y"]
+    usd = svc.get_calendar(currency="usd")
+    assert [event["title"] for event in usd["events"]] == ["CPI y/y"]
+    assert len(calls) == 1

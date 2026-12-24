@@ -106,6 +106,31 @@ def _build_catalog() -> list[dict[str, Any]]:
     for ticker, name, exch in us:
         items.append(_catalog_item(ticker, name, exchange=exch, prefix=exch, logo_key=ticker))
 
+    etfs = [
+        ("SPY", "SPDR S&P 500 ETF Trust", "NYSEARCA"), ("QQQ", "Invesco QQQ Trust", "NASDAQ"),
+        ("DIA", "SPDR Dow Jones Industrial Average ETF", "NYSEARCA"), ("IWM", "iShares Russell 2000 ETF", "NYSEARCA"),
+        ("VOO", "Vanguard S&P 500 ETF", "NYSEARCA"), ("VTI", "Vanguard Total Stock Market ETF", "NYSEARCA"),
+        ("VEA", "Vanguard FTSE Developed Markets ETF", "NYSEARCA"), ("VWO", "Vanguard FTSE Emerging Markets ETF", "NYSEARCA"),
+        ("BND", "Vanguard Total Bond Market ETF", "NASDAQ"), ("TLT", "iShares 20+ Year Treasury Bond ETF", "NASDAQ"),
+        ("HYG", "iShares iBoxx High Yield Corporate Bond ETF", "NYSEARCA"), ("LQD", "iShares iBoxx Investment Grade Corporate Bond ETF", "NYSEARCA"),
+        ("GLD", "SPDR Gold Shares", "NYSEARCA"), ("SLV", "iShares Silver Trust", "NYSEARCA"),
+        ("USO", "United States Oil Fund", "NYSEARCA"), ("UNG", "United States Natural Gas Fund", "NYSEARCA"),
+        ("XLF", "Financial Select Sector SPDR Fund", "NYSEARCA"), ("XLK", "Technology Select Sector SPDR Fund", "NYSEARCA"),
+        ("XLE", "Energy Select Sector SPDR Fund", "NYSEARCA"), ("XLV", "Health Care Select Sector SPDR Fund", "NYSEARCA"),
+        ("XLI", "Industrial Select Sector SPDR Fund", "NYSEARCA"), ("XLY", "Consumer Discretionary Select Sector SPDR Fund", "NYSEARCA"),
+        ("XLP", "Consumer Staples Select Sector SPDR Fund", "NYSEARCA"), ("XLU", "Utilities Select Sector SPDR Fund", "NYSEARCA"),
+        ("XLB", "Materials Select Sector SPDR Fund", "NYSEARCA"), ("XLRE", "Real Estate Select Sector SPDR Fund", "NYSEARCA"),
+        ("XLC", "Communication Services Select Sector SPDR Fund", "NYSEARCA"), ("ARKK", "ARK Innovation ETF", "NYSEARCA"),
+        ("SMH", "VanEck Semiconductor ETF", "NASDAQ"), ("SOXX", "iShares Semiconductor ETF", "NASDAQ"),
+        ("IBIT", "iShares Bitcoin Trust", "NASDAQ"), ("FBTC", "Fidelity Wise Origin Bitcoin Fund", "NYSEARCA"),
+        ("EEM", "iShares MSCI Emerging Markets ETF", "NYSEARCA"), ("EFA", "iShares MSCI EAFE ETF", "NYSEARCA"),
+        ("VNQ", "Vanguard Real Estate ETF", "NYSEARCA"), ("SCHD", "Schwab US Dividend Equity ETF", "NYSEARCA"),
+        ("JEPI", "JPMorgan Equity Premium Income ETF", "NYSEARCA"), ("TQQQ", "ProShares UltraPro QQQ", "NASDAQ"),
+        ("SQQQ", "ProShares UltraPro Short QQQ", "NASDAQ"), ("UVXY", "ProShares Ultra VIX Short-Term Futures ETF", "NYSEARCA"),
+    ]
+    for ticker, name, exch in etfs:
+        items.append(_catalog_item(ticker, name, asset_class="etf", exchange=exch, prefix=exch, market="us_equity", logo_key=ticker))
+
     indices = [
         ("^GSPC", "S&P 500", "NYSE", "America/New_York", "0930-1600", "USD"),
         ("^IXIC", "Nasdaq Composite", "NASDAQ", "America/New_York", "0930-1600", "USD"),
@@ -157,6 +182,22 @@ def _build_catalog() -> list[dict[str, Any]]:
     for ticker, name, exch, unit, ccy in futures:
         items.append(_catalog_item(ticker, name, asset_class="futures", exchange=exch, prefix=exch, timezone_name="America/Chicago", session="1700-1600", session_extended=None, currency=ccy, market="futures", contract_unit=unit, logo_key=ticker))
 
+    commodities = [
+        ("GOLD", "Gold Futures", "COMEX", 100.0), ("SILVER", "Silver Futures", "COMEX", 5000.0),
+        ("WTI", "WTI Crude Oil Futures", "NYMEX", 1000.0), ("BRENT", "Brent Crude Oil Futures", "NYMEX", 1000.0),
+        ("NATGAS", "Natural Gas Futures", "NYMEX", 10000.0), ("COPPER", "Copper Futures", "COMEX", 25000.0),
+        ("PLATINUM", "Platinum Futures", "NYMEX", 50.0), ("PALLADIUM", "Palladium Futures", "NYMEX", 100.0),
+        ("CORN", "Corn Futures", "CBOT", 5000.0), ("WHEAT", "Wheat Futures", "CBOT", 5000.0),
+        ("SOYBEAN", "Soybean Futures", "CBOT", 5000.0), ("COFFEE", "Coffee Futures", "ICE", 37500.0),
+        ("SUGAR", "Sugar Futures", "ICE", 112000.0), ("COTTON", "Cotton Futures", "ICE", 50000.0),
+        ("COCOA", "Cocoa Futures", "ICE", 10.0), ("ORANGE", "Orange Juice Futures", "ICE", 15000.0),
+        ("RICE", "Rough Rice Futures", "CBOT", 2000.0), ("OATS", "Oats Futures", "CBOT", 5000.0),
+        ("LUMBER", "Lumber Futures", "CME", 110.0), ("CATTLE", "Live Cattle Futures", "CME", 40000.0),
+        ("HOGS", "Lean Hogs Futures", "CME", 40000.0),
+    ]
+    for ticker, name, exch, unit in commodities:
+        items.append(_catalog_item(ticker, name, asset_class="commodity", exchange=exch, prefix=exch, timezone_name="America/Chicago", session="1700-1600", session_extended=None, currency="USD", market="commodity", contract_unit=unit, logo_key=ticker))
+
     fx = [
         ("EURUSD", "Euro / US Dollar"), ("GBPUSD", "British Pound / US Dollar"),
         ("USDJPY", "US Dollar / Japanese Yen"), ("AUDUSD", "Australian Dollar / US Dollar"),
@@ -169,6 +210,42 @@ def _build_catalog() -> list[dict[str, Any]]:
         ("USDTRY", "US Dollar / Turkish Lira"), ("USDBRL", "US Dollar / Brazilian Real"),
         ("USDKRW", "US Dollar / South Korean Won"), ("USDSEK", "US Dollar / Swedish Krona"),
         ("USDNOK", "US Dollar / Norwegian Krone"), ("USDPLN", "US Dollar / Polish Zloty"),
+        ("EURCHF", "Euro / Swiss Franc"), ("EURAUD", "Euro / Australian Dollar"),
+        ("EURCAD", "Euro / Canadian Dollar"), ("EURNZD", "Euro / New Zealand Dollar"),
+        ("EURSEK", "Euro / Swedish Krona"), ("EURNOK", "Euro / Norwegian Krone"),
+        ("EURPLN", "Euro / Polish Zloty"), ("EURHUF", "Euro / Hungarian Forint"),
+        ("EURCZK", "Euro / Czech Koruna"), ("EURTRY", "Euro / Turkish Lira"),
+        ("EURZAR", "Euro / South African Rand"), ("EURDKK", "Euro / Danish Krone"),
+        ("EURBGN", "Euro / Bulgarian Lev"), ("EURILS", "Euro / Israeli Shekel"),
+        ("GBPCHF", "British Pound / Swiss Franc"), ("GBPAUD", "British Pound / Australian Dollar"),
+        ("GBPCAD", "British Pound / Canadian Dollar"), ("GBPNZD", "British Pound / New Zealand Dollar"),
+        ("GBPSGD", "British Pound / Singapore Dollar"), ("GBPHKD", "British Pound / Hong Kong Dollar"),
+        ("GBPMXN", "British Pound / Mexican Peso"), ("GBPZAR", "British Pound / South African Rand"),
+        ("GBPTRY", "British Pound / Turkish Lira"), ("GBPDKK", "British Pound / Danish Krone"),
+        ("GBPSEK", "British Pound / Swedish Krona"), ("GBPNOK", "British Pound / Norwegian Krone"),
+        ("GBPPLN", "British Pound / Polish Zloty"),
+        ("AUDJPY", "Australian Dollar / Japanese Yen"), ("AUDCAD", "Australian Dollar / Canadian Dollar"),
+        ("AUDCHF", "Australian Dollar / Swiss Franc"), ("AUDNZD", "Australian Dollar / New Zealand Dollar"),
+        ("AUDSGD", "Australian Dollar / Singapore Dollar"), ("AUDHKD", "Australian Dollar / Hong Kong Dollar"),
+        ("CADJPY", "Canadian Dollar / Japanese Yen"), ("CADCHF", "Canadian Dollar / Swiss Franc"),
+        ("CADHKD", "Canadian Dollar / Hong Kong Dollar"), ("CADMXN", "Canadian Dollar / Mexican Peso"),
+        ("CHFJPY", "Swiss Franc / Japanese Yen"), ("CHFHKD", "Swiss Franc / Hong Kong Dollar"),
+        ("CHFSGD", "Swiss Franc / Singapore Dollar"), ("CHFZAR", "Swiss Franc / South African Rand"),
+        ("NZDJPY", "New Zealand Dollar / Japanese Yen"), ("NZDCAD", "New Zealand Dollar / Canadian Dollar"),
+        ("NZDCHF", "New Zealand Dollar / Swiss Franc"), ("NZDSGD", "New Zealand Dollar / Singapore Dollar"),
+        ("NZDHKD", "New Zealand Dollar / Hong Kong Dollar"),
+        ("USDHUF", "US Dollar / Hungarian Forint"), ("USDCZK", "US Dollar / Czech Koruna"),
+        ("USDTHB", "US Dollar / Thai Baht"), ("USDIDR", "US Dollar / Indonesian Rupiah"),
+        ("USDPHP", "US Dollar / Philippine Peso"), ("USDMYR", "US Dollar / Malaysian Ringgit"),
+        ("USDCLP", "US Dollar / Chilean Peso"), ("USDCOP", "US Dollar / Colombian Peso"),
+        ("USDPEN", "US Dollar / Peruvian Sol"), ("USDRON", "US Dollar / Romanian Leu"),
+        ("USDBGN", "US Dollar / Bulgarian Lev"), ("USDILS", "US Dollar / Israeli Shekel"),
+        ("USDTWD", "US Dollar / Taiwan Dollar"), ("USDSAR", "US Dollar / Saudi Riyal"),
+        ("USDAED", "US Dollar / UAE Dirham"), ("USDQAR", "US Dollar / Qatari Riyal"),
+        ("USDKWD", "US Dollar / Kuwaiti Dinar"), ("USDDKK", "US Dollar / Danish Krone"),
+        ("USDARS", "US Dollar / Argentine Peso"), ("USDNGN", "US Dollar / Nigerian Naira"),
+        ("USDKES", "US Dollar / Kenyan Shilling"), ("USDEGP", "US Dollar / Egyptian Pound"),
+        ("USDPKR", "US Dollar / Pakistani Rupee"),
     ]
     for ticker, name in fx:
         items.append(_catalog_item(ticker, name, asset_class="forex", exchange="FX", prefix="FX", timezone_name="UTC", session="24x7", session_extended=None, currency="USD", market="forex", volume=False, pricescale=100000, mintick=0.00001, logo_key=ticker))
@@ -236,6 +313,8 @@ CATALOG_BY_SYMBOL: dict[str, dict[str, Any]] = {item["symbol"].upper(): item for
 _CURRENCIES = {
     "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD", "CNY", "CNH", "HKD",
     "SGD", "ZAR", "MXN", "INR", "TRY", "BRL", "KRW", "SEK", "NOK", "PLN", "TWD",
+    "HUF", "CZK", "DKK", "BGN", "ILS", "RON", "THB", "IDR", "PHP", "MYR", "CLP",
+    "COP", "PEN", "SAR", "AED", "QAR", "KWD", "ARS", "NGN", "KES", "EGP", "PKR",
 }
 
 
@@ -280,6 +359,15 @@ def _is_fx(symbol: str) -> bool:
 def _is_metal(symbol: str) -> bool:
     return symbol in {"XAUUSD", "XAGUSD"}
 
+_COMMODITY_YAHOO: dict[str, str] = {
+    "GOLD": "GC=F", "SILVER": "SI=F", "WTI": "CL=F", "BRENT": "BZ=F",
+    "NATGAS": "NG=F", "COPPER": "HG=F", "PLATINUM": "PL=F", "PALLADIUM": "PA=F",
+    "CORN": "ZC=F", "WHEAT": "ZW=F", "SOYBEAN": "ZS=F", "COFFEE": "KC=F",
+    "SUGAR": "SB=F", "COTTON": "CT=F", "COCOA": "CC=F", "ORANGE": "OJ=F",
+    "RICE": "ZR=F", "OATS": "ZO=F", "LUMBER": "LBS=F", "CATTLE": "LE=F",
+    "HOGS": "HE=F",
+}
+
 
 def _is_futures(symbol: str) -> bool:
     return symbol.endswith("=F")
@@ -293,6 +381,8 @@ def _infer_instrument(symbol: str) -> dict[str, Any]:
     if _is_metal(symbol):
         name = "Gold Futures" if symbol == "XAUUSD" else "Silver Futures"
         return _catalog_item(symbol, name, asset_class="futures", exchange="COMEX", prefix="COMEX", timezone_name="America/Chicago", session="1700-1600", session_extended=None, currency="USD", market="futures", contract_unit=100.0 if symbol == "XAUUSD" else 5000.0, logo_key=symbol)
+    if symbol in _COMMODITY_YAHOO:
+        return _catalog_item(symbol, symbol.title(), asset_class="commodity", exchange="COMEX", prefix="COMEX", timezone_name="America/Chicago", session="1700-1600", session_extended=None, currency="USD", market="commodity", logo_key=symbol)
     if _is_fx(symbol):
         return _catalog_item(symbol, f"{symbol[:3]} / {symbol[3:6]}" if len(symbol) == 6 else symbol, asset_class="forex", exchange="FX", prefix="FX", timezone_name="UTC", session="24x7", session_extended=None, currency="USD", market="forex", volume=False, pricescale=100000, mintick=0.00001)
     if _is_futures(symbol):
@@ -344,6 +434,8 @@ def instrument_for(raw: str) -> Instrument:
 def _yahoo_symbol(symbol: str) -> str:
     if symbol in {"XAUUSD", "XAGUSD"}:
         return "GC=F" if symbol == "XAUUSD" else "SI=F"
+    if symbol in _COMMODITY_YAHOO:
+        return _COMMODITY_YAHOO[symbol]
     if _is_fx(symbol) and not symbol.endswith("=X"):
         return f"{symbol}=X"
     if symbol.endswith("=X") or symbol.endswith("=F") or symbol.startswith("^"):
