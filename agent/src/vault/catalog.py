@@ -132,12 +132,18 @@ def build_coverage_file(
     return payload
 
 
+@lru_cache(maxsize=4)
+def _load_coverage_cached(path_str: str, mtime_ns: int) -> dict[str, Any]:
+    del mtime_ns
+    return _read_gzip_json(Path(path_str))
+
+
 def load_coverage(path: str | Path | None = None) -> dict[str, Any]:
     """Load the coverage file, returning an empty mapping when absent."""
     target = Path(path) if path is not None else DEFAULT_COVERAGE_PATH
     if not target.is_file():
         return {"schema_version": CATALOG_SCHEMA_VERSION, "summary": {}, "results": {}}
-    return _read_gzip_json(target)
+    return _load_coverage_cached(str(target), target.stat().st_mtime_ns)
 
 
 @lru_cache(maxsize=4)
@@ -354,6 +360,7 @@ class VaultCatalog:
         return {"total": total, "count": len(items), "offset": offset, "items": items}
 
 
+@lru_cache(maxsize=1)
 def get_catalog() -> VaultCatalog:
-    """Return a fresh catalog facade over the committed data files."""
+    """Return the shared read-only catalog facade over the committed data files."""
     return VaultCatalog()
