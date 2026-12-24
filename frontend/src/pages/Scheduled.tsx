@@ -1,7 +1,7 @@
 import { TaskInbox } from "./TaskInbox";
 import { AutomationPanel, ResearchControls } from "./AutomationPanel";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useInRouterContext } from "react-router";
+import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { CalendarClock, FolderKanban, Loader2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -95,7 +95,6 @@ function StatusPill({ label, tone }: { label: string; tone: "success" | "danger"
 
 export function Scheduled() {
   const { t, i18n } = useTranslation();
-  const inRouter = useInRouterContext();
   const locale = i18n.language;
 
   const [runs, setRuns] = useState<ScheduledRun[]>([]);
@@ -633,15 +632,9 @@ export function Scheduled() {
               <p className="text-xs text-danger">{t("scheduled.deliveryChannelsLoadFailed")}</p>
             ) : configuredDeliveryChannels.length === 0 && !deliveryChannel ? (
               <p className={hintClass}>
-                {inRouter ? (
-                  <Link to="/settings?tab=channels" className="text-primary underline underline-offset-2">
-                    {t("scheduled.deliveryNoChannels")}
-                  </Link>
-                ) : (
-                  <a href="/settings?tab=channels" className="text-primary underline underline-offset-2">
-                    {t("scheduled.deliveryNoChannels")}
-                  </a>
-                )}
+                <Link to="/settings?tab=channels" className="text-primary underline underline-offset-2">
+                  {t("scheduled.deliveryNoChannels")}
+                </Link>
               </p>
             ) : (
               <p className={hintClass}>{t("scheduled.deliveryHint")}</p>

@@ -276,7 +276,7 @@ describe("Settings IM channels panel", () => {
   });
 
   it("renders child settings sections with the full api module shape", async () => {
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
 
     expect(await screen.findByText(/MiB used/)).toBeInTheDocument();
     expect(screen.queryByText("Custom OpenAI-compatible providers")).not.toBeInTheDocument();
@@ -284,7 +284,7 @@ describe("Settings IM channels panel", () => {
   });
 
   it("shows the custom provider manager only when a custom provider option is selected", async () => {
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
     const providerSelect = await screen.findByDisplayValue("OpenRouter");
 
     expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
@@ -298,7 +298,7 @@ describe("Settings IM channels panel", () => {
   });
 
   it("keeps the backend env path out of the models and data panels", async () => {
-    render(<Settings />);
+    render(<MemoryRouter><Settings /></MemoryRouter>);
     await screen.findByText("LLM Settings");
 
     expect(screen.getByText("Settings saved")).toBeInTheDocument();
