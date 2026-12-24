@@ -393,7 +393,8 @@ def compute_correlation_analysis(
         exit_threshold: Density closing the episode.
 
     Returns:
-        Matrix, optional regime, coverage and independent errors.
+        Matrix with its aligned daily-return series, optional regime, coverage
+        and independent errors.
     """
     from datetime import datetime, timedelta
     from backtest.regime import _aligned_returns, compute_regime_timeline
@@ -419,7 +420,21 @@ def compute_correlation_analysis(
     try:
         aligned = _aligned_returns(frames).iloc[-days:]
         labels, matrix = _rolling_correlation_matrix(frames, days, method)
-        output["correlation"] = {"labels": labels, "matrix": matrix, "window": days, "method": method}
+        # The aligned return series behind the matrix lets the client draw
+        # rolling correlation and return scatter for any pair without a second
+        # fetch. Columns are sorted like ``labels``; rows are the same trailing
+        # window the matrix used.
+        output["correlation"] = {
+            "labels": labels,
+            "matrix": matrix,
+            "window": days,
+            "method": method,
+            "dates": [date.strftime("%Y-%m-%d") for date in aligned.index],
+            "returns": {
+                label: [round(float(value), 6) for value in aligned[label].to_numpy()]
+                for label in labels
+            },
+        }
         output["coverage"].update({"observations": len(aligned), "first_date": aligned.index[0].strftime("%Y-%m-%d"), "last_date": aligned.index[-1].strftime("%Y-%m-%d")})
     except ValueError as exc:
         output["errors"]["correlation"] = str(exc)
