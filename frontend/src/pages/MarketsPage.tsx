@@ -64,7 +64,7 @@ import {
 } from "@/lib/velaKovaMarket";
 
 /* Palette: #000000 page · #0B0B0D surfaces · #141418 editor · #232329 borders
-   #F5F5F7 text · #8E8E95 muted · #E50914 CTA · #38BDF8 accent. */
+   #F5F5F7 text · #8E8E95 muted · #38BDF8 primary · #E50914 destructive · #F87171 loss text. */
 
 type SavedWorkspace = { id: string; name: string; savedAt: string; state: unknown };
 type ChartTab = { id: string; symbol: string; timeframe: string; state?: unknown };
@@ -1209,7 +1209,7 @@ export function MarketsPage() {
                       activeKovaStatus
                         ? activeKovaStatus.ok
                           ? "bg-[#22C55E]"
-                          : "bg-[#E50914]"
+                          : "bg-[#F87171]"
                         : "bg-[#38BDF8]"
                     }`}
                   />
@@ -1230,7 +1230,7 @@ export function MarketsPage() {
             {chartError && (
               <p
                 role="alert"
-                className="pointer-events-auto absolute left-3 top-14 z-40 max-w-[360px] rounded-md border border-[#E50914]/50 bg-[#0B0B0D] px-3 py-2 text-[11px] text-[#F5F5F7]"
+                className="pointer-events-auto absolute left-3 top-14 z-40 max-w-[360px] rounded-md border border-[#F87171]/50 bg-[#0B0B0D] px-3 py-2 text-[11px] text-[#F5F5F7]"
               >
                 {chartError}
               </p>
@@ -1380,7 +1380,7 @@ export function MarketsPage() {
                       <span
                         className={cn(
                           "block font-mono text-[11px] font-semibold tabular-nums",
-                          (replayAccount?.realizedPnl ?? 0) >= 0 ? "text-[#22C55E]" : "text-[#E50914]",
+                          (replayAccount?.realizedPnl ?? 0) >= 0 ? "text-[#22C55E]" : "text-[#F87171]",
                         )}
                       >
                         {replayAccount ? `${replayAccount.realizedPnl >= 0 ? "+" : ""}${replayAccount.realizedPnl.toFixed(2)}` : "—"}
@@ -1397,11 +1397,11 @@ export function MarketsPage() {
                   {replayAccount?.position && (
                     <div className="mt-2 flex items-center justify-between gap-2 rounded border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-2 py-1.5 text-[10.5px]">
                       <span className="text-[#F5F5F7]">
-                        <span className={cn("font-semibold", replayAccount.position.side === "long" ? "text-[#22C55E]" : "text-[#E50914]")}>
+                        <span className={cn("font-semibold", replayAccount.position.side === "long" ? "text-[#22C55E]" : "text-[#F87171]")}>
                           {replayAccount.position.side === "long" ? "Long" : "Short"}
                         </span>{" "}
                         {replayAccount.position.qty} @ {formatPrice(replayAccount.position.entry)}
-                        <span className={cn("ms-1.5 font-mono tabular-nums", replayAccount.unrealizedPnl >= 0 ? "text-[#22C55E]" : "text-[#E50914]")}>
+                        <span className={cn("ms-1.5 font-mono tabular-nums", replayAccount.unrealizedPnl >= 0 ? "text-[#22C55E]" : "text-[#F87171]")}>
                           {replayAccount.unrealizedPnl >= 0 ? "+" : ""}
                           {replayAccount.unrealizedPnl.toFixed(2)}
                         </span>
@@ -1496,7 +1496,7 @@ export function MarketsPage() {
                     <button
                       type="button"
                       onClick={() => replayTrade("sell")}
-                      className="rounded-md bg-[#E50914] px-2 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#FF2230]"
+                      className="rounded-md bg-[#E50914] px-2 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#C90812]"
                     >
                       Sell / Short
                     </button>
@@ -1513,7 +1513,7 @@ export function MarketsPage() {
                           <button
                             type="button"
                             onClick={() => cancelReplayOrder(order.id)}
-                            className="text-[#8E8E95] hover:text-[#E50914]"
+                            className="text-[#8E8E95] hover:text-[#F87171]"
                           >
                             Cancel
                           </button>
@@ -1543,7 +1543,7 @@ export function MarketsPage() {
                         <span>Win rate: <strong className="text-[#F5F5F7]">{backtest.stats.winRate.toFixed(0)}%</strong></span>
                         <span>
                           Net P&amp;L:{" "}
-                          <strong className={backtest.stats.netPnl >= 0 ? "text-[#22C55E]" : "text-[#E50914]"}>
+                          <strong className={backtest.stats.netPnl >= 0 ? "text-[#22C55E]" : "text-[#F87171]"}>
                             {backtest.stats.netPnl >= 0 ? "+" : ""}
                             {backtest.stats.netPnl.toFixed(2)}
                           </strong>
@@ -1609,7 +1609,7 @@ export function MarketsPage() {
                       <button
                         type="button"
                         onClick={saveWorkspace}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#E50914] px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#FF2230]"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#38BDF8] px-2.5 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-[#7DD3FC]"
                       >
                         <Save className="h-3.5 w-3.5" aria-hidden="true" />
                         Save
@@ -1662,7 +1662,7 @@ export function MarketsPage() {
                               aria-label={`Delete ${entry.name}`}
                               title={`Delete ${entry.name}`}
                               onClick={() => deleteWorkspace(entry)}
-                              className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#E50914]/15 hover:text-[#E50914]"
+                              className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#F87171]/15 hover:text-[#F87171]"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -1763,7 +1763,7 @@ export function MarketsPage() {
                               aria-label={`Delete ${entry.name}`}
                               title={`Delete ${entry.name}`}
                               onClick={() => deleteTemplate(entry)}
-                              className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#E50914]/15 hover:text-[#E50914]"
+                              className="rounded p-1 text-[#8E8E95] transition-colors hover:bg-[#F87171]/15 hover:text-[#F87171]"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -1778,7 +1778,7 @@ export function MarketsPage() {
                     )}
 
                     {templateError && (
-                      <p role="alert" className="text-[11px] leading-relaxed text-[#E50914]">
+                      <p role="alert" className="text-[11px] leading-relaxed text-[#F87171]">
                         {templateError}
                       </p>
                     )}

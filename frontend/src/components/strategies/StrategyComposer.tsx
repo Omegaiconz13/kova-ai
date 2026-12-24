@@ -226,7 +226,7 @@ export const StrategyComposer = forwardRef<StrategyComposerHandle, Props>(
                     onClick={() =>
                       setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))
                     }
-                    className="transition-colors hover:text-destructive"
+                    className="transition-colors hover:text-danger"
                   >
                     <X className="h-3 w-3" />
                   </button>

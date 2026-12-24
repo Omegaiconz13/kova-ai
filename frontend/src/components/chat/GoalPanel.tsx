@@ -272,7 +272,7 @@ export const GoalPanel = memo(function GoalPanel({
             <button
               type="button"
               onClick={handleCancel}
-              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive"
+              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-danger/40 hover:text-danger"
             >
               <X className="h-3 w-3" />
               {t("agent.cancelGoal")}

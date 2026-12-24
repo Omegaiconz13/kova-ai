@@ -1411,7 +1411,7 @@ function ChartAiPanel() {
                 type="button"
                 disabled={!draft.trim()}
                 onClick={sendMessage}
-                className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md border border-[#E50914] bg-[#E50914] px-3 text-[12px] font-semibold text-white transition-colors hover:bg-[#FF2230] disabled:cursor-not-allowed disabled:border-[#3A1A1D] disabled:bg-[#2A1416] disabled:text-[#8E6A6D]"
+                className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md border border-[#38BDF8] bg-[#38BDF8] px-3 text-[12px] font-semibold text-black transition-colors hover:bg-[#7DD3FC] disabled:cursor-not-allowed disabled:border-[#232329] disabled:bg-[#141418] disabled:text-[#5E5E66]"
                 aria-label="Send message"
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />

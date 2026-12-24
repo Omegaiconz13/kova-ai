@@ -361,7 +361,7 @@ export function DataMarketsPanel() {
     return (
       <section className={cardClass}>
         <h2 id="data-source-settings" className={sectionHeadingClass}>{t("settings.dataSourceSettings")}</h2>
-        <p role="alert" className="mt-4 text-sm text-destructive">
+        <p role="alert" className="mt-4 text-sm text-danger">
           {loadError
             ? t(loadError.key, {
                 message: loadError.message ?? t("settings.unknownError", { defaultValue: "Unknown error" }),

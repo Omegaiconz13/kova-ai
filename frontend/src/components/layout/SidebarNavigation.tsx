@@ -100,13 +100,13 @@ export function SidebarNavigation({
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "pointer-events-none absolute inset-y-0 start-0 rounded-md bg-[#E50914]/[0.09]",
+                      "pointer-events-none absolute inset-y-0 start-0 rounded-md bg-primary/10",
                       isDrawer ? "w-full" : "w-11",
                     )}
                   />
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-2 start-0 w-0.5 rounded-full bg-[#E50914]"
+                    className="pointer-events-none absolute inset-y-2 start-0 w-0.5 rounded-full bg-primary"
                   />
                 </>
               ) : null}

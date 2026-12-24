@@ -172,7 +172,7 @@ function runTone(status: DeskRunStatus["status"]): string {
     case "completed":
       return "text-success";
     case "failed":
-      return "text-destructive";
+      return "text-danger";
     case "cancelled":
       return "text-muted-foreground";
     case "running":
@@ -332,7 +332,7 @@ export const DeskStatusCard = memo(function DeskStatusCard({ status: originalSta
             void api.cancelDeskRun(activeRunId).catch((error) => setResumeError(String(error)));
           }}>{t("agent.cancel")}</button>
         )}
-        {resumeError && <p role="alert" className="mt-2 text-xs text-destructive">{resumeError}</p>}
+        {resumeError && <p role="alert" className="mt-2 text-xs text-danger">{resumeError}</p>}
 
         <DeskDashboard
           agents={status.agents}

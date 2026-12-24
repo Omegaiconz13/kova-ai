@@ -87,7 +87,7 @@ export function SoftwareUpdateSettings() {
           </>
         ) : null}
         {installing ? <p>{t("updates.installing")}</p> : null}
-        {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+        {error ? <p role="alert" className="text-danger">{error}</p> : null}
       </div>
     </section>
   );

@@ -17,7 +17,7 @@ const fieldClass = "w-full rounded-lg border border-border bg-background px-3 py
 const labelClass = "text-[13px] font-medium text-foreground";
 const hintClass = "text-xs leading-relaxed text-muted-foreground";
 const secondaryButtonClass = "inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border px-4 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60";
-const primaryButtonClass = "inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-[#c90812] disabled:cursor-not-allowed disabled:opacity-60";
+const primaryButtonClass = "inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60";
 
 export function CustomProviderManager({ onActivated }: { onActivated?: () => void }) {
   const { t } = useTranslation();
@@ -195,7 +195,7 @@ export function CustomProviderManager({ onActivated }: { onActivated?: () => voi
       </div>
 
       {testPreview ? <div className="mt-4 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm text-success" role="status"><CheckCircle2 className="me-1 inline h-4 w-4" aria-hidden="true" />{t("customProviders.preview", {preview: testPreview})}</div> : null}
-      {testError ? <div className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{t("customProviders.error", {error: testError})}</div> : null}
+      {testError ? <div className="mt-4 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">{t("customProviders.error", {error: testError})}</div> : null}
       {testing && testElapsed >= 8 ? <div className="mt-4 rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground" role="status">{t("customProviders.waiting", {seconds: testElapsed})}</div> : null}
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => void testProvider()} disabled={testing || saving || !draft.base_url || !draft.model || !draft.api_key} className={secondaryButtonClass}>

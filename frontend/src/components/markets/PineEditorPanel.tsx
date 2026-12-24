@@ -591,7 +591,7 @@ export function PineEditorPanel({
           disabled={running}
           title="Run script on the active chart"
           aria-label="Run script"
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-[#E50914] px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#FF2230] disabled:opacity-60"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-[#38BDF8] px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-[#7DD3FC] disabled:opacity-60"
         >
           {running ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> : <Play className="h-3 w-3" aria-hidden="true" />}
           Run
@@ -603,7 +603,7 @@ export function PineEditorPanel({
             onClick={cancel}
             title="Cancel the running script"
             aria-label="Cancel script"
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-[#232329] bg-[#141418] px-2 text-[11px] font-semibold text-[#F5F5F7] transition-colors hover:border-[#E50914] hover:text-[#E50914]"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-[#232329] bg-[#141418] px-2 text-[11px] font-semibold text-[#F5F5F7] transition-colors hover:border-[#F87171] hover:text-[#F87171]"
           >
             <Square className="h-3 w-3" aria-hidden="true" />
             Cancel
@@ -656,7 +656,7 @@ export function PineEditorPanel({
             onClick={onClose}
             title="Close Pine editor"
             aria-label="Close the Pine Script editor"
-            className="inline-flex h-7 w-7 items-center justify-center rounded text-[#8E8E95] transition-colors hover:bg-[#E50914]/15 hover:text-[#E50914]"
+            className="inline-flex h-7 w-7 items-center justify-center rounded text-[#8E8E95] transition-colors hover:bg-[#F87171]/15 hover:text-[#F87171]"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -695,7 +695,7 @@ export function PineEditorPanel({
             onClick={confirmSave}
             disabled={!saveName.trim()}
             aria-label="Confirm save"
-            className="inline-flex h-7 items-center rounded-md bg-[#E50914] px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#FF2230] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-7 items-center rounded-md bg-[#38BDF8] px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-[#7DD3FC] disabled:cursor-not-allowed disabled:opacity-50"
           >
             Save
           </button>
@@ -773,7 +773,7 @@ export function PineEditorPanel({
                     className={cn(
                       "shrink-0 uppercase",
                       entry.kind === "error"
-                        ? "text-[#E50914]"
+                        ? "text-[#F87171]"
                         : entry.kind === "warning"
                           ? "text-[#F59E0B]"
                           : entry.kind === "run"
@@ -790,7 +790,7 @@ export function PineEditorPanel({
                         {entry.column != null ? `:${entry.column}` : ""}
                       </span>
                     )}
-                    <span className={cn(entry.kind === "error" ? "text-[#E50914]" : entry.kind === "warning" ? "text-[#F59E0B]" : "text-[#B8B8BF]")}>
+                    <span className={cn(entry.kind === "error" ? "text-[#F87171]" : entry.kind === "warning" ? "text-[#F59E0B]" : "text-[#B8B8BF]")}>
                       {entry.text}
                     </span>
                   </span>

@@ -223,7 +223,7 @@ export function PersonalStrategy() {
       )}
       {busy && <p role="status">{t("paper.working")}</p>}
       {error && (
-        <p role="alert" className="text-destructive">
+        <p role="alert" className="text-danger">
           {error}
         </p>
       )}

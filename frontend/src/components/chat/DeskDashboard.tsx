@@ -53,7 +53,7 @@ function statusTone(status: DeskAgentDisplayStatus): string {
     case "done":
       return "text-success";
     case "failed":
-      return "text-destructive";
+      return "text-danger";
     case "blocked":
       return "text-warning";
     case "retry":
@@ -225,7 +225,7 @@ function WideAgentRow({
       <div
         className={[
           "min-w-0 truncate text-[11px]",
-          agent.error ? "text-destructive" : "text-muted-foreground",
+          agent.error ? "text-danger" : "text-muted-foreground",
         ].join(" ")}
         role="cell"
         title={output}

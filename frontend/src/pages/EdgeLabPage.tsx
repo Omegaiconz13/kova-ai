@@ -38,7 +38,7 @@ const INPUT = "#141418";
 const BORDER = "#232329";
 const TEXT = "#F5F5F7";
 const MUTED = "#8E8E95";
-const RED = "#E50914";
+const RED = "#F87171";
 const BLUE = "#38BDF8";
 const GREEN = "#22C55E";
 const MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -426,8 +426,8 @@ export function EdgeStatsTab() {
               display: "inline-flex",
               alignItems: "center",
               gap: 6,
-              background: RED,
-              color: "#FFFFFF",
+              background: BLUE,
+              color: "#000000",
               border: "none",
               borderRadius: 6,
               padding: "6px 12px",
@@ -865,8 +865,8 @@ export function PropFirmTab() {
             alignItems: "center",
             justifyContent: "center",
             gap: 8,
-            background: RED,
-            color: "#FFFFFF",
+            background: BLUE,
+            color: "#000000",
             border: "none",
             borderRadius: 6,
             height: 36,

@@ -695,7 +695,7 @@ export function ChannelConfigPanel({
           <label className={labelClass} htmlFor={inputId}>
             {text.label}
             {field.required ? (
-              <span className="ms-1 text-destructive" aria-hidden="true">*</span>
+              <span className="ms-1 text-danger" aria-hidden="true">*</span>
             ) : null}
           </label>
           <select
@@ -729,7 +729,7 @@ export function ChannelConfigPanel({
         <label className={labelClass} htmlFor={inputId}>
           {text.label}
           {field.required ? (
-            <span className="ms-1 text-destructive" aria-hidden="true">*</span>
+            <span className="ms-1 text-danger" aria-hidden="true">*</span>
           ) : null}
         </label>
         <div className="relative">
@@ -818,13 +818,13 @@ export function ChannelConfigPanel({
       </div>
 
       {enableAnyway ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">
           <span className="min-w-0 flex-1">{error}</span>
           <button
             type="button"
             onClick={() => void setEnabled(true, { skipVerify: true })}
             disabled={toggling}
-            className="inline-flex shrink-0 items-center gap-2 rounded-md border border-destructive/40 px-3 py-1.5 text-sm transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex shrink-0 items-center gap-2 rounded-md border border-danger/40 px-3 py-1.5 text-sm transition hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {t("settings.channels.config.enableAnyway")}
           </button>
@@ -836,7 +836,7 @@ export function ChannelConfigPanel({
           <span className="w-full text-xs">{t("settings.channels.config.enableAnywayHint")}</span>
         </div>
       ) : error ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">
           <div>{error}</div>
           {errorDetail ? (
             <div className="mt-1 text-xs">

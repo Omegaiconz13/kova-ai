@@ -298,7 +298,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
           <span className="inline-flex items-center gap-1.5 rounded-md border border-info/30 bg-info/10 px-2 py-1 text-[11px] font-medium text-info">
             <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
             {t("desk.title")}
-            <button type="button" onClick={onCancelDesk} aria-label={t("desk.closeMode")} className="transition-colors hover:text-destructive">
+            <button type="button" onClick={onCancelDesk} aria-label={t("desk.closeMode")} className="transition-colors hover:text-danger">
               <X className="h-3 w-3" />
             </button>
           </span>
@@ -309,7 +309,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
           <span className="inline-flex items-center gap-1.5 rounded-md border border-info/30 bg-info/10 px-2 py-1 text-[11px] font-medium text-info">
             <Target className="h-3.5 w-3.5" strokeWidth={1.75} />
             {t("agent.newResearchGoal")}
-            <button type="button" onClick={onCancelGoal} className="transition-colors hover:text-destructive">
+            <button type="button" onClick={onCancelGoal} className="transition-colors hover:text-danger">
               <X className="h-3 w-3" />
             </button>
           </span>
@@ -327,7 +327,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
                 type="button"
                 aria-label={t("agent.removeAttachment", { filename: attachment.filename })}
                 onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                className="hover:text-destructive transition-colors"
+                className="hover:text-danger transition-colors"
               >
                 <X className="h-3 w-3" />
               </button>

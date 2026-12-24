@@ -19,7 +19,7 @@ const INPUT = "#141418";
 const BORDER = "#232329";
 const TEXT = "#F5F5F7";
 const MUTED = "#8E8E95";
-const RED = "#E50914";
+const RED = "#F87171";
 const BLUE = "#38BDF8";
 const GREEN = "#22C55E";
 const AMBER = "#F59E0B";
@@ -413,10 +413,10 @@ export function BrokerSyncModal({ onClose, onSynced }: Props) {
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 8,
-                  background: RED,
+                  background: BLUE,
                   border: "none",
                   borderRadius: 8,
-                  color: "#FFFFFF",
+                  color: "#000000",
                   padding: "9px 14px",
                   fontSize: 12,
                   fontWeight: 600,

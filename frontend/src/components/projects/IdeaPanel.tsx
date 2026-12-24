@@ -85,7 +85,7 @@ export function IdeaPanel({ ideaId, onClose, onChanged }: { ideaId: string; onCl
         </div>
         <button type="button" onClick={onClose} aria-label={t("projects.close")} className="rounded p-1 text-muted-foreground hover:bg-muted"><X className="h-4 w-4" aria-hidden /></button>
       </div>
-      {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{error}</p>}
       {notice && <p role="status" className="rounded-md border border-success/40 bg-success/10 p-2 text-sm">{notice}</p>}
       {!detail && !error && <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin" aria-hidden /></div>}
       {idea && detail && (

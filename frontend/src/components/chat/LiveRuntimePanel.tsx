@@ -48,7 +48,7 @@ function liveActionStyle(kind: string): { icon: typeof Activity; tone: string } 
     case "breach":
       return { icon: Ban, tone: "border-amber-500/40 bg-amber-500/5 text-amber-600 dark:text-amber-400" };
     case "halt_tripped":
-      return { icon: OctagonX, tone: "border-destructive/40 bg-destructive/5 text-destructive" };
+      return { icon: OctagonX, tone: "border-danger/40 bg-danger/5 text-danger" };
     case "mandate_committed":
     case "halt_cleared":
       return { icon: CheckCircle2, tone: "border-emerald-500/40 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400" };
@@ -81,7 +81,7 @@ export const LiveActionChip = memo(function LiveActionChip({ action }: { action:
           {action.remote_tool && (
             <span className="shrink-0 font-mono text-[10px] text-muted-foreground">· {action.remote_tool}</span>
           )}
-          {action.error && <span className="truncate text-destructive">· {action.error}</span>}
+          {action.error && <span className="truncate text-danger">· {action.error}</span>}
         </div>
       </div>
     </div>
@@ -282,7 +282,7 @@ export function LiveRuntimeControl() {
     <div className="flex items-center gap-2 border-t border-border/60 pt-2">
       {runtime.liveIsHalted ? (
         <>
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-destructive/10 px-2.5 py-1 text-xs font-medium text-destructive">
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-danger/10 px-2.5 py-1 text-xs font-medium text-danger">
             <OctagonX className="h-3 w-3" />
             {t("agent.connectorHalted")}
           </span>
@@ -304,7 +304,7 @@ export function LiveRuntimeControl() {
           type="button"
           onClick={runtime.haltLive}
           disabled={runtime.halting}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/5 px-2.5 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-danger/40 bg-danger/5 px-2.5 py-1 text-xs font-medium text-danger transition-colors hover:bg-danger/10 disabled:opacity-40"
           title={t("agent.haltConnectorTitle")}
         >
           {runtime.halting

@@ -625,7 +625,7 @@ export function ComposerMicButton({
       className={cn(
         "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40",
         listening
-          ? "bg-destructive/15 text-destructive"
+          ? "bg-danger/15 text-danger"
           : "text-muted-foreground hover:text-foreground",
       )}
     >
