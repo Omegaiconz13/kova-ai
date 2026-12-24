@@ -149,7 +149,11 @@ describe("Layout accessibility", () => {
     expect(title).toHaveClass("min-w-0", "truncate");
 
     const renameButton = screen.getByRole("button", { name: "Rename" });
-    expect(renameButton.parentElement).toHaveClass("group-focus-within:opacity-100");
+    expect(renameButton.parentElement).toHaveClass(
+      "opacity-100",
+      "[@media(hover:hover)]:opacity-0",
+      "[@media(hover:hover)]:group-focus-within:opacity-100",
+    );
     fireEvent.click(renameButton);
 
     expect(screen.getByRole("textbox", { name: `Rename: ${sessions[0].title}` })).toHaveClass(
