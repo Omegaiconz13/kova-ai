@@ -1337,12 +1337,15 @@ describe("symbol icons", () => {
     expect(lseIconUrl("NVDA")).toBe("/symbol-icons/nvda.svg");
     expect(lseIconUrl("lse:AAPL")).toBe("/symbol-icons/aapl.svg");
     expect(lseIconUrl("NASDAQ:TSLA")).toBe("/symbol-icons/tsla.svg");
-    expect(lseIconUrl("EURJPY")).toBe("/symbol-icons/forex.svg");
-    expect(lseIconUrl("GBPJPY")).toBe("/symbol-icons/forex.svg");
-    expect(lseIconUrl("ACME")).toBe("/symbol-icons/stock.svg");
-    expect(lseIconUrl("^GSPC")).toBe("/symbol-icons/stock.svg");
-    expect(lseIconUrl("GC=F")).toBe("/symbol-icons/stock.svg");
-    expect(lseIconUrl("0700.HK")).toBe("/symbol-icons/stock.svg");
+    expect(decodeURIComponent(lseIconUrl("EURJPY"))).toContain(">EUJP<");
+    expect(decodeURIComponent(lseIconUrl("GBPJPY"))).toContain(">GBJP<");
+    expect(decodeURIComponent(lseIconUrl("ACME"))).toContain(">ACME<");
+    expect(decodeURIComponent(lseIconUrl("^GSPC"))).toContain(">GSPC<");
+    expect(decodeURIComponent(lseIconUrl("GC=F"))).toContain(">GCF<");
+    expect(decodeURIComponent(lseIconUrl("0700.HK"))).toContain(">0700<");
+    for (const symbol of ["EURJPY", "ACME", "^GSPC", "GC=F", "0700.HK"]) {
+      expect(lseIconUrl(symbol).startsWith("data:image/svg+xml")).toBe(true);
+    }
     expect(lseIconUrl("BTCUSDT")).toBe("/symbol-icons/btc.svg");
     expect(lseIconUrl("BTC-USD")).toBe("/symbol-icons/btc.svg");
     expect(lseIconUrl("ETHUSD")).toBe("/symbol-icons/eth.svg");
@@ -1361,7 +1364,8 @@ describe("symbol icons", () => {
     expect(symbolIconUrl("EURUSD=X")).toBe("/symbol-icons/eurusd.svg");
     expect(symbolIconUrl("NVDA")).toBe("/symbol-icons/nvda.svg");
     expect(symbolIconUrl("XAUUSD")).toBe("/symbol-icons/xauusd.svg");
-    expect(symbolIconUrl("ACME")).toBe("/symbol-icons/stock.svg");
+    expect(decodeURIComponent(symbolIconUrl("ACME"))).toContain(">ACME<");
+    expect(symbolIconUrl("ACME").startsWith("data:image/svg+xml")).toBe(true);
   });
 
   it("escapes or strips markup from monogram labels", () => {
@@ -1374,7 +1378,12 @@ describe("symbol icons", () => {
     const decodedImg = decodeURIComponent(img);
     expect(decodedImg).not.toContain("<img");
     expect(decodedImg).not.toContain("onerror");
-    expect(symbolIconUrl("<svg onload=alert(1)>")).toBe("/symbol-icons/stock.svg");
+    const markup = symbolIconUrl("<svg onload=alert(1)>");
+    expect(markup.startsWith("data:image/svg+xml")).toBe(true);
+    const decodedMarkup = decodeURIComponent(markup);
+    expect(decodedMarkup).not.toContain("onload");
+    expect(decodedMarkup).not.toContain("alert(1)");
+    expect(decodedMarkup).toContain(">SVGO<");
   });
 });
 
@@ -1543,7 +1552,7 @@ describe("order book rail", () => {
     return { body, ctx, emit, setSymbol, panel };
   }
 
-  it("renders the top 10 levels with cumulative totals, reversed asks and a spread", async () => {
+  it("renders 12 levels with cumulative totals, reversed asks and a spread strip", async () => {
     const bids = Array.from({ length: 12 }, (_, index) => [100 - index, index + 1]);
     const asks = Array.from({ length: 12 }, (_, index) => [101 + index, index + 1]);
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
@@ -1559,21 +1568,51 @@ describe("order book rail", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { body, panel } = mount("BTCUSDT");
     panel.onOpen!();
-    await vi.waitFor(() => expect(body.querySelectorAll(".kova-ob-bids .kova-ob-row")).toHaveLength(10));
+    await vi.waitFor(() => expect(body.querySelectorAll(".kova-ob-bids .kova-ob-row")).toHaveLength(12));
     const bidRows = [...body.querySelectorAll(".kova-ob-bids .kova-ob-row")];
     expect(bidRows[0]!.querySelector(".kova-ob-price")?.textContent).toBe("100");
     expect(bidRows[0]!.querySelector(".kova-ob-total")?.textContent).toBe("1");
-    expect(bidRows[9]!.querySelector(".kova-ob-price")?.textContent).toBe("91");
-    expect(bidRows[9]!.querySelector(".kova-ob-total")?.textContent).toBe("55");
+    expect(bidRows[11]!.querySelector(".kova-ob-price")?.textContent).toBe("89");
+    expect(bidRows[11]!.querySelector(".kova-ob-total")?.textContent).toBe("78");
     const askRows = [...body.querySelectorAll(".kova-ob-asks .kova-ob-row")];
-    expect(askRows).toHaveLength(10);
-    expect(askRows[0]!.querySelector(".kova-ob-price")?.textContent).toBe("110");
-    expect(askRows[0]!.querySelector(".kova-ob-total")?.textContent).toBe("55");
-    expect(askRows[9]!.querySelector(".kova-ob-price")?.textContent).toBe("101");
-    expect(askRows[9]!.querySelector(".kova-ob-total")?.textContent).toBe("1");
-    expect(body.querySelector(".kova-ob-spread")?.textContent).toBe("Spread 1");
+    expect(askRows).toHaveLength(12);
+    expect(askRows[0]!.querySelector(".kova-ob-price")?.textContent).toBe("112");
+    expect(askRows[0]!.querySelector(".kova-ob-total")?.textContent).toBe("78");
+    expect(askRows[11]!.querySelector(".kova-ob-price")?.textContent).toBe("101");
+    expect(askRows[11]!.querySelector(".kova-ob-total")?.textContent).toBe("1");
+    const spreadText = body.querySelector(".kova-ob-spread")?.textContent ?? "";
+    expect(spreadText).toContain("Spread");
+    expect(spreadText).toContain("100.5");
+    expect(spreadText).toContain("1 · 0.995%");
+    expect(spreadText).toContain("Bids 50%");
     expect(body.querySelectorAll(".kova-trade-row")).toHaveLength(2);
     expect(body.querySelector(".kova-live-badge")?.textContent).toContain("Live");
+  });
+
+  it("keeps a nonzero price ladder for sub-cent tokens", async () => {
+    const bids = [
+      [0.000007, 1000],
+      [0.00000699, 2000],
+      [0.00000698, 3000],
+    ];
+    const asks = [
+      [0.00000701, 1500],
+      [0.00000702, 2500],
+    ];
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("/feed/depth")) return jsonResponse({ ok: true, bids, asks, sourceLabel: "Binance" });
+      return jsonResponse({ ok: true, trades: [{ price: 0.000007, size: 1000, side: "buy", time: 1_700_000_000_000 }] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { body, panel } = mount("PEPEUSDT");
+    panel.onOpen!();
+    await vi.waitFor(() => expect(body.querySelectorAll(".kova-ob-bids .kova-ob-row")).toHaveLength(3));
+    const prices = [...body.querySelectorAll(".kova-ob-price")].map((node) =>
+      Number((node.textContent ?? "").replace(/,/g, "")),
+    );
+    expect(prices).toHaveLength(5);
+    expect(prices.every((price) => price > 0)).toBe(true);
+    expect(new Set(prices).size).toBe(prices.length);
   });
 
   it("shows the explanatory empty state when switching to a non-crypto symbol", async () => {
@@ -1735,31 +1774,55 @@ describe("calendar rail", () => {
     vi.unstubAllGlobals();
   });
 
-  it("does not present sample events as live data until the user opts in", () => {
+  const mount = () => {
     const body = document.createElement("div");
     document.body.appendChild(body);
     const ctx = { chart: { on: vi.fn() }, setSymbol: vi.fn() } as unknown as WidgetContext;
     const panel = mountCalendar(ctx, body);
     panels.push(panel);
+    return { body, panel };
+  };
 
-    expect(body.querySelector(".kova-cal-count")?.textContent).toBe("Not connected");
-    expect(body.querySelector(".kova-cal-empty")?.textContent).toContain("Live economic calendar is not connected");
-    expect(body.querySelector(".kova-cal-sample-note")?.textContent).toContain("Live economic calendar is not connected");
-    expect(body.querySelectorAll(".kova-cal-row:not(.kova-cal-head)")).toHaveLength(0);
-
-    (body.querySelector('.kova-cal-day[data-offset="0"]') as HTMLButtonElement).click();
-    const toggle = body.querySelector(".kova-cal-sample-toggle") as HTMLButtonElement;
-    expect(toggle.textContent).toBe("Show sample events");
-    toggle.click();
-
-    expect(body.querySelector(".kova-cal-sample-note")?.textContent).toBe(
-      "Sample data — illustrative events, not live economic data.",
+  it("renders real feed events with impact and currency filters", async () => {
+    const now = new Date().toISOString();
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        ok: true,
+        week: "this",
+        source: "forexfactory",
+        sourceLabel: "Forex Factory",
+        events: [
+          { title: "CPI y/y", currency: "USD", date: now, impact: "High", forecast: "2.6%", previous: "2.7%", actual: "" },
+          { title: "Retail Sales", currency: "EUR", date: now, impact: "Low", forecast: "0.2%", previous: "0.1%", actual: "" },
+        ],
+      }),
     );
-    expect(body.querySelector(".kova-cal-count")?.textContent).toMatch(/sample events$/);
-    expect(body.querySelectorAll(".kova-cal-row:not(.kova-cal-head)").length).toBeGreaterThan(0);
+    vi.stubGlobal("fetch", fetchMock);
+    const { body } = mount();
+    await vi.waitFor(() => expect(body.querySelectorAll(".kova-cal-row:not(.kova-cal-head)")).toHaveLength(2));
+    expect(String(fetchMock.mock.calls[0]![0])).toBe("/api/markets/feed/calendar?week=this");
+    expect(body.querySelector(".kova-cal-source")?.textContent).toBe("Forex Factory");
+    expect(body.querySelector(".kova-cal-count")?.textContent).toBe("2 events");
+    expect([...body.querySelectorAll(".kova-cal-title")].map((node) => node.textContent)).toEqual([
+      "CPI y/y",
+      "Retail Sales",
+    ]);
 
-    toggle.click();
-    expect(body.querySelector(".kova-cal-count")?.textContent).toBe("Not connected");
+    (body.querySelector('.kova-cal-chip[data-impact="High"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(body.querySelectorAll(".kova-cal-row:not(.kova-cal-head)")).toHaveLength(1));
+    expect(body.querySelector(".kova-cal-title")?.textContent).toBe("CPI y/y");
+
+    (body.querySelector('.kova-cal-chip[data-impact="all"]') as HTMLButtonElement).click();
+    const select = body.querySelector(".kova-cal-ccy-select") as HTMLSelectElement;
+    select.value = "EUR";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(body.querySelector(".kova-cal-title")?.textContent).toBe("Retail Sales"));
+  });
+
+  it("shows an error state when the calendar feed fails", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ok: false, error: "calendar unavailable" })));
+    const { body } = mount();
+    await vi.waitFor(() => expect(body.querySelector(".kova-cal-empty")?.textContent).toContain("calendar unavailable"));
     expect(body.querySelectorAll(".kova-cal-row:not(.kova-cal-head)")).toHaveLength(0);
   });
 });

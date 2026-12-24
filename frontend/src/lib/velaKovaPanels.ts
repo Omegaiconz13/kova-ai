@@ -1,6 +1,6 @@
 /**
  * Registers Kova's contributed right-rail panels with Vela:
- *   Watchlist, Alerts, Order Panel, Order Book & Trades, Journal, Calendar
+ *   Watchlist, Alerts, Order Panel, Order Book, Journal, Calendar
  *   and the Pine Script editor.
  * All of them live in the same dock, so only one drawer can be open at a time
  * and every drawer sits to the left of the far-right icon strip.
@@ -43,7 +43,7 @@ export function registerKovaPanels(): void {
   registerSidePanel({
     id: "kova.watchlist",
     title: "Watchlist",
-    icon: "star",
+    icon: "kova-watchlist",
     order: 10,
     width: 380,
     resizable: true,
@@ -81,7 +81,7 @@ export function registerKovaPanels(): void {
 
   registerSidePanel({
     id: "kova.orderbook",
-    title: "Order Book & Trades",
+    title: "Order Book",
     icon: "kova-orderbook",
     order: 13,
     width: 300,
@@ -107,7 +107,7 @@ export function registerKovaPanels(): void {
 
   registerSidePanel({
     id: "kova.calendar",
-    title: "Economic Calendar",
+    title: "Calendar",
     icon: "kova-calendar",
     order: 15,
     width: 400,

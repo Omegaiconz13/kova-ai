@@ -1,7 +1,7 @@
 /**
  * News rail panel: follows the active chart symbol and lists recent headlines
- * from the unified feed. Equities and indices are wired; other asset classes
- * show the feed's explanatory note.
+ * from the unified feed (Yahoo Finance for equities, ETFs, FX, futures and
+ * commodities; Google News RSS with a Cointelegraph fallback for crypto).
  */
 
 import type { WidgetContext } from "@luxalgo/vela/plugin";
@@ -21,7 +21,14 @@ type NewsPayload = {
   symbol?: string;
   items?: NewsItem[];
   note?: string;
+  source?: string;
   error?: string;
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  yahoo: "Yahoo Finance",
+  "google-news": "Google News",
+  cointelegraph: "Cointelegraph",
 };
 
 function readActive(ctx: WidgetContext): string {
@@ -37,6 +44,11 @@ function formatWhen(value: number | null | undefined): string {
   const ms = value > 1e12 ? value : value * 1000;
   const date = new Date(ms);
   if (!Number.isFinite(date.getTime())) return "";
+  const delta = Date.now() - ms;
+  if (delta >= 0 && delta < 60_000) return "just now";
+  if (delta >= 0 && delta < 3_600_000) return `${Math.floor(delta / 60_000)}m ago`;
+  if (delta >= 0 && delta < 86_400_000) return `${Math.floor(delta / 3_600_000)}h ago`;
+  if (delta >= 0 && delta < 7 * 86_400_000) return `${Math.floor(delta / 86_400_000)}d ago`;
   return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
@@ -52,12 +64,13 @@ export function mountNews(ctx: WidgetContext, body: HTMLElement) {
   const toolbar = el("div", "kova-news-toolbar");
   const title = el("span", "kova-news-title", "News");
   const symbolLabel = el("span", "kova-news-symbol", "");
+  const sourceEl = el("span", "kova-news-source", "");
   const refreshBtn = el("button", "kova-hdr-btn", "↻");
   refreshBtn.type = "button";
   refreshBtn.title = "Refresh news";
   refreshBtn.setAttribute("aria-label", "Refresh news");
   refreshBtn.addEventListener("click", () => void load(true));
-  toolbar.append(title, symbolLabel, refreshBtn);
+  toolbar.append(title, symbolLabel, sourceEl, refreshBtn);
 
   const statusEl = el("p", "kova-panel-note kova-news-status", "Loading headlines…");
   const listWrap = el("div", "kova-news-list");
@@ -65,6 +78,9 @@ export function mountNews(ctx: WidgetContext, body: HTMLElement) {
 
   const render = (payload: NewsPayload) => {
     if (disposed) return;
+    const source = payload.source ? SOURCE_LABELS[payload.source] ?? payload.source : "";
+    sourceEl.textContent = source;
+    sourceEl.hidden = !source;
     const items = (payload.items ?? []).filter((item) => item && (item.title || item.link));
     if (!items.length) {
       const note = payload.note || "No recent headlines for this symbol.";
@@ -86,6 +102,10 @@ export function mountNews(ctx: WidgetContext, body: HTMLElement) {
           "kova-news-meta",
           [item.publisher, formatWhen(item.publishedAt)].filter(Boolean).join(" · "),
         );
+        if (typeof item.publishedAt === "number" && item.publishedAt > 0) {
+          const ms = item.publishedAt > 1e12 ? item.publishedAt : item.publishedAt * 1000;
+          meta.title = new Date(ms).toLocaleString();
+        }
         row.append(headline, meta);
         if (item.summary) row.appendChild(el("p", "kova-news-summary", item.summary));
         return row;
@@ -113,6 +133,7 @@ export function mountNews(ctx: WidgetContext, body: HTMLElement) {
     symbolLabel.textContent = symbol;
     statusEl.hidden = false;
     statusEl.textContent = "Loading headlines…";
+    sourceEl.hidden = true;
     try {
       const payload = await fetchJsonWithTimeout<NewsPayload>(
         `/api/markets/feed/news?symbol=${encodeURIComponent(symbol)}&limit=20`,

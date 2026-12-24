@@ -10,7 +10,7 @@
 
 import { DataUnavailableError, type BarRange, type DataProvider, type OHLCV, type SymbolDescriptor, type SymbolInfo } from "@luxalgo/vela";
 import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
-import { SYMBOL_CATALOG, symbolMeta } from "@/lib/velaKovaMarket";
+import { SYMBOL_CATALOG, bareSymbol, symbolMeta } from "@/lib/velaKovaMarket";
 import { symbolIconUrl } from "@/lib/velaKovaIcons";
 
 export const KOVA_STATUS_EVENT = "kova:market-status";
@@ -32,6 +32,14 @@ export type KovaMarketStatus = {
 };
 
 let latestStatus: KovaMarketStatus | null = null;
+const lastPriceBySymbol = new Map<string, { price: number; at: number }>();
+
+/** Last traded price seen for a symbol (from loaded bars or live ticks). */
+export function getKovaLastPrice(symbol: string): number | null {
+  const bare = bareSymbol(symbol);
+  const entry = lastPriceBySymbol.get(bare);
+  return entry && Number.isFinite(entry.price) && entry.price > 0 ? entry.price : null;
+}
 
 export function getKovaStatus(): KovaMarketStatus | null {
   return latestStatus;
@@ -120,12 +128,13 @@ const FALLBACK_SYMBOLS: SymbolDescriptor[] = [
     ticker: entry.symbol,
     description: entry.name,
     type: entry.group === "forex" ? "forex" : entry.group === "commodities" ? "futures" : entry.group === "stocks" ? "stock" : "index",
-    ...(entry.group === "forex" ? { prefix: "FX" } : {}),
+    prefix: entry.group === "forex" ? "FX" : entry.group === "commodities" ? "COMEX" : "NASDAQ",
   })),
   ...["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "AVAXUSDT", "LINKUSDT", "LTCUSDT"].map((ticker) => ({
     ticker,
     description: `${ticker.replace(/USDT$/, "")} / TetherUS`,
     type: "crypto",
+    prefix: "",
   })),
 ];
 
@@ -257,7 +266,9 @@ export class KovaMarketProvider implements DataProvider {
             ticker,
             description: String(item.description ?? ticker),
             type: String(item.type ?? "stock"),
-            ...(typeof item.prefix === "string" && item.prefix ? { prefix: item.prefix } : {}),
+            // An explicit empty prefix keeps the provider name out of the chart
+            // legend ("BTCUSDT · 1h", not "BTCUSDT · KOVA · 1h").
+            prefix: typeof item.prefix === "string" ? item.prefix : "",
             ...(typeof item.market === "string" && item.market ? { market: item.market } : {}),
           });
         }
@@ -366,6 +377,16 @@ export class KovaMarketProvider implements DataProvider {
         return [];
       }
       const bars = toVelaBars(payload);
+      if (bars.length) {
+        const lastClose = bars[bars.length - 1]!.close;
+        if (Number.isFinite(lastClose) && lastClose > 0) {
+          const key = bareSymbol(symbol);
+          const historical = Number.isFinite(to) && to < Date.now() - 60_000;
+          if (!historical || !lastPriceBySymbol.has(key)) {
+            lastPriceBySymbol.set(key, { price: lastClose, at: Date.now() });
+          }
+        }
+      }
       if (!bars.length) {
         notifyKovaStatus({
           symbol,
@@ -416,6 +437,14 @@ export class KovaMarketProvider implements DataProvider {
     let pollTimer: number | null = null;
     let wsTimer: number | null = null;
 
+    const deliver = (bar: VelaBar | null) => {
+      if (!bar) return;
+      if (Number.isFinite(bar.close) && bar.close > 0) {
+        lastPriceBySymbol.set(bareSymbol(ticker), { price: bar.close, at: Date.now() });
+      }
+      onBar(bar);
+    };
+
     const startPoll = () => {
       if (stopped || pollTimer != null) return;
       const poll = async () => {
@@ -454,7 +483,7 @@ export class KovaMarketProvider implements DataProvider {
               if (!k) return;
               const closed = typeof k.x === "boolean" ? k.x : undefined;
               const bar = barFromParts(numeric(k.t), numeric(k.o), numeric(k.h), numeric(k.l), numeric(k.c), numeric(k.v), closed);
-              if (bar) onBar(bar);
+              deliver(bar);
             } catch {
               /* ignore malformed frame */
             }
@@ -472,7 +501,7 @@ export class KovaMarketProvider implements DataProvider {
               for (const item of message.data) {
                 const closed = typeof item.confirm === "boolean" ? item.confirm : undefined;
                 const bar = barFromParts(numeric(item.start), numeric(item.open), numeric(item.high), numeric(item.low), numeric(item.close), numeric(item.volume), closed);
-                if (bar) onBar(bar);
+                deliver(bar);
               }
             } catch {
               /* ignore malformed frame */
@@ -492,7 +521,7 @@ export class KovaMarketProvider implements DataProvider {
                 if (!Array.isArray(item) || item.length < 6) continue;
                 const closed = item.length > 8 ? item[8] === "1" : undefined;
                 const bar = barFromParts(numeric(item[0]), numeric(item[1]), numeric(item[2]), numeric(item[3]), numeric(item[4]), numeric(item[5]), closed);
-                if (bar) onBar(bar);
+                deliver(bar);
               }
             } catch {
               /* ignore malformed frame */
@@ -512,7 +541,7 @@ export class KovaMarketProvider implements DataProvider {
               const closeTime = numeric(d.T);
               const closed = closeTime > 0 ? closeTime <= Date.now() : undefined;
               const bar = barFromParts(numeric(d.t), numeric(d.o), numeric(d.h), numeric(d.l), numeric(d.c), numeric(d.v), closed);
-              if (bar) onBar(bar);
+              deliver(bar);
             } catch {
               /* ignore malformed frame */
             }

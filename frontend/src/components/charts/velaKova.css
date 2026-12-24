@@ -840,9 +840,11 @@
 .kova-vela.kova-vela .kova-fill-symbol { color: var(--k-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kova-vela.kova-vela .kova-fill-price { color: var(--k-muted); font-family: var(--k-mono); font-size: 9px; white-space: nowrap; }
 
-/* ── Order Book & Trades ───────────────────────────────────────────────── */
-.kova-vela.kova-vela .kova-ob-panel { gap: 6px; }
-.kova-vela.kova-vela .kova-ob-summary { padding-bottom: 5px; }
+/* ── Order Book ────────────────────────────────────────────────────────── */
+.kova-vela.kova-vela .kova-ob-panel { gap: 8px; }
+.kova-vela.kova-vela .kova-ob-summary { padding-bottom: 6px; }
+.kova-vela.kova-vela .kova-ob-symbol-wrap { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.kova-vela.kova-vela .kova-ob-source { color: var(--k-muted); font-size: 10px; }
 .kova-vela.kova-vela .kova-live-badge {
   display: inline-flex;
   align-items: center;
@@ -857,54 +859,94 @@
 .kova-vela.kova-vela .kova-live-badge.is-live { border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.1); color: var(--k-green); }
 .kova-vela.kova-vela .kova-live-badge.is-connecting { color: var(--k-muted); }
 .kova-vela.kova-vela .kova-live-badge.is-retry { border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.08); color: #f59e0b; }
-.kova-vela.kova-vela .kova-ob,
-.kova-vela.kova-vela .kova-ob-panel[data-hidden="true"] .kova-ob {
+.kova-vela.kova-vela .kova-ob-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kova-vela.kova-vela .kova-ob-group { display: inline-flex; align-items: center; gap: 5px; color: var(--k-muted); font-size: 10px; }
+.kova-vela.kova-vela .kova-ob-group-select { height: 24px; padding: 0 4px; font: 600 10px/1 var(--k-mono); }
+.kova-vela.kova-vela .kova-ob-depth-meta { color: var(--k-muted); font-size: 10px; }
+.kova-vela.kova-vela .kova-ob {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   font-family: var(--k-mono);
-  font-size: 10px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 .kova-vela.kova-vela .kova-ob[hidden],
 .kova-vela.kova-vela .kova-trades[hidden],
+.kova-vela.kova-vela .kova-ob-controls[hidden],
+.kova-vela.kova-vela .kova-ob-trades-head[hidden],
 .kova-vela.kova-vela .kova-ob-panel .kova-panel-section-title[hidden] { display: none; }
 .kova-vela.kova-vela .kova-ob-head,
 .kova-vela.kova-vela .kova-ob-row,
 .kova-vela.kova-vela .kova-trade-row {
   display: grid;
-  grid-template-columns: 1fr 0.8fr 0.9fr;
+  grid-template-columns: 1.1fr 0.9fr 0.9fr;
   gap: 6px;
-  padding: 2px 4px;
+  padding: 2px 5px;
   text-align: right;
 }
-.kova-vela.kova-vela .kova-ob-head { color: var(--k-muted); font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.08em; }
-.kova-vela.kova-vela .kova-ob-row { position: relative; overflow: hidden; border-radius: 3px; }
-.kova-vela.kova-vela .kova-ob-bar { position: absolute; inset-block: 0; inset-inline-end: 0; opacity: 0.14; pointer-events: none; }
-.kova-vela.kova-vela .kova-ob-row.is-up .kova-ob-bar { background: var(--k-green); }
-.kova-vela.kova-vela .kova-ob-row.is-down .kova-ob-bar { background: var(--k-red); }
+.kova-vela.kova-vela .kova-ob-head {
+  color: var(--k-muted);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding-bottom: 4px;
+}
+.kova-vela.kova-vela .kova-ob-row { position: relative; overflow: hidden; border-radius: 4px; padding: 3px 5px; }
+.kova-vela.kova-vela .kova-ob-row:hover { background: rgba(255, 255, 255, 0.04); }
+.kova-vela.kova-vela .kova-ob-bar {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  opacity: 0.16;
+  pointer-events: none;
+  transition: width 180ms ease;
+}
+.kova-vela.kova-vela .kova-ob-row.is-up .kova-ob-bar { background: linear-gradient(90deg, transparent, var(--k-green)); }
+.kova-vela.kova-vela .kova-ob-row.is-down .kova-ob-bar { background: linear-gradient(90deg, transparent, var(--k-red)); }
 .kova-vela.kova-vela .kova-ob-price,
 .kova-vela.kova-vela .kova-ob-qty,
-.kova-vela.kova-vela .kova-ob-total { position: relative; }
+.kova-vela.kova-vela .kova-ob-total { position: relative; z-index: 1; }
 .kova-vela.kova-vela .kova-ob-asks .kova-ob-price { color: var(--k-red); }
 .kova-vela.kova-vela .kova-ob-bids .kova-ob-price { color: var(--k-green); }
-.kova-vela.kova-vela .kova-ob-qty,
-.kova-vela.kova-vela .kova-ob-total { color: var(--k-text); }
+.kova-vela.kova-vela .kova-ob-qty { color: var(--k-text); }
+.kova-vela.kova-vela .kova-ob-total { color: var(--k-muted); }
 .kova-vela.kova-vela .kova-ob-spread {
-  margin: 2px 0;
-  padding: 4px;
-  border-block: 1px solid var(--k-border);
-  color: var(--k-muted);
-  font-size: 10px;
-  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 4px 0;
+  padding: 7px 8px;
+  border: 1px solid var(--k-border);
+  border-radius: 8px;
+  background: var(--k-card);
 }
+.kova-vela.kova-vela .kova-ob-spread-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.kova-vela.kova-vela .kova-ob-spread-label { color: var(--k-muted); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; }
+.kova-vela.kova-vela .kova-ob-mid { color: var(--k-text); font-family: var(--k-mono); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kova-vela.kova-vela .kova-ob-mid.is-up { color: var(--k-green); }
+.kova-vela.kova-vela .kova-ob-mid.is-down { color: var(--k-red); }
+.kova-vela.kova-vela .kova-ob-spread-pct { color: var(--k-muted); font-family: var(--k-mono); font-size: 9.5px; }
+.kova-vela.kova-vela .kova-ob-pressure { display: flex; height: 4px; border-radius: 999px; overflow: hidden; background: var(--k-input); }
+.kova-vela.kova-vela .kova-ob-pressure-bid { background: var(--k-green); }
+.kova-vela.kova-vela .kova-ob-pressure-ask { background: var(--k-red); }
+.kova-vela.kova-vela .kova-ob-pressure-meta { display: flex; justify-content: space-between; font-family: var(--k-mono); font-size: 9px; }
+.kova-vela.kova-vela .kova-ob-pressure-meta .is-up { color: var(--k-green); }
+.kova-vela.kova-vela .kova-ob-pressure-meta .is-down { color: var(--k-red); }
+.kova-vela.kova-vela .kova-ob-trades-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.kova-vela.kova-vela .kova-ob-trades-cols { color: var(--k-muted); font-size: 9px; }
 .kova-vela.kova-vela .kova-trades {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-height: 220px;
+  gap: 1px;
+  max-height: 240px;
   overflow: auto;
   font-family: var(--k-mono);
-  font-size: 10px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
+.kova-vela.kova-vela .kova-trade-row { padding: 2px 5px; border-radius: 4px; }
+.kova-vela.kova-vela .kova-trade-row:hover { background: rgba(255, 255, 255, 0.04); }
 .kova-vela.kova-vela .kova-trade-row.is-up .kova-trade-price { color: var(--k-green); }
 .kova-vela.kova-vela .kova-trade-row.is-down .kova-trade-price { color: var(--k-red); }
 .kova-vela.kova-vela .kova-trade-qty { color: var(--k-text); }
@@ -961,6 +1003,37 @@
 .kova-vela.kova-vela .kova-j-meta { color: var(--k-muted); font-family: var(--k-mono); font-size: 9px; }
 .kova-vela.kova-vela .kova-j-note { height: 25px; width: 100%; font-size: 10px; }
 .kova-vela.kova-vela .kova-j-status[hidden] { display: none; }
+.kova-vela.kova-vela .kova-j-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.kova-vela.kova-vela .kova-j-stats[hidden] { display: none; }
+.kova-vela.kova-vela .kova-j-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 7px;
+  border: 1px solid var(--k-border);
+  border-radius: 7px;
+  background: var(--k-card);
+}
+.kova-vela.kova-vela .kova-j-stat-label { color: var(--k-muted); font-size: 8.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+.kova-vela.kova-vela .kova-j-stat-value { font-family: var(--k-mono); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kova-vela.kova-vela .kova-j-stat-value.is-up { color: var(--k-green); }
+.kova-vela.kova-vela .kova-j-stat-value.is-down { color: var(--k-red); }
+.kova-vela.kova-vela .kova-j-row-right { display: inline-flex; align-items: center; gap: 5px; }
+.kova-vela.kova-vela .kova-j-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--k-muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.kova-vela.kova-vela .kova-j-del:hover { background: rgba(248, 113, 113, 0.15); color: #f87171; }
 
 /* ── Calendar ──────────────────────────────────────────────────────────── */
 .kova-vela.kova-vela .kova-cal { gap: 7px; }
@@ -1013,11 +1086,11 @@
 .kova-vela.kova-vela .kova-cal-list { display: flex; flex-direction: column; gap: 4px; overflow-x: auto; }
 .kova-vela.kova-vela .kova-cal-row {
   display: grid;
-  grid-template-columns: 40px minmax(110px, 1fr) 42px 46px 46px 48px;
+  grid-template-columns: 36px minmax(96px, 1fr) 38px 42px 42px 40px;
   align-items: center;
-  gap: 4px;
-  min-width: 350px;
-  padding: 5px 6px;
+  gap: 3px;
+  min-width: 300px;
+  padding: 5px 5px;
   border: 1px solid var(--k-border);
   border-radius: 6px;
   background: var(--k-card);
@@ -1047,9 +1120,9 @@
 }
 .kova-vela.kova-vela .kova-impact {
   justify-self: end;
-  padding: 1px 4px;
+  padding: 1px 3px;
   border-radius: 4px;
-  font: 700 8px/1.5 Inter, system-ui, sans-serif;
+  font: 700 7.5px/1.5 Inter, system-ui, sans-serif;
   white-space: nowrap;
 }
 .kova-vela.kova-vela .kova-impact.is-high { background: rgba(229, 9, 20, 0.16); color: #ff6b73; }
@@ -1057,6 +1130,32 @@
 .kova-vela.kova-vela .kova-impact.is-low { background: rgba(142, 142, 149, 0.16); color: #b8b8bf; }
 .kova-vela.kova-vela .kova-cal-footer { margin: 0; color: var(--k-muted); font-size: 9px; text-align: right; }
 .kova-vela.kova-vela .kova-cal-empty { min-width: 0; padding: 14px 8px; text-align: center; }
+.kova-vela.kova-vela .kova-cal-source { color: var(--k-muted); font-size: 9px; white-space: nowrap; }
+.kova-vela.kova-vela .kova-cal-filters { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.kova-vela.kova-vela .kova-cal-chips { display: inline-flex; align-items: center; gap: 3px; }
+.kova-vela.kova-vela .kova-cal-chip {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--k-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--k-muted);
+  font: 600 9.5px/1 Inter, system-ui, sans-serif;
+  cursor: pointer;
+}
+.kova-vela.kova-vela .kova-cal-chip:hover { color: var(--k-text); border-color: #3a3a44; }
+.kova-vela.kova-vela .kova-cal-chip[aria-pressed="true"] {
+  border-color: var(--k-ice);
+  background: rgba(56, 189, 248, 0.13);
+  color: var(--k-text);
+}
+.kova-vela.kova-vela .kova-cal-chip[data-impact="High"][aria-pressed="true"] { border-color: #ff6b73; background: rgba(229, 9, 20, 0.16); }
+.kova-vela.kova-vela .kova-cal-chip[data-impact="Medium"][aria-pressed="true"] { border-color: #fbbf24; background: rgba(245, 158, 11, 0.16); }
+.kova-vela.kova-vela .kova-cal-ccy-select { height: 24px; max-width: 118px; padding: 0 4px; font: 600 9.5px/1 var(--k-mono); }
+.kova-vela.kova-vela .kova-cal-day-count { font-family: var(--k-mono); font-size: 8px; line-height: 1; color: var(--k-muted); }
+.kova-vela.kova-vela .kova-cal-day-count.has-events { color: var(--k-ice); font-weight: 700; }
+.kova-vela.kova-vela .kova-cal-event-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.kova-vela.kova-vela .kova-cal-ccy { color: var(--k-muted); font-family: var(--k-mono); font-size: 8px; letter-spacing: 0.04em; }
 
 /* ── Header slot layout for rail panels ────────────────────────────────── */
 .kova-vela.kova-vela .vela-panel-header-slot {
@@ -1099,10 +1198,79 @@
   color: #38bdf8;
 }
 .kova-vela.kova-vela .vela-widget-action-left[data-action-id="kova.replay"] {
+  width: 30px;
+  padding: 0;
   color: #f5f5f7;
-  font-family: var(--k-mono);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+}
+.kova-vela.kova-vela .vela-widget-action-left[data-action-id="kova.replay"][data-active="1"] {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+/* ── Bar replay: centered floating control strip ────────────────────────── */
+.kova-replay-strip {
+  min-height: 40px;
+  color: #f5f5f7;
+  font: 500 11px/1 Inter, system-ui, sans-serif;
+}
+.kova-replay-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+  animation: kova-replay-pulse 1.6s ease-in-out infinite;
+}
+@keyframes kova-replay-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.kova-replay-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: #232329;
+}
+.kova-replay-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: #b8b8bf;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.kova-replay-btn:hover { background: rgba(255, 255, 255, 0.07); color: #f5f5f7; }
+.kova-replay-btn:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+.kova-replay-btn.is-primary { background: #38bdf8; color: #000; }
+.kova-replay-btn.is-primary:hover { background: #7dd3fc; color: #000; }
+.kova-replay-btn.is-active {
+  border-color: rgba(56, 189, 248, 0.32);
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+.kova-replay-select {
+  height: 26px;
+  padding: 0 4px 0 8px;
+  border: 1px solid #232329;
+  border-radius: 999px;
+  background: #141418;
+  color: #f5f5f7;
+  font: 600 10.5px/1 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+}
+.kova-replay-select:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+.kova-replay-range { accent-color: #38bdf8; cursor: pointer; }
+
+/* "+" alert button on the right price scale (revealed on chart hover). */
+.kova-scale-add { opacity: 0; transition: opacity 120ms ease, color 120ms ease, border-color 120ms ease; }
+.kova-chart-shell:hover .kova-scale-add,
+.kova-scale-add:focus-visible { opacity: 1; }
+@media (hover: none) {
+  .kova-scale-add { opacity: 0.85; }
 }
 
 /* ── Chart quick-trade overlay (React) ─────────────────────────────────── */
@@ -1379,6 +1547,30 @@
   color: var(--k-ice);
   box-shadow: none;
 }
+/* Rail groups: hairline separators between market, trading, research and tools. */
+.kova-vela.kova-vela .vela-sidebar-section { gap: 4px; padding-block: 6px; }
+.kova-vela.kova-vela .vela-sidebar-sep {
+  width: 18px;
+  height: 1px;
+  margin: 5px 0;
+  background: #2a2a33;
+}
+.kova-vela.kova-vela .vela-widget-action[data-action-id="kova.workspaces"][data-active="1"] {
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--k-ice);
+}
+
+/* Widen the indicator picker so the full Vela + Kova library is easy to scan. */
+.vela-dialog:has(.vela-ip-list) {
+  width: min(560px, calc(100vw - 32px));
+  max-width: min(560px, calc(100vw - 32px));
+}
+.vela-dialog:has(.vela-ip-list) .vela-ip-list {
+  max-height: min(72vh, 640px);
+}
+.vela-dialog:has(.vela-ip-list) .vela-ip-row {
+  min-height: 30px;
+}
 
 /* Shared panel density and sentence-case labels. */
 .kova-vela.kova-vela .kova-panel { gap: 8px; padding: 10px 12px 12px; font: 400 12px/1.4 Inter, system-ui, sans-serif; }
@@ -1548,6 +1740,12 @@
   font-family: var(--k-mono);
   font-size: 10px;
 }
+.kova-vela.kova-vela .kova-news-source {
+  color: var(--k-muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
+.kova-vela.kova-vela .kova-news-source[hidden] { display: none; }
 .kova-vela.kova-vela .kova-screener-list,
 .kova-vela.kova-vela .kova-news-list,
 .kova-vela.kova-vela .kova-orderflow-trades { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; }
