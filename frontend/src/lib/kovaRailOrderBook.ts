@@ -13,7 +13,7 @@
 
 import type { WidgetContext } from "@luxalgo/vela/plugin";
 import { fetchJsonWithTimeout } from "@/lib/fetchTimeout";
-import { KOVA_MARKET_EVENT, bareSymbol, el, formatPrice } from "@/lib/velaKovaMarket";
+import { KOVA_MARKET_EVENT, bareSymbol, el } from "@/lib/velaKovaMarket";
 
 type DepthPayload = {
   ok?: boolean;
@@ -47,12 +47,9 @@ async function feedGet<T>(path: string): Promise<T> {
 
 function defaultGrouping(price: number): number {
   if (!(price > 0)) return 0.01;
-  if (price >= 10_000) return 1;
-  if (price >= 1_000) return 0.1;
-  if (price >= 100) return 0.01;
-  if (price >= 10) return 0.001;
-  if (price >= 1) return 0.0001;
-  return 0.00001;
+  // Aim for ~20k buckets across the price so sub-cent tokens keep a real ladder.
+  const exponent = Math.round(Math.log10(price / 20_000));
+  return Math.pow(10, Math.max(-9, Math.min(4, exponent)));
 }
 
 function groupingOptions(base: number): number[] {
@@ -60,21 +57,21 @@ function groupingOptions(base: number): number[] {
   const out: number[] = [];
   for (const value of raw) {
     const rounded = Number(value.toPrecision(4));
-    if (rounded > 0 && !out.includes(rounded)) out.push(rounded);
+    if (rounded >= 1e-12 && !out.includes(rounded)) out.push(rounded);
   }
   return out;
 }
 
 function formatGrouping(value: number): string {
   if (value >= 1) return String(value);
-  return value.toFixed(Math.min(6, Math.max(2, Math.ceil(-Math.log10(value)))));
+  return value.toFixed(Math.min(12, Math.max(2, Math.ceil(-Math.log10(value)))));
 }
 
 function aggregate(levels: Level[], step: number): Level[] {
   if (!(step > 0)) return levels;
   const buckets = new Map<number, number>();
   for (const [price, qty] of levels) {
-    const bucket = Math.round(Math.floor(price / step + 1e-9) * step * 1e8) / 1e8;
+    const bucket = Number((Math.floor(price / step + 1e-9) * step).toPrecision(12));
     buckets.set(bucket, (buckets.get(bucket) ?? 0) + qty);
   }
   return [...buckets.entries()]
@@ -82,13 +79,25 @@ function aggregate(levels: Level[], step: number): Level[] {
     .sort((a, b) => a[0] - b[0]);
 }
 
+function formatBookPrice(value: number, step: number): string {
+  if (!Number.isFinite(value)) return "—";
+  if (Math.abs(value) >= 1000) return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const decimals = Math.min(10, Math.max(2, Math.ceil(-Math.log10(step))));
+  return value.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: decimals });
+}
+
+function trimZeros(text: string): string {
+  return text.includes(".") ? text.replace(/\.?0+$/, "") : text;
+}
+
 function formatQty(value: number): string {
   if (!Number.isFinite(value)) return "—";
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
-  if (value >= 10_000) return `${(value / 1_000).toFixed(1)}K`;
-  if (value >= 100) return value.toFixed(1);
-  if (value >= 1) return value.toFixed(3);
-  return value.toFixed(5);
+  if (value >= 1_000_000) return `${trimZeros((value / 1_000_000).toFixed(2))}M`;
+  if (value >= 10_000) return `${trimZeros((value / 1_000).toFixed(1))}K`;
+  if (value >= 100) return trimZeros(value.toFixed(1));
+  if (value >= 1) return trimZeros(value.toFixed(3));
+  if (value >= 0.001) return trimZeros(value.toFixed(5));
+  return value.toPrecision(3);
 }
 
 export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
@@ -240,7 +249,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
       const node = el("div", `kova-ob-row is-${side === "bid" ? "up" : "down"}`);
       const bar = el("span", "kova-ob-bar");
       bar.style.width = `${Math.min(100, (row.total / maxTotal) * 100)}%`;
-      const priceEl = el("span", "kova-ob-price", formatPrice(row.price));
+      const priceEl = el("span", "kova-ob-price", formatBookPrice(row.price, step));
       const qtyEl = el("span", "kova-ob-qty", formatQty(row.qty));
       const totalEl = el("span", "kova-ob-total", formatQty(row.total));
       node.append(bar, priceEl, qtyEl, totalEl);
@@ -260,7 +269,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
 
     spread.replaceChildren();
     if (mid != null && spreadValue != null) {
-      const midEl = el("span", "kova-ob-mid", formatPrice(mid));
+      const midEl = el("span", "kova-ob-mid", formatBookPrice(mid, step));
       if (lastMid != null && mid !== lastMid) {
         midEl.classList.add(mid > lastMid ? "is-up" : "is-down");
       }
@@ -268,7 +277,9 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
       const spreadPctEl = el(
         "span",
         "kova-ob-spread-pct",
-        spreadPct != null ? `${formatPrice(spreadValue)} · ${spreadPct.toFixed(3)}%` : formatPrice(spreadValue),
+        spreadPct != null
+          ? `${formatBookPrice(spreadValue, step)} · ${spreadPct.toFixed(3)}%`
+          : formatBookPrice(spreadValue, step),
       );
       const top = el("div", "kova-ob-spread-top");
       top.append(spreadLabel, midEl, spreadPctEl);
@@ -284,7 +295,7 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
         el("span", "is-down", `Asks ${100 - bidPct}%`),
       );
       spread.append(top, pressure, pressureMeta);
-      spread.title = `Best bid ${formatPrice(bestBid)} · Best ask ${formatPrice(bestAsk)} · Spread ${formatPrice(spreadValue)}`;
+      spread.title = `Best bid ${formatBookPrice(bestBid ?? 0, step)} · Best ask ${formatBookPrice(bestAsk ?? 0, step)} · Spread ${formatBookPrice(spreadValue, step)}`;
       lastMid = mid;
     } else {
       spread.appendChild(el("span", "kova-ob-spread-label", "Waiting for depth…"));
@@ -297,10 +308,11 @@ export function mountOrderBook(ctx: WidgetContext, body: HTMLElement) {
       trades.replaceChildren(el("p", "kova-panel-empty", "Waiting for trades…"));
       return;
     }
+    const step = grouping ?? groupingBase;
     const rows = lastTrades.slice(0, 40).map((trade) => {
       const row = el("div", `kova-trade-row ${trade.buyerMaker ? "is-down" : "is-up"}`);
       row.append(
-        el("span", "kova-trade-price", formatPrice(trade.price)),
+        el("span", "kova-trade-price", formatBookPrice(trade.price, step)),
         el("span", "kova-trade-qty", formatQty(trade.qty)),
         el("span", "kova-trade-time", new Date(trade.time).toLocaleTimeString(undefined, { hour12: false })),
       );

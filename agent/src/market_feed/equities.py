@@ -868,7 +868,7 @@ class EquityVenue:
             attempts.append(("yahoo", lambda: _fetch_yahoo(inst.symbol, base_tf, yahoo_interval, base_limit, start_ms, end_ms, inst.timezone, session=inst.session)))
         else:
             attempts.append(("yahoo", lambda: _fetch_yahoo(inst.symbol, base_tf, yahoo_interval, base_limit, start_ms, end_ms, inst.timezone, session=inst.session)))
-            if not _is_fx(inst.symbol) and not _is_futures(inst.symbol) and not _is_index(inst.symbol) and not _is_metal(inst.symbol):
+            if not _is_fx(inst.symbol) and not _is_futures(inst.symbol) and not _is_index(inst.symbol) and not _is_metal(inst.symbol) and inst.asset_class != "commodity":
                 em_choice = _eastmoney_interval(target)
                 if em_choice is not None:
                     attempts.append(("eastmoney", lambda: _fetch_eastmoney(inst.symbol, em_choice[1], base_limit, start_ms, end_ms, inst.timezone)))

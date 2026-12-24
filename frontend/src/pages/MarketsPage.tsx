@@ -984,7 +984,12 @@ export function MarketsPage() {
 
   const openAlertAtPrice = () => {
     const bare = bareSymbol(symbol);
-    const price = getKovaLastPrice(bare) ?? getCachedQuote(bare)?.price ?? null;
+    const quote = getCachedQuote(bare);
+    const quotePrice =
+      quote && quote.live && quote.source !== "simulated" && Number.isFinite(quote.price) && quote.price > 0
+        ? quote.price
+        : null;
+    const price = quotePrice ?? getKovaLastPrice(bare) ?? null;
     setPendingAlertPrice(price != null && Number.isFinite(price) && price > 0 ? price : null);
     openActiveRightPanel("alerts");
   };

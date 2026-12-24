@@ -1193,3 +1193,22 @@ def test_calendar_normalizes_and_filters_events(monkeypatch):
     usd = svc.get_calendar(currency="usd")
     assert [event["title"] for event in usd["events"]] == ["CPI y/y"]
     assert len(calls) == 1
+
+
+def test_commodity_alias_does_not_fall_back_to_us_equity(monkeypatch):
+    svc = service.MarketFeedService()
+    calls: list[str] = []
+
+    def fail_yahoo(*args, **kwargs):
+        calls.append("yahoo")
+        raise RuntimeError("yahoo down")
+
+    def fail_eastmoney(*args, **kwargs):
+        calls.append("eastmoney")
+        raise RuntimeError("eastmoney down")
+
+    monkeypatch.setattr(equities, "_fetch_yahoo", fail_yahoo)
+    monkeypatch.setattr(equities, "_fetch_eastmoney", fail_eastmoney)
+    with pytest.raises(FeedError):
+        svc.get_bars("CORN", "D", limit=10)
+    assert calls == ["yahoo"]
