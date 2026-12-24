@@ -172,7 +172,6 @@ class UsageLedger:
         iteration: int,
         *,
         purpose: str | None = None,
-        include_call_index: bool = True,
     ) -> None:
         """Persist usage and emit usage through the item/run vocabulary.
 
@@ -181,7 +180,6 @@ class UsageLedger:
             usage: Provider usage metadata, if reported.
             iteration: Iteration number attached to the record and event.
             purpose: Optional label for a specialized model call.
-            include_call_index: Whether to expose the cumulative call index in the event.
         """
         with self._lock:
             delta = _record_llm_usage(run_dir, self.summary, usage, iteration, purpose=purpose)
@@ -191,9 +189,7 @@ class UsageLedger:
         if purpose is not None:
             metadata["purpose"] = purpose
         if delta:
-            event = {**delta, **metadata}
-            if include_call_index:
-                event["call_index"] = call_index
+            event = {**delta, **metadata, "call_index": call_index}
             self.emit(vocabulary.ITEM_DELTA, {"kind": vocabulary.RUN_USAGE, **event})
         elif purpose is None and not self.activity.cancel.is_set():
             self.emit(vocabulary.ITEM_DELTA, {"kind": vocabulary.RUN_USAGE_UNAVAILABLE, **metadata})
@@ -222,6 +218,5 @@ class UsageLedger:
             data if event_type == vocabulary.ITEM_DELTA and data.get("kind") == vocabulary.RUN_USAGE else None,
             self.activity.iteration,
             purpose="subagent",
-            include_call_index=False,
         )
         return self.goals.stop_reason is not None

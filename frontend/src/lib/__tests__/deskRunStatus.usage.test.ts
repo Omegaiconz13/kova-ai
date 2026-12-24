@@ -245,6 +245,32 @@ describe("deskStatus failed/cancelled task token telemetry", () => {
     expect(next.total_input_tokens).toBe(500);
     expect(next.total_output_tokens).toBe(60);
   });
+
+  it("keeps REST-hydrated totals when no agent reports token fields", () => {
+    const hydrated: DeskRunStatus = {
+      ...baseStatus(),
+      total_input_tokens: 853341,
+      total_output_tokens: 34681,
+      token_source: "provider",
+    };
+    const completed = applyDeskEvent(hydrated, completedEvent("analyst", "t1", {
+      iterations: 2,
+      summary: "done",
+    }));
+    const failed = applyDeskEvent(hydrated, {
+      type: "worker_failed",
+      agent_id: "risk",
+      task_id: "t2",
+      timestamp: "2026-07-29T12:02:00.000Z",
+      data: { error: "network" },
+    });
+
+    expect(completed.total_input_tokens).toBe(853341);
+    expect(completed.total_output_tokens).toBe(34681);
+    expect(completed.token_source).toBe("provider");
+    expect(failed.total_input_tokens).toBe(853341);
+    expect(failed.total_output_tokens).toBe(34681);
+  });
 });
 
 describe("deskStatus REST usage hydration", () => {
@@ -276,6 +302,21 @@ describe("deskStatus REST usage hydration", () => {
 
     expect(hydrated.total_input_tokens).toBe(10);
     expect(hydrated.token_source).toBe("provider");
+  });
+
+  it("does not take a payload token_source when the payload carries no totals", () => {
+    const current: DeskRunStatus = {
+      ...baseStatus(),
+      total_input_tokens: 10,
+      token_source: "estimated",
+    };
+
+    const hydrated = mergeDeskRunUsage(current, { token_source: "provider" });
+    const unlabeled = mergeDeskRunUsage(baseStatus(), { token_source: "provider" });
+
+    expect(hydrated.total_input_tokens).toBe(10);
+    expect(hydrated.token_source).toBe("estimated");
+    expect(unlabeled.token_source).toBeUndefined();
   });
 });
 
@@ -351,6 +392,19 @@ describe("deskStatus roster repair from the run detail", () => {
 
     expect(merged.agents.find((a) => a.agentId === "a_share_analyst")?.status).toBe("done");
     expect(merged.agents.find((a) => a.agentId === "a_share_analyst")?.input_tokens).toBe(10);
+  });
+
+  it("takes the detail's worker_iterations when the stream left an existing zero", () => {
+    const partial: DeskRunStatus = {
+      ...baseStatus(),
+      agents: [
+        { agentId: "crypto_analyst", taskId: "task-crypto", status: "running", iterations: 0 },
+      ],
+    };
+
+    const merged = mergeDeskRunUsage(partial, detail);
+
+    expect(merged.agents.find((a) => a.agentId === "crypto_analyst")?.iterations).toBe(21);
   });
 });
 

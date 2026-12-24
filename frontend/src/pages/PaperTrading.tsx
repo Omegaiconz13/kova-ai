@@ -21,8 +21,13 @@ const primary =
 const table =
   "w-full whitespace-nowrap text-start text-sm tabular-nums [&_td]:p-2 [&_th]:p-2 [&_th]:text-start [&_th]:font-normal [&_th]:text-muted-foreground [&_tr]:border-b [&_tr]:border-border";
 const currencies = { us: "USD", hk: "HKD", cn_a: "CNY" };
-const fmt = (n: number | string) =>
-  Number(n).toLocaleString(undefined, { maximumFractionDigits: 4 });
+const fmt = (n: number | string | null | undefined) => {
+  if (n == null || n === "") return "—";
+  const value = Number(n);
+  return Number.isFinite(value)
+    ? value.toLocaleString(undefined, { maximumFractionDigits: 4 })
+    : "—";
+};
 const percent = (n: number | null) =>
   n == null
     ? "—"
@@ -100,7 +105,8 @@ export function PaperTrading({
     };
   }, [selected, refresh]);
   const nav = account?.nav ?? [],
-    last = nav[nav.length - 1];
+    last = nav[nav.length - 1],
+    chartNav = nav.filter((r) => !r.hindsight && !r.provisional);
   const run = query.get("run"),
     snapshot = query.get("snapshot"),
     source = query.get("source");
@@ -257,9 +263,9 @@ export function PaperTrading({
                     </div>
                   ))}
                 </div>
-                {nav.length > 1 && (
+                {chartNav.length > 1 && (
                   <MiniEquityChart
-                    data={nav.map((r) => ({
+                    data={chartNav.map((r) => ({
                       time: r.date,
                       equity: r.nav_base,
                     }))}

@@ -352,7 +352,7 @@ def test_parent_run_usage_artifact_includes_child_provider_calls(run_root: Path)
     ) == 1
     child_events = [data for name, data in events if name == "item.delta" and data.get("kind") == "run.usage" and data.get("purpose") == "subagent"]
     assert len(child_events) == 1
-    assert "call_index" not in child_events[0]
+    assert isinstance(child_events[0]["call_index"], int) and child_events[0]["call_index"] >= 1
 
 
 def test_parent_loop_charges_child_usage_to_the_active_goal_once(run_root: Path, goal_db) -> None:

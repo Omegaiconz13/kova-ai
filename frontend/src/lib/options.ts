@@ -26,6 +26,31 @@ export interface OptionLeg {
 
 export interface PayoffAlternative { label: string; legs: OptionLeg[] }
 
+export type PayoffLabelError = "empty" | "duplicate";
+
+export interface PayoffLabelErrors {
+  current: PayoffLabelError | null;
+  alternatives: Array<PayoffLabelError | null>;
+}
+
+/** Mirrors the backend rule: trimmed labels must be non-empty and case-insensitively distinct. */
+export function payoffLabelErrors(label: string, alternatives: PayoffAlternative[]): PayoffLabelErrors {
+  const names = [label, ...alternatives.map((alternative) => alternative.label)]
+    .map((value) => value.trim().toLowerCase());
+  const counts = new Map<string, number>();
+  for (const name of names) {
+    if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const classify = (name: string): PayoffLabelError | null => {
+    if (!name) return "empty";
+    return (counts.get(name) ?? 0) > 1 ? "duplicate" : null;
+  };
+  return {
+    current: classify(names[0]),
+    alternatives: names.slice(1).map(classify),
+  };
+}
+
 export interface PayoffComparison {
   left_label: string;
   right_label: string;

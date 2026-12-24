@@ -177,10 +177,12 @@ class IterationSteps:
         if state.current_response_model:
             state.last_response_model = state.current_response_model
         self.usage.record(state.run_dir, usage, state.current_iter)
-        if self.activity.cancel.is_set() or (self.goals.stop_reason is not None and response.has_tool_calls):
+        if self.activity.cancel.is_set() or (
+            response is not None and self.goals.stop_reason is not None and response.has_tool_calls
+        ):
             self.pacing.capture_interrupted_response(state)
             return Stop(self.goals.stop_reason or "cancelled")
-        state.thinking_text = "".join(state.stream.thinking_chunks)
+        state.thinking_text = (response.reasoning_content if response is not None else None) or ""
         if state.thinking_text:
             state.trace.write({"type": "thinking", "iter": state.current_iter, "content": state.thinking_text})
         if getattr(response, "content_filter_triggered", False):
@@ -195,7 +197,16 @@ class IterationSteps:
                 if len(view.messages) != size:
                     return Continue.NEXT
         state.consecutive_content_filter_count = 0
-        return Continue.NEXT if response is None else response
+        if response is None:
+            self.pacing.capture_interrupted_response(state)
+            if self.activity.cancel.is_set() or self.goals.stop_reason is not None:
+                return Stop(self.goals.stop_reason or "cancelled")
+            if self.pacing._empty_response(state):
+                return Continue.NEXT
+            state.consecutive_empty_responses = 0
+            self.pacing._release(state)
+            return Stop("empty_response")
+        return response
 
     def _skip_content_filter(self, state: TurnState) -> Continue | Stop:
         """Skip filtered responses and trip the existing circuit breaker."""
@@ -232,7 +243,7 @@ class IterationSteps:
             A stop for user input or lack of progress, or Continue.NEXT after batch handling.
         """
         state = self.state
-        assistant = state.context.format_assistant_tool_calls(response.tool_calls, content=response.content, reasoning_content=response.reasoning_content or state.thinking_text or None, provider_items=getattr(response, "provider_items", None))
+        assistant = state.context.format_assistant_tool_calls(response.tool_calls, content=response.content, reasoning_content=response.reasoning_content or None, provider_items=getattr(response, "provider_items", None))
         attach_tool_call_thought_signatures(assistant, response.tool_calls)
         self.conversation.append_assistant(state.view.messages, assistant, phase="commentary")
         self.writes.active_model_id = state.current_response_model or state.view.model.configured_model

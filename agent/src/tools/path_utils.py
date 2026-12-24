@@ -21,6 +21,10 @@ All helpers raise ``ValueError`` on rejection — callers already expect this.
 from __future__ import annotations
 
 import json
+import os
+import stat
+import tempfile
+import threading
 from pathlib import Path
 
 from dataclasses import dataclass
@@ -47,6 +51,31 @@ def is_runtime_path(relative: str) -> bool:
     return relative in RUNTIME_FILES or any(
         part in RUNTIME_DIRS or part.startswith(".") for part in relative.split("/")
     )
+
+
+def _is_credential_env_file(name: str) -> bool:
+    """Whether a write target is an env file that must not be written by tools."""
+    lowered = name.lower()
+    return lowered == ".env" or (lowered.startswith(".env.") and lowered != ".env.example")
+
+
+def _is_run_record_path(relative: str) -> bool:
+    """Whether a run-relative path is host-managed runtime state."""
+    if not relative:
+        return False
+    parts = relative.split("/")
+    return relative in RUNTIME_FILES or parts[0] in RUNTIME_DIRS
+
+
+_UMASK_LOCK = threading.Lock()
+
+
+def _default_file_mode() -> int:
+    """Return the mode a newly created file receives under the process umask."""
+    with _UMASK_LOCK:
+        current_umask = os.umask(0)
+        os.umask(current_umask)
+    return 0o666 & ~current_umask
 
 
 _ALLOWED_FILE_ROOTS_ENV = "VIBE_TRADING_ALLOWED_FILE_ROOTS"
@@ -457,12 +486,117 @@ def safe_run_dir(p: str, *, roots: FileRoots) -> Path:
     )
 
 
+def atomic_write_text(path: Path, content: str, *, newline: str | None = None) -> None:
+    """Write UTF-8 text to ``path`` via a sibling temp file and atomic replace.
+
+    Args:
+        path: Destination file; its parent directory must exist.
+        content: Text to write.
+        newline: Newline translation passed to ``open`` (``""`` preserves line endings).
+    """
+    path = Path(path)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        try:
+            handle = os.fdopen(fd, "w", encoding="utf-8", newline=newline)
+        except BaseException:
+            os.close(fd)
+            raise
+        with handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+        except OSError:
+            mode = _default_file_mode()
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def runtime_write_rejection(resolved: Path, run_dir: str | None, *, roots: FileRoots) -> str | None:
+    """Return an error when a write target is a host-managed runtime record.
+
+    Runtime records are protected inside the runtime tree
+    (``runtime_root/runs/<id>``, ``runtime_root/sessions/<id>``) and inside run
+    directories under other allowed run roots (``cwd/runs/<id>`` and the
+    legacy roots). A run directory is also the agent's workspace, so dot-named
+    project files (``.gitignore``, ``.github/``, ``.env.example``) stay
+    writable there; role, desk and swarm workspaces keep their project files.
+    Credential env files are refused in every write root.
+
+    Args:
+        resolved: Resolved destination path from :func:`resolve_safe_path`.
+        run_dir: The call's run directory, if any.
+        roots: File roots authorized by the host.
+
+    Returns:
+        A refusal message when the path is runtime state, otherwise ``None``.
+    """
+    target = resolved
+    if _is_credential_env_file(target.name):
+        return (
+            f"Refusing to write runtime path {target.name!r}: "
+            "credential files are managed by the host."
+        )
+
+    runtime_root = roots.runtime_root.expanduser().resolve()
+    runs_root = runtime_root / "runs"
+    if target.is_relative_to(runs_root):
+        relative = target.relative_to(runs_root)
+        parts = relative.parts
+        rest = list(parts[1:]) if parts else []
+        while len(rest) >= 2 and rest[0] == "subagents":
+            rest = rest[2:]
+        if rest:
+            inner = "/".join(rest)
+            if _is_run_record_path(inner):
+                return (
+                    f"Refusing to write runtime path {relative.as_posix()!r}: "
+                    "runtime records are managed by the host."
+                )
+
+    sessions_root = runtime_root / "sessions"
+    if target.is_relative_to(sessions_root):
+        relative = target.relative_to(sessions_root)
+        parts = relative.parts
+        if len(parts) >= 2 and parts[1] != "workspace":
+            return (
+                f"Refusing to write runtime path {relative.as_posix()!r}: "
+                "runtime records are managed by the host."
+            )
+
+    if run_dir and not target.is_relative_to(runtime_root):
+        try:
+            run_root = Path(run_dir).expanduser().resolve()
+        except (OSError, RuntimeError):
+            run_root = None
+        if run_root is not None and target.is_relative_to(run_root) and any(
+            run_root != root and run_root.is_relative_to(root)
+            for root in _allowed_run_roots(roots=roots)
+        ):
+            relative = target.relative_to(run_root)
+            if relative.parts and _is_run_record_path(relative.as_posix()):
+                return (
+                    f"Refusing to write runtime path {relative.as_posix()!r}: "
+                    "runtime records are managed by the host."
+                )
+    return None
+
+
 def session_workspace_for_run(run_dir: str | Path, *, roots: FileRoots) -> Path | None:
     """Return the owning session workspace for a generated run directory.
 
     The session id is read from the run's persisted request envelope. This
     keeps workspace access scoped to the session that owns the run and avoids
-    exposing every session workspace as a global file root.
+    exposing every session workspace as a global file root. A declared
+    ``session_workspace`` is honored only when it resolves to that session's
+    own workspace; any other declaration is ignored.
     """
     try:
         run = safe_run_dir(str(run_dir), roots=roots)
@@ -473,15 +607,20 @@ def session_workspace_for_run(run_dir: str | Path, *, roots: FileRoots) -> Path 
         session_id = context.get("session_id") if isinstance(context, dict) else None
         if not isinstance(session_id, str) or not session_id:
             return None
-        declared = context.get("session_workspace") if isinstance(context, dict) else None
-        if isinstance(declared, str) and declared:
-            workspace = Path(declared).expanduser().resolve()
-            if workspace.name == "workspace" and workspace.is_dir():
-                return workspace
+        if session_id in {".", ".."} or "/" in session_id or "\\" in session_id or "\x00" in session_id:
+            return None
         sessions_root = (roots.runtime_root / "sessions").resolve()
         workspace = (sessions_root / session_id / "workspace").resolve()
         if not workspace.is_relative_to(sessions_root):
             return None
+        declared = context.get("session_workspace") if isinstance(context, dict) else None
+        if isinstance(declared, str) and declared:
+            try:
+                declared_path = Path(declared).expanduser().resolve()
+            except (OSError, RuntimeError):
+                declared_path = None
+            if declared_path is not None and declared_path == workspace:
+                return declared_path
         return workspace
     except (OSError, UnicodeDecodeError, ValueError, TypeError, json.JSONDecodeError):
         return None

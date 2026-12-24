@@ -145,6 +145,8 @@ export function Portfolio() {
   const [sourceCatalog, setSourceCatalog] = useState<PortfolioSourceCatalogItem[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
@@ -152,28 +154,66 @@ export function Portfolio() {
   async function load() {
     setLoading(true);
     setError(null);
+    const [current, points, configuration] = await Promise.allSettled([
+      api.getPortfolio(),
+      api.getPortfolioHistory(),
+      api.getPortfolioSettings(),
+    ]);
+    const failures: unknown[] = [];
+    if (current.status === "fulfilled") {
+      setSnapshot(current.value.snapshot);
+    } else {
+      failures.push(current.reason);
+    }
+    if (points.status === "fulfilled") {
+      setHistory(points.value.history ?? []);
+    } else {
+      failures.push(points.reason);
+    }
+    if (configuration.status === "fulfilled") {
+      setPortfolioSettings(configuration.value.settings);
+      setSourceCatalog(configuration.value.catalog);
+      setSettingsError(null);
+    } else {
+      const message = configuration.reason instanceof Error ? configuration.reason.message : t("portfolio.page.errorLoad");
+      setSettingsError(message);
+      failures.push(configuration.reason);
+    }
+    if (failures.length) {
+      const err = failures[0];
+      setError(err instanceof Error ? err.message : t("portfolio.page.errorLoad"));
+    }
+    setLoading(false);
+  }
+
+  async function loadSettings() {
+    setSettingsLoading(true);
+    setSettingsError(null);
     try {
-      const [current, points, configuration] = await Promise.all([
-        api.getPortfolio(),
-        api.getPortfolioHistory(),
-        api.getPortfolioSettings(),
-      ]);
-      setSnapshot(current.snapshot);
-      setHistory(points.history ?? []);
+      const configuration = await api.getPortfolioSettings();
       setPortfolioSettings(configuration.settings);
       setSourceCatalog(configuration.catalog);
+      setSettingsError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("portfolio.page.errorLoad"));
+      const message = err instanceof Error ? err.message : t("portfolio.page.errorLoad");
+      setSettingsError(message);
+      setError(message);
     } finally {
-      setLoading(false);
+      setSettingsLoading(false);
     }
+  }
+
+  async function openEditor() {
+    setEditorOpen(true);
+    if (portfolioSettings) return;
+    await loadSettings();
   }
 
   async function refresh(settingsOverride?: PortfolioSettings) {
     const activeSettings = settingsOverride ?? portfolioSettings;
     const enabledSources = activeSettings?.sources.filter((source) => source.enabled) ?? [];
     if (!enabledSources.length) {
-      setEditorOpen(true);
+      void openEditor();
       return;
     }
     setRefreshing(true);
@@ -330,7 +370,7 @@ export function Portfolio() {
   }, [snapshot, t]);
 
   const dailyChange = useMemo(() => {
-    if (!snapshot || !history.length) return null;
+    if (!snapshot || !snapshot.complete || !history.length) return null;
     const sameDay = history.filter((row) => dayKey(row.created_at) === dayKey(snapshot.created_at));
     if (!sameDay.length) return null;
     return snapshot.totals.usd - Number(sameDay[0].total_usd);
@@ -343,6 +383,7 @@ export function Portfolio() {
   })();
   const displayCurrency = portfolioSettings?.display_currency ?? snapshot?.display_currency ?? "USD";
   const totalDisplay = displayValue(snapshot?.totals.usd, snapshot?.totals.cny, displayCurrency, snapshot?.fx);
+  const dailyChangeDisplay = dailyChange == null ? null : displayValue(dailyChange, undefined, displayCurrency, snapshot?.fx);
 
   return (
     <div className="min-h-screen p-4 sm:p-6 lg:p-8">
@@ -362,7 +403,7 @@ export function Portfolio() {
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => setEditorOpen(true)} className="inline-flex items-center gap-2 rounded-md border bg-card px-4 py-2 text-sm">
+            <button onClick={() => void openEditor()} className="inline-flex items-center gap-2 rounded-md border bg-card px-4 py-2 text-sm">
               <Settings2 className="h-4 w-4" />{t("portfolio.page.manageAccounts")}
             </button>
             <button onClick={() => void download()} disabled={!snapshot} className="inline-flex items-center gap-2 rounded-md border bg-card px-4 py-2 text-sm disabled:opacity-50">
@@ -388,7 +429,7 @@ export function Portfolio() {
             <WalletCards className="mx-auto h-8 w-8 text-muted-foreground" />
             <h2 className="mt-4 font-medium">{t("portfolio.page.emptyTitle")}</h2>
             <p className="mt-2 text-sm text-muted-foreground">{t("portfolio.page.emptyBody")}</p>
-            <button onClick={() => setEditorOpen(true)} className="mt-5 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"><Settings2 className="h-4 w-4" />{t("portfolio.page.emptyAction")}</button>
+            <button onClick={() => void openEditor()} className="mt-5 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"><Settings2 className="h-4 w-4" />{t("portfolio.page.emptyAction")}</button>
           </section>
         ) : null}
 
@@ -404,9 +445,9 @@ export function Portfolio() {
               />
               <Metric
                 label={t("portfolio.metrics.change")}
-                value={dailyChange == null ? "—" : `${dailyChange >= 0 ? "+" : ""}${money(dailyChange)}`}
+                value={dailyChangeDisplay == null ? "—" : `${dailyChangeDisplay >= 0 ? "+" : ""}${money(dailyChangeDisplay, displayCurrency)}`}
                 note={t("portfolio.metrics.changeNote")}
-                tone={dailyChange == null ? undefined : dailyChange >= 0 ? "positive" : "danger"}
+                tone={dailyChangeDisplay == null ? undefined : dailyChangeDisplay >= 0 ? "positive" : "danger"}
                 icon={<Clock3 className="h-4 w-4" />}
               />
               <Metric
@@ -480,7 +521,7 @@ export function Portfolio() {
           </>
         ) : null}
       </div>
-      <PortfolioSourceEditor open={editorOpen} settings={portfolioSettings} catalog={sourceCatalog} saving={savingSettings} onClose={() => setEditorOpen(false)} onSave={savePortfolioSettings} onConnectionsChanged={reloadConnections} />
+      <PortfolioSourceEditor open={editorOpen} settings={portfolioSettings} catalog={sourceCatalog} saving={savingSettings} loading={settingsLoading} loadError={settingsError} onClose={() => setEditorOpen(false)} onReload={loadSettings} onSave={savePortfolioSettings} onConnectionsChanged={reloadConnections} />
     </div>
   );
 }
@@ -551,7 +592,7 @@ function AccountCard({ account, active, displayCurrency, fx, onClick, onReconnec
   const accountError = account.error_code === "binance_restricted_location"
     ? t("portfolio.accounts.binanceRestrictedLocation")
     : account.error;
-  return <div role="button" tabIndex={0} onClick={onClick} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onClick(); }} className={`cursor-pointer rounded-xl border bg-card p-5 transition ${active ? "border-primary ring-1 ring-primary/20" : "hover:border-primary/40"}`}>
+  return <div role="button" tabIndex={0} onClick={onClick} onKeyDown={(event) => { if (event.target !== event.currentTarget) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onClick(); } }} className={`cursor-pointer rounded-xl border bg-card p-5 transition ${active ? "border-primary ring-1 ring-primary/20" : "hover:border-primary/40"}`}>
     <div className="flex items-center justify-between gap-3">
       <div><div className="font-medium">{account.label ?? account.broker.toUpperCase()}</div><div className="mt-1 flex flex-wrap items-center gap-2 text-xs"><BrokerBadge broker={account.broker} /><PortfolioCompatibilityBadge compatibility={account.portfolio_compatibility} /></div></div>
       {failed ? <WifiOff className="h-4 w-4 text-danger" /> : <CheckCircle2 className="h-4 w-4 text-positive" />}
@@ -624,10 +665,15 @@ function CredentialCard({ account }: { account: PortfolioAccount }) {
     : auth?.renewal === "session"
       ? t("portfolio.credentials.renewalSession")
       : t("portfolio.credentials.renewalProvider");
+  const badge = auth?.readonly === true
+    ? { label: t("portfolio.credentials.readOnlyProfile"), className: "bg-positive/10 text-positive" }
+    : auth?.readonly === false
+      ? { label: t("portfolio.credentials.writableProfile"), className: "bg-warning/10 text-warning" }
+      : { label: t("portfolio.credentials.unknownProfile"), className: "bg-muted text-muted-foreground" };
   return <div className="rounded-lg border p-4">
     <div className="flex items-center justify-between gap-3">
       <div><span className="font-medium">{account.label ?? account.broker.toUpperCase()}</span><div className="mt-1 text-xs text-muted-foreground">{account.broker.toUpperCase()}</div></div>
-      <span className={`shrink-0 rounded-full px-2 py-1 text-xs ${auth?.readonly ? "bg-positive/10 text-positive" : "bg-warning/10 text-warning"}`}>{auth?.readonly ? t("portfolio.credentials.readOnlyProfile") : t("portfolio.credentials.writableProfile")}</span>
+      <span className={`shrink-0 rounded-full px-2 py-1 text-xs ${badge.className}`}>{badge.label}</span>
     </div>
     <div className="mt-3 text-sm">{auth?.method ?? "—"} · {renewal}</div>
     <p className="mt-1 text-xs text-muted-foreground">{auth?.detail ?? "—"}</p>

@@ -4,10 +4,42 @@ from __future__ import annotations
 
 import threading
 import uuid
+import weakref
 from collections import Counter, defaultdict, deque
 from pathlib import Path
 
 from src.run_store.models import SwarmTask, TaskStatus
+
+
+class _TaskDirLock:
+    """Weak-referenceable RLock so idle task directories can be reclaimed."""
+
+    __slots__ = ("_lock", "__weakref__")
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+
+    def __enter__(self) -> "_TaskDirLock":
+        self._lock.acquire()
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._lock.release()
+
+
+_LOCKS_GUARD = threading.Lock()
+_LOCKS: weakref.WeakValueDictionary[Path, _TaskDirLock] = weakref.WeakValueDictionary()
+
+
+def _lock_for(tasks_dir: Path) -> _TaskDirLock:
+    """Return the shared lock for one tasks directory."""
+    key = tasks_dir.resolve()
+    with _LOCKS_GUARD:
+        lock = _LOCKS.get(key)
+        if lock is None:
+            lock = _TaskDirLock()
+            _LOCKS[key] = lock
+        return lock
 
 
 class TaskStore:
@@ -22,7 +54,16 @@ class TaskStore:
         self.run_dir = run_dir
         self._tasks_dir = run_dir / "tasks"
         self._tasks_dir.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
+        self._lock = _lock_for(self._tasks_dir)
+
+    @classmethod
+    def _for_tasks_dir(cls, tasks_dir: Path) -> TaskStore:
+        """Bind a store to an existing tasks directory without creating it."""
+        store = cls.__new__(cls)
+        store.run_dir = tasks_dir.parent
+        store._tasks_dir = tasks_dir
+        store._lock = _lock_for(tasks_dir)
+        return store
 
     def _task_path(self, task_id: str) -> Path:
         """Return the file path for a task."""
@@ -85,15 +126,49 @@ class TaskStore:
         Returns:
             Validated task record saved to disk.
         """
-        task = self.load_task(task_id)
-        updated_data = task.model_dump()
-        updated_data["status"] = status
-        for key, value in kwargs.items():
-            if key in updated_data:
-                updated_data[key] = value
-        updated_task = SwarmTask.model_validate(updated_data)
-        self.save_task(updated_task)
-        return updated_task
+        with self._lock:
+            task = self.load_task(task_id)
+            updated_data = task.model_dump()
+            updated_data["status"] = status
+            for key, value in kwargs.items():
+                if key in updated_data:
+                    updated_data[key] = value
+            updated_task = SwarmTask.model_validate(updated_data)
+            self.save_task(updated_task)
+            return updated_task
+
+
+def resolve_dependencies(tasks_dir: Path, completed_task_id: str) -> list[str]:
+    """Remove a completed task ID from blocked_by in all downstream tasks.
+
+    Args:
+        tasks_dir: Path to the tasks directory.
+        completed_task_id: ID of the just-completed task.
+
+    Returns:
+        IDs of blocked tasks moved to pending after their last dependency was removed.
+    """
+    newly_unblocked: list[str] = []
+    store = TaskStore._for_tasks_dir(tasks_dir)
+
+    with store._lock:
+        for path in tasks_dir.glob("task-*.json"):
+            task = SwarmTask.model_validate_json(path.read_text(encoding="utf-8"))
+            if completed_task_id not in task.blocked_by:
+                continue
+
+            new_blocked_by = [tid for tid in task.blocked_by if tid != completed_task_id]
+            updated_data = task.model_dump()
+            updated_data["blocked_by"] = new_blocked_by
+
+            if not new_blocked_by and task.status == TaskStatus.blocked:
+                updated_data["status"] = TaskStatus.pending
+                newly_unblocked.append(task.id)
+
+            updated_task = SwarmTask.model_validate(updated_data)
+            store.save_task(updated_task)
+
+    return newly_unblocked
 
 
 def validate_dag(tasks: list[SwarmTask]) -> None:

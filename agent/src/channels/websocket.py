@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import ipaddress
 import json
 import re
 import ssl
@@ -11,6 +12,7 @@ import uuid
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, Self
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from websockets.asyncio.server import ServerConnection, serve, unix_serve
@@ -46,6 +48,19 @@ from src.channelsui.http_utils import (
 )
 from src.channelsui.transcription_ws import webui_transcription_event
 from src.channelsui.websocket_logging import websockets_server_logger
+
+
+def _is_wildcard_bind_host(host: str) -> bool:
+    """Return True for any bind-host spelling that listens on all interfaces."""
+    value = (host or "").strip()
+    if not value:
+        return True
+    if value.startswith("[") and value.endswith("]"):
+        value = value[1:-1]
+    try:
+        return ipaddress.ip_address(value).is_unspecified
+    except ValueError:
+        return value.lower() in {"*", "0"}
 
 
 class WebSocketConfig(BaseModel):
@@ -129,13 +144,22 @@ class WebSocketConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def token_issue_path_requires_secret(self) -> Self:
+        if self.token_issue_path and not self.token_issue_secret.strip():
+            raise ValueError(
+                "token_issue_path requires token_issue_secret — an unauthenticated "
+                "token endpoint would bypass WebSocket authentication"
+            )
+        return self
+
+    @model_validator(mode="after")
     def wildcard_host_requires_auth(self) -> Self:
-        if self.host not in ("0.0.0.0", "::"):
+        if not _is_wildcard_bind_host(self.host):
             return self
         if self.token.strip() or self.token_issue_secret.strip():
             return self
         raise ValueError(
-            "host is 0.0.0.0 (all interfaces) but neither token nor "
+            "host is a wildcard bind address (all interfaces) but neither token nor "
             "token_issue_secret is set — set one to prevent unauthenticated access"
         )
 
@@ -241,6 +265,37 @@ def _is_websocket_upgrade(request: WsRequest) -> bool:
     return True
 
 
+def _connection_is_closed(connection: Any) -> bool:
+    """Return whether *connection* is already closed or gone, safely."""
+    try:
+        if getattr(connection, "close_code", None) is not None:
+            return True
+    except Exception:
+        return True
+    try:
+        state = getattr(connection, "state", None)
+    except Exception:
+        return True
+    if state is not None:
+        name = getattr(state, "name", None)
+        if isinstance(state, str) and state.upper() in {"CLOSING", "CLOSED"}:
+            return True
+        if isinstance(name, str) and name.upper() in {"CLOSING", "CLOSED"}:
+            return True
+        if name is None and not isinstance(state, str):
+            try:
+                if int(state) >= 2:
+                    return True
+            except (TypeError, ValueError):
+                pass
+    try:
+        if getattr(connection, "closed", False) is True:
+            return True
+    except Exception:
+        return True
+    return False
+
+
 class WebSocketChannel(BaseChannel):
     """Run a local WebSocket server; forward text/JSON messages to the message bus."""
 
@@ -266,6 +321,8 @@ class WebSocketChannel(BaseChannel):
         self._conn_chats: dict[Any, set[str]] = {}
         # connection -> default chat_id for legacy frames that omit routing.
         self._conn_default: dict[Any, str] = {}
+        # chat_id -> connection that created/claimed it (per-connection ownership).
+        self._chat_owners: dict[str, Any] = {}
         self._stop_event: asyncio.Event | None = None
         self._server_task: asyncio.Task[None] | None = None
 
@@ -283,6 +340,17 @@ class WebSocketChannel(BaseChannel):
         """Idempotently subscribe *connection* to *chat_id*."""
         self._subs.setdefault(chat_id, set()).add(connection)
         self._conn_chats.setdefault(connection, set()).add(chat_id)
+        self._chat_owners.setdefault(chat_id, connection)
+
+    def _claim_chat(self, connection: Any, chat_id: str) -> bool:
+        """Claim *chat_id* for *connection* unless another live connection owns it."""
+        owner = self._chat_owners.get(chat_id)
+        if owner is not None and owner is not connection:
+            if not _connection_is_closed(owner):
+                return False
+            self._cleanup_connection(owner)
+        self._chat_owners[chat_id] = connection
+        return True
 
     def _cleanup_connection(self, connection: Any) -> None:
         """Remove *connection* from every subscription set; safe to call multiple times."""
@@ -295,6 +363,9 @@ class WebSocketChannel(BaseChannel):
             if not subs:
                 self._subs.pop(cid, None)
                 self._discard_streams(cid)
+        for cid, owner in list(self._chat_owners.items()):
+            if owner is connection:
+                del self._chat_owners[cid]
         self._conn_default.pop(connection, None)
 
     async def _maybe_push_active_goal_state(self, chat_id: str) -> None:
@@ -369,6 +440,8 @@ class WebSocketChannel(BaseChannel):
         # WebSocket upgrade — channel handles this itself
         expected_ws = self._expected_path()
         if got == expected_ws and _is_websocket_upgrade(request):
+            if not self._origin_allowed(request):
+                return connection.respond(403, "Forbidden")
             client_id = _query_first(query, "client_id") or ""
             if len(client_id) > 128:
                 client_id = client_id[:128]
@@ -383,6 +456,31 @@ class WebSocketChannel(BaseChannel):
         # Everything else goes to the HTTP handler
         return await self._http_router.dispatch(connection, request)
 
+    @staticmethod
+    def _origin_allowed(request: WsRequest) -> bool:
+        """Reject cross-origin browser handshakes; allow non-browser clients."""
+        origin = request.headers.get("Origin") or request.headers.get("origin")
+        if not origin:
+            return True
+        if origin.strip().lower() == "null":
+            return False
+        host_header = request.headers.get("Host") or request.headers.get("host") or ""
+        try:
+            origin_parts = urlsplit(origin)
+            host_parts = urlsplit(f"//{host_header}")
+            origin_port = origin_parts.port
+            host_port = host_parts.port
+        except ValueError:
+            return False
+        if origin_parts.scheme not in ("http", "https"):
+            return False
+        origin_host = (origin_parts.hostname or "").lower()
+        host_name = (host_parts.hostname or "").lower()
+        if not origin_host or origin_host != host_name:
+            return False
+        default_port = 443 if origin_parts.scheme == "https" else 80
+        return (origin_port or default_port) == (host_port or default_port)
+
     def _issue_token_response(self, connection: Any, request: WsRequest) -> Any:
         """Issue a short-lived WebSocket token over the configured HTTP path."""
         secret = self.config.token_issue_secret.strip()
@@ -393,7 +491,10 @@ class WebSocketChannel(BaseChannel):
             if auth.startswith(bearer):
                 supplied = auth[len(bearer):].strip()
             supplied = supplied or request.headers.get("X-Vibe-Trading-Auth", "").strip()
-            if not supplied or not hmac.compare_digest(supplied, secret):
+            if not supplied or not hmac.compare_digest(
+                supplied.encode("utf-8", "surrogatepass"),
+                secret.encode("utf-8", "surrogatepass"),
+            ):
                 return connection.respond(401, "Unauthorized")
         token, expires_in = self._tokens.issue_token(ttl_s=self.config.token_ttl_s)
         return connection.respond(
@@ -406,7 +507,10 @@ class WebSocketChannel(BaseChannel):
         static_token = self.config.token.strip()
 
         if static_token:
-            if supplied and hmac.compare_digest(supplied, static_token):
+            if supplied and hmac.compare_digest(
+                supplied.encode("utf-8", "surrogatepass"),
+                static_token.encode("utf-8", "surrogatepass"),
+            ):
                 return None
             if supplied and self._tokens.take_issued_token_if_valid(supplied):
                 return None
@@ -670,6 +774,9 @@ class WebSocketChannel(BaseChannel):
             if not _is_valid_chat_id(cid):
                 await self._send_event(connection, "error", detail="invalid chat_id")
                 return
+            if not self._claim_chat(connection, cid):
+                await self._send_event(connection, "error", detail="chat_id_in_use")
+                return
             self._attach(connection, cid)
             await self._send_event(connection, "attached", chat_id=cid)
             await self._hydrate_after_subscribe(cid)
@@ -678,6 +785,9 @@ class WebSocketChannel(BaseChannel):
             cid = envelope.get("chat_id")
             if not _is_valid_chat_id(cid):
                 await self._send_event(connection, "error", detail="invalid chat_id")
+                return
+            if not self._claim_chat(connection, cid):
+                await self._send_event(connection, "error", detail="chat_id_in_use")
                 return
             scope = await self._workspace_scope_or_error(connection, envelope, chat_id=cid)
             if scope is None:
@@ -703,6 +813,9 @@ class WebSocketChannel(BaseChannel):
                 return
             if not isinstance(content, str):
                 await self._send_event(connection, "error", detail="missing content")
+                return
+            if not self._claim_chat(connection, cid):
+                await self._send_event(connection, "error", detail="chat_id_in_use")
                 return
 
             raw_media = envelope.get("media")
@@ -799,10 +912,11 @@ class WebSocketChannel(BaseChannel):
         self._subs.clear()
         self._conn_chats.clear()
         self._conn_default.clear()
+        self._chat_owners.clear()
         self._tokens.clear()
 
     async def _safe_send_to(self, connection: Any, raw: str, *, label: str = "") -> None:
-        """Send a raw frame to one connection, cleaning up on ConnectionClosed."""
+        """Send a raw frame to one connection, isolating per-subscriber failures."""
         try:
             await connection.send(raw)
         except ConnectionClosed:
@@ -810,7 +924,6 @@ class WebSocketChannel(BaseChannel):
             self.logger.warning("connection gone%s", label)
         except Exception:
             self.logger.exception("send failed%s", label)
-            raise
 
     async def send(self, msg: OutboundMessage) -> None:
         # Snapshot the subscriber set so ConnectionClosed cleanups mid-iteration are safe.

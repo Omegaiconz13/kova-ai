@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import threading
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass

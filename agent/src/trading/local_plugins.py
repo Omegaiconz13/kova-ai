@@ -135,8 +135,11 @@ def parse_manifest(path: Path) -> LocalConnectorPlugin:
         raise ValueError(
             "connector and profile ids must use lowercase letters, numbers, dot, dash, or underscore"
         )
+    raw_capabilities = profile_data.get("capabilities", [])
+    if not isinstance(raw_capabilities, list):
+        raise ValueError("connector capabilities must be a list")
     capabilities = tuple(
-        str(value).strip().lower() for value in profile_data.get("capabilities", [])
+        str(value).strip().lower() for value in raw_capabilities
     )
     if not bool(profile_data.get("readonly")) or not _REQUIRED_CAPABILITIES.issubset(
         capabilities
@@ -165,8 +168,11 @@ def parse_manifest(path: Path) -> LocalConnectorPlugin:
     if not module_path.is_file():
         raise ValueError(f"connector entrypoint does not exist: {module_path}")
     auth = payload.get("auth") if isinstance(payload.get("auth"), dict) else {}
+    raw_fields = auth.get("fields", [])
+    if not isinstance(raw_fields, list):
+        raise ValueError("auth fields must be a list")
     fields: list[CredentialField] = []
-    for raw in auth.get("fields", []):
+    for raw in raw_fields:
         if not isinstance(raw, dict):
             raise ValueError("auth fields must be objects")
         name = str(raw.get("name") or "").strip().lower()

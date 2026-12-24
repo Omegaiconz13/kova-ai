@@ -24,10 +24,21 @@ interface LLMFormState {
   provider: string;
   model_name: string;
   base_url: string;
-  temperature: number;
-  timeout_seconds: number;
-  max_retries: number;
+  temperature: number | "";
+  timeout_seconds: number | "";
+  max_retries: number | "";
   reasoning_effort: string;
+}
+
+interface SettingsLoadError {
+  key: "settings.loadLlmSettingsFailed";
+  message: string | null;
+}
+
+function numberOrEmpty(value: string): number | "" {
+  if (value === "") return "";
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : "";
 }
 
 interface CustomDraft {
@@ -77,7 +88,7 @@ function customProfileId(label: string, existing: CustomProviderProfile[]): stri
   return candidate;
 }
 
-export function ModelsSettingsPanel() {
+export function ModelsSettingsPanel({ refreshToken = 0 }: { refreshToken?: number } = {}) {
   const { t } = useTranslation();
   const isDesktop = window.vibeDesktop?.isDesktop === true;
   const [settings, setSettings] = useState<LLMSettings | null>(null);
@@ -102,7 +113,25 @@ export function ModelsSettingsPanel() {
   const [usingProfileId, setUsingProfileId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<SettingsLoadError | null>(null);
+  const formRef = useRef(form);
+  formRef.current = form;
+
+  const applySettings = (value: LLMSettings, profiles: CustomProviderProfile[] = customProfiles) => {
+    const provider = value.providers.find((item) => item.name === value.provider);
+    setSettings(value);
+    setForm(toForm(value));
+    setSelectedValue(selectionForSettings(value, profiles));
+    setModelOptions(Array.from(new Set([
+      value.model_name,
+      provider?.default_model ?? "",
+      ...(provider?.model_options ?? []),
+    ].filter(Boolean))));
+    setModelListHint(null);
+    setEffortLevelsByModel(null);
+    setModelLabels({});
+    setDefaultEffortsByModel({});
+  };
 
   useEffect(() => {
     let alive = true;
@@ -116,24 +145,16 @@ export function ModelsSettingsPanel() {
         if (llmResult.status === "fulfilled") {
           const value = llmResult.value;
           const profiles = customResult.status === "fulfilled" ? (customResult.value?.providers ?? []) : [];
-          setSettings(value);
-          setForm(toForm(value));
           setCustomProfiles(profiles);
-          setSelectedValue(selectionForSettings(value, profiles));
-          setModelOptions(Array.from(new Set([
-            value.model_name,
-            value.providers.find((provider) => provider.name === value.provider)?.default_model ?? "",
-            ...(value.providers.find((provider) => provider.name === value.provider)?.model_options ?? []),
-          ].filter(Boolean))));
+          applySettings(value, profiles);
         } else {
-          const message = llmResult.reason instanceof Error
-            ? llmResult.reason.message
-            : t("settings.unknownError", { defaultValue: "Unknown error" });
-          setLoadError(message);
+          const message = llmResult.reason instanceof Error ? llmResult.reason.message : null;
+          setLoadError({ key: "settings.loadLlmSettingsFailed", message });
+          const detail = message ?? t("settings.unknownError", { defaultValue: "Unknown error" });
           if (isAuthRequiredError(llmResult.reason)) {
-            toast.error(message);
+            toast.error(detail);
           } else {
-            toast.error(t("settings.loadLlmSettingsFailed", { message }));
+            toast.error(t("settings.loadLlmSettingsFailed", { message: detail }));
           }
         }
         if (customResult.status === "rejected") {
@@ -150,7 +171,37 @@ export function ModelsSettingsPanel() {
     return () => {
       alive = false;
     };
-  }, [t]);
+    // Load once on mount so a language switch does not overwrite unsaved edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const lastRefreshTokenRef = useRef(refreshToken);
+  useEffect(() => {
+    if (lastRefreshTokenRef.current === refreshToken) return;
+    lastRefreshTokenRef.current = refreshToken;
+    let alive = true;
+    Promise.allSettled([
+      Promise.resolve().then(() => api.getLLMSettings()),
+      Promise.resolve().then(() => api.listCustomProviders()),
+    ]).then(([llmResult, customResult]) => {
+      if (!alive) return;
+      if (llmResult.status === "fulfilled") {
+        const profiles = customResult.status === "fulfilled"
+          ? (customResult.value?.providers ?? [])
+          : customProfiles;
+        if (customResult.status === "fulfilled") setCustomProfiles(profiles);
+        applySettings(llmResult.value, profiles);
+      } else {
+        toast.error(t("settings.loadLlmSettingsFailed", {
+          message: llmResult.reason instanceof Error
+            ? llmResult.reason.message
+            : t("settings.unknownError", { defaultValue: "Unknown error" }),
+        }));
+      }
+    });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshToken]);
 
   const providers = useMemo(
     () => (settings?.providers ?? []).filter((provider) => provider.name !== "custom"),
@@ -168,10 +219,12 @@ export function ModelsSettingsPanel() {
 
   const currentSelectionRef = useRef(selectedValue);
   currentSelectionRef.current = selectedValue;
+  const modelRequestRef = useRef(0);
 
   const refreshModels = async ({ refresh }: { refresh: boolean }) => {
     if (!form || !selectedProvider) return;
     const requestedSelection = selectedValue;
+    const requestId = ++modelRequestRef.current;
     setModelsLoading(true);
     setModelListHint(null);
     try {
@@ -181,7 +234,7 @@ export function ModelsSettingsPanel() {
         api_key: apiKey.trim() || undefined,
         refresh,
       });
-      if (currentSelectionRef.current !== requestedSelection) return;
+      if (currentSelectionRef.current !== requestedSelection || modelRequestRef.current !== requestId) return;
       setModelOptions(Array.from(new Set([
         form.model_name,
         selectedProvider.default_model,
@@ -202,10 +255,10 @@ export function ModelsSettingsPanel() {
           : t("settings.modelsLoaded", { count: result.models.length }),
       );
     } catch (error) {
-      if (currentSelectionRef.current !== requestedSelection) return;
+      if (currentSelectionRef.current !== requestedSelection || modelRequestRef.current !== requestId) return;
       setModelListHint(error instanceof Error ? error.message : t("settings.modelsLoadFailed"));
     } finally {
-      if (currentSelectionRef.current === requestedSelection) setModelsLoading(false);
+      if (modelRequestRef.current === requestId) setModelsLoading(false);
     }
   };
 
@@ -273,6 +326,7 @@ export function ModelsSettingsPanel() {
     setEffortLevelsByModel(null);
     setModelLabels({});
     setDefaultEffortsByModel({});
+    setModelsLoading(false);
   };
 
   const onProviderChange = (value: string) => {
@@ -341,6 +395,10 @@ export function ModelsSettingsPanel() {
     if (!form || !settings) return;
     const activeCustom = selectedCustomProfile?.active ? selectedCustomProfile : undefined;
     if (form.provider === "custom" && !activeCustom) return;
+    const submittedForm = form;
+    const temperature = form.temperature === "" ? settings.temperature : form.temperature;
+    const timeoutSeconds = form.timeout_seconds === "" ? settings.timeout_seconds : form.timeout_seconds;
+    const maxRetries = form.max_retries === "" ? settings.max_retries : form.max_retries;
     setSaving(true);
     try {
       const desktop = window.vibeDesktop;
@@ -350,13 +408,16 @@ export function ModelsSettingsPanel() {
               provider: "custom",
               model_name: activeCustom.model,
               base_url: activeCustom.base_url,
-              temperature: form.temperature,
-              timeout_seconds: form.timeout_seconds,
-              max_retries: form.max_retries,
+              temperature,
+              timeout_seconds: timeoutSeconds,
+              max_retries: maxRetries,
               reasoning_effort: "",
             }
           : {
               ...form,
+              temperature,
+              timeout_seconds: timeoutSeconds,
+              max_retries: maxRetries,
               reasoning_effort: unsupportedEffort ? "" : form.reasoning_effort,
               api_key: isDesktop ? undefined : apiKey.trim() || undefined,
               clear_api_key: isDesktop ? false : clearApiKey,
@@ -369,7 +430,7 @@ export function ModelsSettingsPanel() {
         );
       }
       setSettings(updated);
-      setForm(toForm(updated));
+      if (formRef.current === submittedForm) setForm(toForm(updated));
       setApiKey("");
       setClearApiKey(false);
       toast.success(t("settings.llmSettingsSaved"));
@@ -398,7 +459,7 @@ export function ModelsSettingsPanel() {
   };
 
   const testAndUseCustom = async () => {
-    if (!form || customBusy) return;
+    if (!form || !settings || customBusy) return;
     const label = customDraft.label.trim();
     const baseUrl = customDraft.base_url.trim();
     const key = customDraft.api_key.trim();
@@ -426,9 +487,9 @@ export function ModelsSettingsPanel() {
           provider: "custom",
           model_name: activated.model,
           base_url: activated.base_url,
-          temperature: form.temperature,
-          timeout_seconds: form.timeout_seconds,
-          max_retries: form.max_retries,
+          temperature: form.temperature === "" ? settings.temperature : form.temperature,
+          timeout_seconds: form.timeout_seconds === "" ? settings.timeout_seconds : form.timeout_seconds,
+          max_retries: form.max_retries === "" ? settings.max_retries : form.max_retries,
           reasoning_effort: "",
         });
       } catch (generationError) {
@@ -493,7 +554,11 @@ export function ModelsSettingsPanel() {
           {loadError ? (
             <div className="text-center">
               <div className="font-medium text-foreground">{t("settings.unavailable")}</div>
-              <div className="mt-1">{loadError}</div>
+              <div className="mt-1">
+                {t(loadError.key, {
+                  message: loadError.message ?? t("settings.unknownError", { defaultValue: "Unknown error" }),
+                })}
+              </div>
             </div>
           ) : (
             <>
@@ -507,17 +572,17 @@ export function ModelsSettingsPanel() {
   }
 
   const usesManagedAuth = Boolean(selectedProvider?.auth_type && selectedProvider.auth_type !== "api_key");
-  const keyStatus = usesManagedAuth && selectedProvider?.login_command
-    ? t(
-        selectedProvider.auth_type === "oauth"
-          ? "settings.providerUsesOauth"
-          : "settings.providerUsesManagedAuth",
-        { command: selectedProvider.login_command },
-      )
-    : settings.api_key_configured
-      ? t("settings.configured")
-      : settings.api_key_required
-        ? t("settings.keepCurrentKey")
+  const providerMatchesSaved = form.provider === settings.provider;
+  const keyConfigured = providerMatchesSaved && settings.api_key_configured;
+  const keyRequired = providerMatchesSaved
+    ? settings.api_key_required
+    : Boolean(selectedProvider?.api_key_required);
+  const keyStatus = keyConfigured
+    ? t("settings.configured")
+    : keyRequired
+      ? t("settings.keepCurrentKey")
+      : usesManagedAuth && selectedProvider?.login_command
+        ? t("settings.providerUsesManagedAuth", { command: selectedProvider.login_command })
         : t("settings.noApiKeyRequired");
   const apiKeyDisabled = !selectedProvider?.api_key_required || clearApiKey;
   const isActiveCustom = Boolean(selectedCustomProfile?.active);
@@ -546,6 +611,7 @@ export function ModelsSettingsPanel() {
                 value={selectedValue}
                 onChange={(event) => onProviderChange(event.target.value)}
                 className={fieldClass}
+                disabled={saving}
               >
                 <optgroup label={t("customProviders.builtInGroup")}>
                   {providers.map((provider) => (
@@ -725,18 +791,20 @@ export function ModelsSettingsPanel() {
                 <div className="grid gap-2">
                   <span className={labelClass}>{t("settings.model")}</span>
                   <div className="flex flex-wrap gap-2">
-                    <ModelPicker
-                      value={form.model_name}
-                      options={modelOptions}
-                      labels={modelLabels}
-                      onChange={(modelName) => setForm({ ...form, model_name: modelName })}
-                      ariaLabel={t("settings.model")}
-                      optionsAriaLabel={t("settings.modelOptions")}
-                    />
+                    <fieldset disabled={saving} className="contents">
+                      <ModelPicker
+                        value={form.model_name}
+                        options={modelOptions}
+                        labels={modelLabels}
+                        onChange={(modelName) => setForm({ ...form, model_name: modelName })}
+                        ariaLabel={t("settings.model")}
+                        optionsAriaLabel={t("settings.modelOptions")}
+                      />
+                    </fieldset>
                     <button
                       type="button"
                       onClick={() => void refreshModels({ refresh: true })}
-                      disabled={modelsLoading}
+                      disabled={modelsLoading || saving}
                       className={secondaryButtonClass}
                       title={t("settings.loadModels")}
                       aria-label={t("settings.loadModels")}
@@ -747,6 +815,7 @@ export function ModelsSettingsPanel() {
                     <button
                       type="button"
                       onClick={() => applyProviderDefaults()}
+                      disabled={saving}
                       className={secondaryButtonClass}
                       title={t("settings.useProviderDefaults")}
                     >
@@ -765,7 +834,7 @@ export function ModelsSettingsPanel() {
                     className={fieldClass}
                     placeholder={selectedProvider.default_base_url}
                     list={selectedProvider.base_url_options?.length ? "llm-base-url-options" : undefined}
-                    disabled={usesManagedAuth}
+                    disabled={usesManagedAuth || saving}
                   />
                   {selectedProvider.base_url_options?.length ? (
                     <datalist id="llm-base-url-options">
@@ -792,7 +861,7 @@ export function ModelsSettingsPanel() {
                       className={`${fieldClass} ps-9`}
                       placeholder={keyStatus}
                       autoComplete="current-password"
-                      disabled={apiKeyDisabled}
+                      disabled={apiKeyDisabled || saving}
                     />
                   </div>
                   <div className="flex items-start justify-between gap-3">
@@ -807,6 +876,7 @@ export function ModelsSettingsPanel() {
                             if (event.target.checked) setApiKey("");
                           }}
                           className="h-3.5 w-3.5 accent-primary"
+                          disabled={saving}
                         />
                         {t("settings.clearApiKey")}
                       </label>
@@ -829,8 +899,9 @@ export function ModelsSettingsPanel() {
                 max={2}
                 step={0.1}
                 value={form.temperature}
-                onChange={(event) => setForm({ ...form, temperature: Number(event.target.value) })}
+                onChange={(event) => setForm({ ...form, temperature: numberOrEmpty(event.target.value) })}
                 className={fieldClass}
+                disabled={saving}
               />
               <span className={hintClass}>{t("settings.temperatureDesc")}</span>
             </label>
@@ -841,7 +912,7 @@ export function ModelsSettingsPanel() {
                 value={unsupportedEffort ? "" : form.reasoning_effort}
                 onChange={(event) => setForm({ ...form, reasoning_effort: event.target.value })}
                 className={fieldClass}
-                disabled={Boolean(selectedCustomProfile) && !isActiveCustom}
+                disabled={saving || (Boolean(selectedCustomProfile) && !isActiveCustom)}
               >
                 <option value="">{t("settings.providerDefault")}</option>
                 {visibleEffortLevels.map((level) => {
@@ -879,8 +950,9 @@ export function ModelsSettingsPanel() {
                 max={3600}
                 step={1}
                 value={form.timeout_seconds}
-                onChange={(event) => setForm({ ...form, timeout_seconds: Number(event.target.value) })}
+                onChange={(event) => setForm({ ...form, timeout_seconds: numberOrEmpty(event.target.value) })}
                 className={fieldClass}
+                disabled={saving}
               />
             </label>
 
@@ -892,8 +964,9 @@ export function ModelsSettingsPanel() {
                 max={20}
                 step={1}
                 value={form.max_retries}
-                onChange={(event) => setForm({ ...form, max_retries: Number(event.target.value) })}
+                onChange={(event) => setForm({ ...form, max_retries: numberOrEmpty(event.target.value) })}
                 className={fieldClass}
+                disabled={saving}
               />
             </label>
           </div>

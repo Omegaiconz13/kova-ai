@@ -73,8 +73,38 @@ def _install_fake_popen(monkeypatch: pytest.MonkeyPatch, popen: _FakePopen) -> N
         'start "" taskkill /F /IM python.exe',
         "powershell -NoProfile -Command \"Stop-Process -Name python -Force\"",
         "powershell -Command \"Get-Process python | Stop-Process -Force\"",
+        "powershell.exe -NoProfile -Command \"Stop-Process -Name python -Force\"",
+        "pwsh.exe -Command \"Get-Process python | Stop-Process -Force\"",
         "pkill -9 -f python",
         "killall python3",
+        "echo hi | pkill python",
+        "sh -c 'pkill python'",
+        "env pkill python",
+        "pkill -f '[p]ython'",
+        "kill $(pgrep python)",
+        "xargs pkill python",
+        "pgrep -f python | xargs kill -9",
+        "pkill -f 'py''thon'",
+        "for p in $(pgrep python); do kill -9 $p; done",
+        "kill $(pidof python)",
+        "kill -9 $(pidof -s python3)",
+        "ps -o pid= -C python3 | xargs kill",
+        "pkill -f pyth",
+        'pkill -f "pyth.*"',
+        'pkill -f "[p]yth.."',
+        "find . -name '*.py' -exec pkill -f python {} \\;",
+        "ssh localhost pkill -f python",
+        "ssh omega@host 'killall python3'",
+        "docker exec -it box pkill -f python",
+        "watch -n1 pkill -f python",
+        "watch 'killall python3'",
+        "nsenter -t 1 -p pkill -f python",
+        "parallel pkill -f python ::: a b",
+        "ionice -c3 pkill -f python",
+        "fakeroot pkill -f python",
+        "systemd-run --scope pkill -f python",
+        "ps aux | grep python | xargs kill",
+        "(ps aux | grep python) | xargs kill",
     ],
 )
 def test_rejects_broad_python_process_termination(
@@ -97,6 +127,28 @@ def test_rejects_broad_python_process_termination(
         "python --version",
         "taskkill /PID 4321 /T /F",
         "echo python.exe",
+        'rg -n "pkill -f python" agent/src',
+        'grep -rn "killall python3" docs/',
+        'echo "killall python is blocked" > notes.md',
+        "ps aux | grep python; kill 4242",
+        "grep python README.md; kill 1",
+        "ps aux | grep python",
+        "kill 4242",
+        "kill 1234",
+        "grep python README.md",
+        "pkill -f myapp",
+        "sh -c 'pkill -f myapp'",
+        "rg -n 'def run_loop' agent/src",
+        "pkill -f pytest",
+        "pgrep -f pytest | xargs kill",
+        "kill -9 $(pgrep -f pytest)",
+        "journalctl -u x | grep python",
+        "grep python README.md",
+        "find . -name 'notes.md'",
+        "pgrep -f python; docker kill app",
+        "ps -C python3 -o pid=; docker kill app",
+        "docker kill app",
+        "kubectl delete pod app",
     ],
 )
 def test_allows_non_broad_process_commands(
@@ -110,6 +162,14 @@ def test_allows_non_broad_process_commands(
 
     assert result["status"] == "ok"
     assert result["exit_code"] == 0
+
+
+def test_deeply_nested_command_substitution_is_blocked_without_recursion_error() -> None:
+    from src.tools._shell_safety import broad_python_kill_error
+
+    command = "$(" * 1200 + "pkill -f python" + ")" * 1200
+
+    assert broad_python_kill_error(command) is not None
 
 
 def test_timeout_kills_process_tree(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -187,3 +247,39 @@ def test_windows_description_keeps_the_cmd_exe_heredoc_rule() -> None:
     assert "cmd.exe" in windows and "Heredocs (<<) are not supported" in windows
     assert "/bin/sh" not in windows
     assert BashTool.description.startswith(bash_tool._shell_description(bash_tool.os.name))
+
+
+def test_sandbox_workspace_restricts_to_workspace_or_run_dirs(tmp_path: Path) -> None:
+    from src.tools.sandbox import SandboxSettings
+
+    runtime = tmp_path / "runtime"
+    runs = runtime / "runs"
+    run_dir = runs / "run1"
+    workspace = runtime / "workspace"
+    run_dir.mkdir(parents=True)
+    workspace.mkdir()
+    settings = SandboxSettings(runtime_root=runtime, enabled=True)
+
+    assert bash_tool._sandbox_workspace(None, settings) == workspace.resolve()
+    assert bash_tool._sandbox_workspace(runs, settings) == workspace.resolve()
+    assert bash_tool._sandbox_workspace(run_dir, settings) == run_dir.resolve()
+    assert bash_tool._sandbox_workspace(run_dir / "code", settings) == (run_dir / "code").resolve()
+    assert bash_tool._sandbox_workspace(workspace / "sub", settings) == (workspace / "sub").resolve()
+    assert bash_tool._sandbox_workspace(tmp_path / "elsewhere", settings) == workspace.resolve()
+
+
+def test_filter_registry_copies_sandbox(tmp_path: Path) -> None:
+    from src.agent.tools import ToolRegistry
+    from src.tools import _filter_registry
+    from src.tools.sandbox import SandboxSettings
+
+    policy = ToolPolicy.from_config(get_env_config())
+    full = ToolRegistry(policy=policy)
+    sentinel = SandboxSettings(runtime_root=tmp_path / "runtime", enabled=True)
+    full.sandbox = sentinel
+    full.hooks = object()
+    full.background = object()
+
+    filtered = _filter_registry(full, [], include_shell_tools=False)
+
+    assert filtered.sandbox is sentinel

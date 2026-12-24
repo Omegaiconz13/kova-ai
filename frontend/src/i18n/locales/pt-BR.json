@@ -898,6 +898,7 @@
     "findings": "Ver resultados",
     "source": "Fonte",
     "interval": "Intervalo (s)",
+    "operator": "Operador",
     "localHint": "local só avalia tarefas concluídas. Use outra fonte para eventos da API.",
     "value": "Limite",
     "title": "Caixa de tarefas",
@@ -2148,6 +2149,7 @@
     "loadingCharts": "Carregando dados do gráfico",
     "loadingSelectedChart": "Carregando gráfico selecionado...",
     "pickSymbolToLoad": "Escolha um símbolo para carregar os dados do gráfico.",
+    "chartLoadFailed": "Falha ao carregar os dados do gráfico.",
     "equityDrawdown": "Patrimônio e drawdown",
     "noTrades": "Nenhuma negociação registrada.",
     "time": "Hora",
@@ -2337,6 +2339,7 @@
     "delta": "Delta",
     "selectTwoRuns": "Selecione duas execuções para comparar suas métricas.",
     "loadError": "Falha ao carregar dados de execução. Por favor, tente novamente.",
+    "retry": "Tentar novamente",
     "totalReturn": "Retorno total",
     "annualizedReturn": "Retorno Anualizado",
     "sharpeRatio": "Índice de Sharpe",
@@ -2548,6 +2551,8 @@
       "return": "Retorno sobre o valor nominal das ações"
     },
     "comparison": {
+      "labelRequired": "Os nomes de estratégia não podem ficar vazios.",
+      "labelDuplicate": "Os nomes de estratégia devem ser distintos.",
       "title": "Comparar estratégias",
       "basis": "Salve as pernas e edite para comparar. Todas usam o preço de entrada, posição em ações, vencimento e taxas atuais. O retorno usa o valor nocional inicial das ações; opções isoladas não têm esse denominador.",
       "current": "Estratégia atual",
@@ -3188,6 +3193,7 @@
       "empty": "O histórico começa após uma atualização completa"
     },
     "credentials": {
+      "unknownProfile": "Acesso desconhecido",
       "title": "Conexões e credenciais",
       "readOnlyProfile": "Perfil somente leitura",
       "writableProfile": "Perfil com capacidade de gravação",
@@ -3225,6 +3231,9 @@
       "removeAccount": "Remover conta",
       "includeCash": "Incluir o caixa desta conta",
       "noAccounts": "Nenhuma conta selecionada",
+      "loading": "Carregando as configurações da conta…",
+      "loadError": "Não foi possível carregar as configurações da conta.",
+      "retry": "Tentar novamente",
       "addTitle": "Adicionar uma conta",
       "addHint": "Conecte uma conta de corretora somente leitura neste computador.",
       "openConnections": "Abrir central de conexões",
@@ -3613,6 +3622,7 @@
     "factor_audit": "Contratos de fatores",
     "replay": "Revisão de tarefas",
     "sourceRun": "Execução salva",
+    "sourceRunMissing": "A execução salva {{id}} não está mais disponível.",
     "chooseRun": "Escolher execução",
     "noRuns": "Conclua um backtest para reutilizar os dados salvos.",
     "feeLevels": "Multiplicadores de custos de negociação",

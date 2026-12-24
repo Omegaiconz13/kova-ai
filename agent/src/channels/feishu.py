@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import re
+import tempfile
 import threading
 import time
 import uuid
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from lark_oapi.api.im.v1.model import MentionEvent, P2ImMessageReceiveV1
 
 FEISHU_AVAILABLE = importlib.util.find_spec("lark_oapi") is not None
+FEISHU_MAX_INBOUND_MEDIA_BYTES = 20 * 1024 * 1024
 _LOGIN_CONSOLE = Console()
 
 
@@ -930,11 +932,13 @@ class FeishuChannel(BaseChannel):
             else:
                 replacement = f"@{name}"
 
-            text = re.sub(pattern, replacement, text)
+            text = re.sub(pattern, lambda _match, value=replacement: value, text)
 
         return text
 
     def _is_bot_mention_event(self, mention: Any) -> bool:
+        if getattr(mention, "key", None) == "@_all":
+            return False
         mid = getattr(mention, "id", None)
         if not mid:
             return False
@@ -969,10 +973,6 @@ class FeishuChannel(BaseChannel):
 
     def _is_bot_mentioned(self, message: Any) -> bool:
         """Check if the bot is @mentioned in the message."""
-        raw_content = message.content or ""
-        if "@_all" in raw_content:
-            return True
-
         for mention in getattr(message, "mentions", None) or []:
             if self._is_bot_mention_event(mention):
                 return True
@@ -1456,7 +1456,16 @@ class FeishuChannel(BaseChannel):
                 file_data = response.file
                 # GetMessageResourceRequest returns BytesIO, need to read bytes
                 if hasattr(file_data, "read"):
-                    file_data = file_data.read()
+                    file_data = file_data.read(FEISHU_MAX_INBOUND_MEDIA_BYTES + 1)
+                if (
+                    file_data is not None
+                    and len(file_data) > FEISHU_MAX_INBOUND_MEDIA_BYTES
+                ):
+                    self.logger.warning(
+                        "Image download too large: bytes>%s",
+                        FEISHU_MAX_INBOUND_MEDIA_BYTES,
+                    )
+                    return None, None
                 return file_data, response.file_name
             else:
                 self.logger.error(
@@ -1490,7 +1499,16 @@ class FeishuChannel(BaseChannel):
             if response.success():
                 file_data = response.file
                 if hasattr(file_data, "read"):
-                    file_data = file_data.read()
+                    file_data = file_data.read(FEISHU_MAX_INBOUND_MEDIA_BYTES + 1)
+                if (
+                    file_data is not None
+                    and len(file_data) > FEISHU_MAX_INBOUND_MEDIA_BYTES
+                ):
+                    self.logger.warning(
+                        "File download too large: bytes>%s",
+                        FEISHU_MAX_INBOUND_MEDIA_BYTES,
+                    )
+                    return None, None
                 return file_data, response.file_name
             else:
                 self.logger.error(
@@ -1516,6 +1534,15 @@ class FeishuChannel(BaseChannel):
         if candidate in ("", ".", ".."):
             return safe_filename(fallback) or uuid.uuid4().hex
         return candidate
+
+    @staticmethod
+    def _write_unique_media_file(media_dir: Path, filename: str, data: bytes) -> Path:
+        stem, ext = os.path.splitext(filename)
+        with tempfile.NamedTemporaryFile(
+            dir=media_dir, prefix=f"{stem[:32] or 'file'}_", suffix=ext, delete=False
+        ) as out:
+            out.write(data)
+            return Path(out.name)
 
     async def _download_and_save_media(
         self, msg_type: str, content_json: dict, message_id: str | None = None
@@ -1571,8 +1598,9 @@ class FeishuChannel(BaseChannel):
 
         if data and filename:
             filename = self._safe_media_filename(filename, fallback_filename)
-            file_path = media_dir / filename
-            file_path.write_bytes(data)
+            file_path = await asyncio.to_thread(
+                self._write_unique_media_file, media_dir, filename, data
+            )
             path_str = str(file_path)
             self.logger.debug("Downloaded %s to %s", msg_type, path_str)
             return path_str, f"[{msg_type}: {path_str}]"
@@ -2191,7 +2219,12 @@ class FeishuChannel(BaseChannel):
         generic adapter contract because Feishu's reply and upload APIs do not
         expose one uniform receipt shape.
         """
-        if msg.media or msg.reply_to or msg.metadata:
+        if (
+            msg.media
+            or msg.reply_to
+            or (msg.metadata or {}).get("message_id")
+            or (msg.metadata or {}).get("thread_id")
+        ):
             return await super().send_with_receipt(msg)
         if not self._client:
             raise RuntimeError("Feishu client is not initialized")

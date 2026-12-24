@@ -66,6 +66,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 from typing import Any, NamedTuple
 from xml.etree import ElementTree
@@ -272,11 +273,31 @@ _NUM = r"(?<![\w.-])(-?\d+(?:\.\d+)?)"
 # each state a delta; reading one as the level fabricates a number the paper
 # never claimed, which is the exact failure this module's gate exists to
 # prevent. The guard sits immediately after the alias and consumes nothing, so
-# the scan simply moves on to the next alias in the sentence.
+# the scan simply moves on to the next alias in the sentence. The rise/grow/fall
+# verbs require "by"/"from"/a number so "rose to 18%" stays a level while
+# "rose 3%" and "fell 4% to 45%" are deltas.
 _NOT_DELTA = (
-    r"(?!\s*[-–]?\s*(?:improvement|gain|increase|uplift|boost|lift|"
-    r"reduction|decrease|decline|decay|drop|deterioration|degradation|"
-    r"loss|erosion|differential)s?\b)"
+    r"(?!\s*[-–]?\s*(?:"
+    r"improv(?:ement|ements|ed|es|ing)|"
+    r"gain(?:s|ed|ing)?|"
+    r"increas(?:e|es|ed|ing)|"
+    r"uplift(?:s|ed|ing)?|"
+    r"boost(?:s|ed|ing)?|"
+    r"lift(?:s|ed|ing)?|"
+    r"reduc(?:tion|tions|ed|es|ing)|"
+    r"decreas(?:e|es|ed|ing)|"
+    r"declin(?:e|es|ed|ing)|"
+    r"decay(?:s|ed|ing)?|"
+    r"drop(?:s|ped|ping)?|"
+    r"deteriorat(?:ion|ions|ed|es|ing)|"
+    r"degrad(?:ation|ations|ed|es|ing)|"
+    r"los(?:s|ses|t|ing)|"
+    r"eros(?:ion|ions|ed|es|ing)|"
+    r"differential(?:s)?|"
+    r"(?:grew|grown|grow(?:s|ing)?|fell|fallen|fall(?:s|ing)?|rose|risen|ris(?:e|es|ing)|"
+    r"climb(?:ed|s|ing)?|surged|jumped|plunged|tumbled|rallied|soared|slipped|dipped|sank|advanced|retreated)"
+    r"\s+(?:by|from|[-+]?\d+(?:\.\d+)?)"
+    r")\b)"
 )
 
 # Evidence a sentence can offer for an AMBIGUOUS metric alias. A spec lists the
@@ -319,7 +340,7 @@ _PERFORMANCE_SPECS: tuple[_MetricSpec, ...] = (
     _MetricSpec(
         "sharpe_ratio", "Sharpe ratio", "ratio",
         (rf"sharpe(?:\s+ratios?|s)?(?:\s+(?:of|is|are|was|were|at|to|reaching|equal\s+to)|\s*[:=])?\s*\$?{_NUM}\$?",),
-        strong=r"sharpe",
+        strong=r"\bsharpe(?:\s+ratios?|s)?\b",
     ),
     _MetricSpec(
         "information_ratio", "information ratio", "ratio",
@@ -781,15 +802,18 @@ def _extract_performance(segments: list[tuple[str, int, str]]) -> list[dict[str,
                     break
             if hit is not None:
                 value = float(hit.group(1))
-                if all(v["value"] != value for v in values):
-                    values.append({
-                        "value": value,
-                        "matched_text": hit.group(0),
-                        "evidence": _evidence(section, index, sentence),
-                    })
-                if len(values) >= _MAX_METRIC_CLAIMS:
-                    break
-            elif keyword_row is None:
+                if not math.isfinite(value):
+                    hit = None
+                else:
+                    if all(v["value"] != value for v in values):
+                        values.append({
+                            "value": value,
+                            "matched_text": hit.group(0),
+                            "evidence": _evidence(section, index, sentence),
+                        })
+                    if len(values) >= _MAX_METRIC_CLAIMS:
+                        break
+            if hit is None and keyword_row is None:
                 keyword_row = {
                     **base,
                     "value": None,
@@ -1598,7 +1622,7 @@ class ResearchPapersTool(BaseTool):
                 "missing_ids": result["missing_ids"],
                 "papers": result["papers"],
                 "next_actions": list(_NEXT_ACTIONS),
-            }, ensure_ascii=False)
+            }, ensure_ascii=False, allow_nan=False)
 
         query = kwargs.get("query")
         if query is not None and (not isinstance(query, str) or not query.strip()):
@@ -1656,4 +1680,4 @@ class ResearchPapersTool(BaseTool):
         }
         if fallback := result.get("phrase_query_returned_nothing"):
             envelope["phrase_query_returned_nothing"] = fallback
-        return json.dumps(envelope, ensure_ascii=False)
+        return json.dumps(envelope, ensure_ascii=False, allow_nan=False)

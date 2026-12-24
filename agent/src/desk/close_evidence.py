@@ -351,7 +351,10 @@ def comparison_note(pairs: dict[str, ClosePair], limit: int, *, request: str = "
     for left, right in combinations(included, 2):
         if not _comparable(left, right):
             continue
-        line = f"{left.symbol} minus {right.symbol}: {left.change - right.change:+.4f}pp."
+        with localcontext() as ctx:
+            ctx.prec = max(ctx.prec, 40)
+            spread = left.change - right.change
+        line = f"{left.symbol} minus {right.symbol}: {spread:+.4f}pp."
         if len(line) > remaining:
             break
         lines.append(line)

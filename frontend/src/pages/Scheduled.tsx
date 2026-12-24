@@ -275,6 +275,7 @@ export function Scheduled() {
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (saving) return;
     setComposerError(null);
     if (!prompt.trim()) {
       setComposerError(t("scheduled.promptRequired"));

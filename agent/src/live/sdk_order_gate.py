@@ -138,9 +138,6 @@ def execute_live_order(
         )
     intent = normalized
 
-    positions = _safe_read(connector_module, "get_positions", config)
-    balance = _safe_read(connector_module, "get_account_snapshot", config)
-
     try:
         with daily_order_lock(broker):
             if broker == "alpaca":
@@ -149,6 +146,13 @@ def execute_live_order(
                 )
                 if recovery is not None:
                     return recovery
+            if halt_flag_set(broker):
+                return _deny(
+                    broker, session_id, "live trading halted",
+                    ["mandate", "expiry", "halt_flag"], mandate, intent=intent,
+                )
+            positions = _safe_read(connector_module, "get_positions", config)
+            balance = _safe_read(connector_module, "get_account_snapshot", config)
             daily_count = read_daily_count(broker)
             breach = check_mandate(
                 mandate,
@@ -408,8 +412,12 @@ def _execute_and_audit_live_action(
             error=_error_message(result),
         )
     else:
+        accounting_failed = False
         if consume_daily_count:
-            increment_daily_count(broker)
+            try:
+                increment_daily_count(broker)
+            except DailyCountError:
+                accounting_failed = True
         record = _audit_action(
             broker,
             session_id,
@@ -424,6 +432,7 @@ def _execute_and_audit_live_action(
                 "allowed": True,
                 "decision": _DECISION_ALLOW,
                 "checked_limits": checked,
+                **({"reason_code": "daily_action_accounting_failed"} if accounting_failed else {}),
             },
         )
 

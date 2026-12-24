@@ -46,6 +46,7 @@ from src.channels.registry import (
     inspect_channels,
     load_channel_class,
 )
+from src.channels.utils import parse_bool
 from src.config import writer as _config_writer
 from src.config.paths import get_config_path, get_workspace_path
 
@@ -218,6 +219,19 @@ def _normalize_nullable_blanks(name: str, patch: dict[str, Any]) -> dict[str, An
         else value
         for key, value in patch.items()
     }
+
+def _normalize_enabled(value: Any) -> Any:
+    """Parse form-encoded boolean strings for the ``enabled`` lifecycle key."""
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"1", "true", "yes", "on"}:
+            return True
+        if lowered in {"", "0", "false", "no", "off"}:
+            return False
+    elif isinstance(value, int) and not isinstance(value, bool) and value in (0, 1):
+        return bool(value)
+    return value
+
 
 def _clear_flags(extra: dict[str, Any] | None) -> list[str]:
     """Return the ``clear_<field>`` targets from a request's extra keys."""
@@ -438,11 +452,15 @@ async def _hot_apply(
         async with _runtime_lock:
             try:
                 await asyncio.wait_for(runtime.stop(), timeout=_FALLBACK_STOP_TIMEOUT_S)
-            except Exception:  # noqa: BLE001 - a wedged stop must not block the rebuild
+            except Exception as stop_exc:  # noqa: BLE001 - a wedged stop must not leak adapters
                 logger.warning(
-                    "Stopping the failed runtime timed out; resetting anyway",
+                    "Stopping the failed runtime did not complete; keeping the old runtime",
                     exc_info=True,
                 )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail={"code": "reset_failed", "message": reason},
+                ) from stop_exc
             _state.reset_channel_runtime()
             fresh = host._get_channel_runtime()
             await fresh.start(start_manager=True)
@@ -466,6 +484,8 @@ async def _apply_update(name: str, payload: ChannelConfigUpdateRequest) -> dict[
     patch = _drop_echoed_url_rewrites(
         stored, _normalize_nullable_blanks(name, _patch_of(name, payload.config))
     )
+    if "enabled" in patch:
+        patch["enabled"] = _normalize_enabled(patch["enabled"])
     clears = _clear_flags(payload.model_extra)
     merged = {**stored, **patch}
     for key in clears:
@@ -477,7 +497,7 @@ async def _apply_update(name: str, payload: ChannelConfigUpdateRequest) -> dict[
     if unknown:
         raise _reject_validation(unknown)
 
-    enabling = bool(merged.get("enabled")) and not bool(stored.get("enabled"))
+    enabling = parse_bool(merged.get("enabled")) and not parse_bool(stored.get("enabled"))
     if enabling and cls.supports_connection_test and not payload.skip_verify:
         try:
             probe = await instance.test_connection()

@@ -149,6 +149,29 @@ def _sha256_path(cache_path: Path) -> Path:
     return cache_path.with_suffix(cache_path.suffix + ".sha256")
 
 
+_MIN_HMAC_KEY_BYTES = 32
+
+
+def _read_hmac_key_file(key_path: Path) -> bytes | None:
+    """Read a persisted HMAC key, rejecting missing, malformed or short keys."""
+    try:
+        key = bytes.fromhex(key_path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+    return key if len(key) >= _MIN_HMAC_KEY_BYTES else None
+
+
+def _persist_hmac_key(key_path: Path, key: bytes) -> None:
+    """Atomically write a 0600 key file, replacing an invalid one."""
+    tmp_path = key_path.with_name(f"{key_path.name}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.write(fd, key.hex().encode("utf-8"))
+    finally:
+        os.close(fd)
+    os.replace(tmp_path, key_path)
+
+
 def _cache_hmac_key(cache_dir: Path) -> bytes:
     """Return the secret backing the cache sidecar HMAC.
 
@@ -162,10 +185,9 @@ def _cache_hmac_key(cache_dir: Path) -> bytes:
         return configured.encode("utf-8")
 
     key_path = cache_dir / ".hmac_key"
-    try:
-        return bytes.fromhex(key_path.read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
-        pass
+    existing = _read_hmac_key_file(key_path)
+    if existing is not None:
+        return existing
 
     key = secrets.token_bytes(32)
     try:
@@ -178,10 +200,16 @@ def _cache_hmac_key(cache_dir: Path) -> bytes:
         finally:
             os.close(fd)
     except FileExistsError:
+        existing = _read_hmac_key_file(key_path)
+        if existing is not None:
+            return existing
+        # An empty, truncated or malformed key file would make the HMAC
+        # forgeable; replace it with a fresh 32-byte secret.
         try:
-            return bytes.fromhex(key_path.read_text(encoding="utf-8").strip())
-        except (OSError, ValueError):
-            return key
+            _persist_hmac_key(key_path, key)
+        except OSError as exc:
+            logger.warning("hmac key replace failed (%s); using ephemeral key", exc)
+        return key
     except OSError as exc:
         logger.warning("hmac key persist failed (%s); using ephemeral key", exc)
     return key
@@ -727,7 +755,6 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
     results.sort(key=lambda r: r["ir"], reverse=True)
     top = results[:top_n]
 
-    output_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     report_path = output_dir / f"alpha_bench_{ts}_{secrets.token_hex(16)}.html"
 
@@ -763,6 +790,7 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
     }
 
     try:
+        output_dir.mkdir(parents=True, exist_ok=True)
         report_html = _render_html(context)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         report_fd = os.open(report_path, flags, 0o666)

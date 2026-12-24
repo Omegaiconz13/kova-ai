@@ -80,8 +80,12 @@ def display_page(
         view for view in (display_item(item) for item in items if item.seq > after)
         if view is not None and (before is None or view["seq"] < before)
     ]
+    if limit <= 0:
+        page: List[Dict[str, Any]] = []
+    else:
+        page = shown[:limit] if before is None else shown[-limit:]
     return {
-        "items": shown[:limit] if before is None else shown[-limit:],
-        "has_more": len(shown) > limit,
+        "items": page,
+        "has_more": len(shown) > max(limit, 0),
         "cursor": max((item.seq for item in items), default=0),
     }

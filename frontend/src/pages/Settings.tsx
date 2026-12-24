@@ -6,11 +6,12 @@ import {
   MessagesSquare,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate } from "react-router";
+import { useInRouterContext, useLocation, useNavigate } from "react-router";
 import { ModelsSettingsPanel } from "@/components/settings/ModelsSettingsPanel";
 import { DataMarketsPanel } from "@/components/settings/DataMarketsPanel";
 import { ChannelSettings } from "@/components/settings/ChannelSettings";
 import { SystemStoragePanel } from "@/components/settings/SystemStoragePanel";
+import { CustomProviderManager } from "@/components/settings/CustomProviderManager";
 import { cn } from "@/lib/utils";
 
 const SETTINGS_TABS = [
@@ -28,10 +29,14 @@ function parseSettingsTab(value: string | null): SettingsTab {
     : "models";
 }
 
-export function Settings() {
+interface SettingsViewProps {
+  navigate?: (to: string) => void;
+  location?: { pathname: string; search: string };
+}
+
+function SettingsView({ navigate, location }: SettingsViewProps) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const [modelsRefreshToken, setModelsRefreshToken] = useState(0);
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (typeof window === "undefined") return "models";
     if (window.location.hash === "#history-storage") return "system";
@@ -76,9 +81,11 @@ export function Settings() {
   const selectTab = (tab: SettingsTab) => {
     setActiveTab(tab);
     setPendingHistoryScroll(false);
-    const params = new URLSearchParams(location.search);
+    const params = new URLSearchParams(location?.search ?? window.location.search);
     params.set("tab", tab);
-    navigate(`${location.pathname}?${params.toString()}`);
+    const target = `${location?.pathname ?? window.location.pathname}?${params.toString()}`;
+    if (navigate) navigate(target);
+    else window.history.replaceState(null, "", target);
   };
 
   const panelClass = "min-w-0 focus-visible:outline-none";
@@ -132,7 +139,10 @@ export function Settings() {
               hidden={activeTab !== "models"}
               className={panelClass}
             >
-              <ModelsSettingsPanel />
+              <div className="space-y-8">
+                <ModelsSettingsPanel refreshToken={modelsRefreshToken} />
+                <CustomProviderManager onActivated={() => setModelsRefreshToken((value) => value + 1)} />
+              </div>
             </div>
 
             <div
@@ -169,4 +179,15 @@ export function Settings() {
       </div>
     </div>
   );
+}
+
+function RoutedSettings() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  return <SettingsView navigate={navigate} location={location} />;
+}
+
+export function Settings() {
+  const inRouter = useInRouterContext();
+  return inRouter ? <RoutedSettings /> : <SettingsView />;
 }

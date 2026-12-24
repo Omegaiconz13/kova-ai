@@ -32,11 +32,15 @@ export function VolatilitySurfaceGrid() {
     () => DEFAULT_SURFACE_OBSERVATIONS.map((observation) => ({ ...observation })),
   );
   const [result, setResult] = useState<VolatilitySurfaceResponse | null>(null);
+  const [resultKey, setResultKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nextId = useRef(DEFAULT_SURFACE_OBSERVATIONS.length + 1);
   const generation = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
+  const inputKey = JSON.stringify([spot, strikes, expiryDays, observations]);
+  const inputKeyRef = useRef(inputKey);
+  inputKeyRef.current = inputKey;
 
   useEffect(() => () => {
     generation.current += 1;
@@ -63,12 +67,14 @@ export function VolatilitySurfaceGrid() {
     event.preventDefault();
     const currentGeneration = ++generation.current;
     controllerRef.current?.abort();
+    const requestKey = inputKey;
     const request = buildVolatilitySurfaceRequest(spot, observations, strikes, expiryDays);
     const issue = request ? volatilitySurfaceIssue(request) : null;
     if (!request || issue) {
       controllerRef.current = null;
       setLoading(false);
       setResult(null);
+      setResultKey(null);
       setError(issue ? t(`options.surface.${issue.key}`, issue.values) : t("options.surface.invalid"));
       return;
     }
@@ -78,10 +84,14 @@ export function VolatilitySurfaceGrid() {
     setError(null);
     try {
       const next = await api.computeVolatilitySurface(request, controller.signal);
-      if (generation.current === currentGeneration) setResult(next);
+      if (generation.current === currentGeneration && inputKeyRef.current === requestKey) {
+        setResult(next);
+        setResultKey(requestKey);
+      }
     } catch (cause) {
-      if (generation.current === currentGeneration && !controller.signal.aborted) {
+      if (generation.current === currentGeneration && !controller.signal.aborted && inputKeyRef.current === requestKey) {
         setResult(null);
+        setResultKey(null);
         setError(cause instanceof Error ? cause.message : t("options.surface.invalid"));
       }
     } finally {
@@ -89,8 +99,9 @@ export function VolatilitySurfaceGrid() {
     }
   };
 
-  const points = new Map(result?.points.map((point) => [pointKey(point), point]) ?? []);
-  const ivValues = result?.points.map((point) => point.implied_volatility) ?? [];
+  const visibleResult = result && resultKey === inputKey ? result : null;
+  const points = new Map(visibleResult?.points.map((point) => [pointKey(point), point]) ?? []);
+  const ivValues = visibleResult?.points.map((point) => point.implied_volatility) ?? [];
   const minIv = ivValues.length ? Math.min(...ivValues) : 0;
   const maxIv = ivValues.length ? Math.max(...ivValues) : 0;
 
@@ -156,23 +167,23 @@ export function VolatilitySurfaceGrid() {
       </form>
 
       {error && <div role="alert" className="mt-3 rounded border border-danger/30 bg-danger/5 p-3 text-sm text-danger">{error}</div>}
-      {!result && !error && <p className="mt-3 text-xs text-muted-foreground">{t("options.surface.empty")}</p>}
+      {!visibleResult && !error && <p className="mt-3 text-xs text-muted-foreground">{t("options.surface.empty")}</p>}
 
-      {result && (
+      {visibleResult && (
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[32rem] border-separate border-spacing-1 text-center text-xs">
             <caption className="mb-2 text-left text-xs text-muted-foreground">{t("options.surface.caption")}</caption>
             <thead>
               <tr>
                 <th className="p-2 text-left text-muted-foreground">{t("options.surface.expiryDays")}</th>
-                {result.strikes.map((strike) => <th className="p-2 font-medium" key={strike}>{strike}</th>)}
+                {visibleResult.strikes.map((strike) => <th className="p-2 font-medium" key={strike}>{strike}</th>)}
               </tr>
             </thead>
             <tbody>
-              {result.expiries.map((expiry) => (
+              {visibleResult.expiries.map((expiry) => (
                 <tr key={expiry}>
                   <th className="p-2 text-left font-medium text-muted-foreground">{Math.round(expiry * 365)}</th>
-                  {result.strikes.map((strike) => {
+                  {visibleResult.strikes.map((strike) => {
                     const point = points.get(`${strike}:${expiry}`);
                     if (!point) return <td key={strike}>N/A</td>;
                     return (

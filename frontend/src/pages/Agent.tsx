@@ -14,7 +14,7 @@ import { useSessionsStore } from "@/stores/sessions";
 import { BackgroundTasks } from "@/components/chat/BackgroundTasks";
 import { useSSE } from "@/hooks/useSSE";
 import { useLlmUsageCounter } from "@/hooks/useLlmUsageCounter";
-import { ApiError, AUTH_REQUIRED_MESSAGE, api, isAuthRequiredError, isQueuedMessage, type GoalSnapshot, type MandateProposal, type MandateCommitted, type ScheduledResearchProposal, type LiveAction, type LiveHalted, type LLMSettings, type SessionModelSelection } from "@/lib/api";
+import { ApiError, AUTH_REQUIRED_MESSAGE, api, isAuthRequiredError, isQueuedMessage, type GoalSnapshot, type MandateProposal, type MandateCommitted, type ScheduledResearchProposal, type LiveAction, type LiveHalted, type LLMSettings, type SessionModelSelection, type ThreadDisplayItem, type LiveBrokerStatus, type LiveStatus } from "@/lib/api";
 import {
   addQueuedInput,
   applyThreadEvent,
@@ -86,7 +86,7 @@ import { groupMessages, type MsgGroup } from "@/pages/agentTranscript";
 const act = () => useAgentStore.getState();
 
 async function hydrateDeskRunDetail(runId: string): Promise<void> {
-  const payload = await api.getDeskRun(encodeURIComponent(runId)).catch(() => null);
+  const payload = await api.getDeskRun(runId).catch(() => null);
   act().updateDeskStatus(runId, (current) => {
     const next = payload ? mergeDeskRunUsage(current, payload) : current;
     return next.definitionLoading ? { ...next, definitionLoading: false } : next;
@@ -208,6 +208,140 @@ function withProjectLines(items: LiveItem[], lines: Array<{ timestamp: number; e
   return added.length
     ? [...items, ...added.map((line): LiveItem => ({ kind: "project_attached", ...line }))]
     : items;
+}
+
+function parseToolResultJson(text: string): Record<string, unknown> | null {
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Rebuild consent cards and live-action chips from recorded tool results. */
+function liveItemsFromThread(items: ThreadDisplayItem[]): LiveItem[] {
+  const rebuilt: LiveItem[] = [];
+  for (const item of items) {
+    if (item.type !== "tool_result") continue;
+    const timestamp = item.ts * 1000 + 0.5;
+    if (item.name === "propose_mandate_profiles") {
+      if (item.status !== "ok") continue;
+      const payload = parseToolResultJson(contentText(item.content));
+      if (!payload || typeof payload.proposal_id !== "string" || !Array.isArray(payload.profiles)) continue;
+      rebuilt.push({
+        kind: "proposal",
+        timestamp,
+        proposal: payload as unknown as MandateProposal,
+        committed: null,
+      });
+      continue;
+    }
+    if (item.name === "scheduled_research") {
+      if (item.status !== "ok") continue;
+      const payload = parseToolResultJson(contentText(item.content));
+      if (!payload || typeof payload.proposal_id !== "string" || !payload.job) continue;
+      rebuilt.push({
+        kind: "scheduled_proposal",
+        timestamp,
+        proposal: payload as unknown as ScheduledResearchProposal,
+      });
+      continue;
+    }
+    const text = contentText(item.content);
+    if (!text.includes('"live_action"')) continue;
+    const payload = parseToolResultJson(text);
+    const action = payload?.live_action;
+    if (!action || typeof action !== "object" || typeof (action as Record<string, unknown>).kind !== "string") continue;
+    rebuilt.push({
+      kind: "live_action",
+      timestamp,
+      action: action as LiveAction,
+    });
+  }
+  return rebuilt;
+}
+
+/** Stamp a rebuilt proposal as committed when an unexpired mandate matches its broker and profile. */
+function activeMandateCommit(
+  proposal: MandateProposal,
+  brokers: LiveBrokerStatus[],
+): MandateCommitted | null {
+  const broker = (proposal.account?.broker || "").trim().toLowerCase();
+  if (!broker) return null;
+  for (const entry of brokers) {
+    const mandate = entry?.mandate;
+    if (!mandate || mandate.expired || !mandate.expires_at) continue;
+    const expires = Date.parse(mandate.expires_at);
+    if (!Number.isFinite(expires) || expires <= Date.now()) continue;
+    const mandateBroker = (mandate.broker || entry.auth?.broker || "").trim().toLowerCase();
+    if (mandateBroker !== broker) continue;
+    const mandateProposalId = typeof mandate.proposal_id === "string" ? mandate.proposal_id : "";
+    if (mandateProposalId && mandateProposalId !== proposal.proposal_id) continue;
+    const limits = mandate.limits;
+    const maxOrder = Number(limits?.max_order_notional_usd);
+    const dailyCap = Number(limits?.max_trades_per_day);
+    if (!Number.isFinite(maxOrder) || !Number.isFinite(dailyCap)) continue;
+    const matchesLimits = (candidate: MandateProposal["profiles"][number]) => (
+      Number(candidate.max_order_usd) === maxOrder
+      && Number(candidate.daily_trade_cap) === dailyCap
+    );
+    const committedOrdinal = Number(mandate.selected_ordinal);
+    const profile = (
+      Number.isInteger(committedOrdinal)
+        ? proposal.profiles.find((candidate) => candidate.ordinal === committedOrdinal && matchesLimits(candidate))
+        : undefined
+    ) ?? proposal.profiles.find(matchesLimits);
+    if (!profile) continue;
+    return {
+      broker: mandate.broker || proposal.account?.broker,
+      selected_ordinal: profile.ordinal,
+      max_order_usd: maxOrder,
+      daily_trade_cap: dailyCap,
+      expires_at: mandate.expires_at,
+    };
+  }
+  return null;
+}
+
+function withLiveMandateCommits(items: LiveItem[], status: LiveStatus): LiveItem[] {
+  const brokers = Array.isArray(status?.brokers) ? status.brokers : [];
+  if (!brokers.length) return items;
+  return items.map((item) => {
+    if (item.kind !== "proposal" || item.committed) return item;
+    const committed = activeMandateCommit(item.proposal, brokers);
+    return committed ? { ...item, committed } : item;
+  });
+}
+
+function liveItemIdentity(item: LiveItem): string {
+  if (item.kind === "proposal") return `proposal:${item.proposal.proposal_id}`;
+  if (item.kind === "scheduled_proposal") return `scheduled:${item.proposal.proposal_id}`;
+  if (item.kind === "live_action") {
+    return `live_action:${item.action.audit_id ?? `${item.action.kind}:${item.timestamp}`}`;
+  }
+  return `project:${projectAttachedKey(item.event)}`;
+}
+
+/** Add rebuilt history items without duplicating live ones or losing their committed state. */
+function mergeLiveItems(items: LiveItem[], incoming: LiveItem[]): LiveItem[] {
+  const projectLines = incoming.filter((item): item is ProjectAttachedItem => item.kind === "project_attached");
+  const next = projectLines.length
+    ? withProjectLines(items, projectLines.map(({ timestamp, event }) => ({ timestamp, event })))
+    : items;
+  const seen = new Set(next.map(liveItemIdentity));
+  const added: LiveItem[] = [];
+  for (const item of incoming) {
+    if (item.kind === "project_attached") continue;
+    const key = liveItemIdentity(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    added.push(item);
+  }
+  return added.length ? [...next, ...added] : next;
 }
 
 function isCriterionStatusMet(status: string): boolean {
@@ -621,6 +755,12 @@ export function Agent() {
       );
       const previews = new Map(previewEntries);
       const projectLines = projectChangesFromThread(thread.items);
+      let threadLiveItems = liveItemsFromThread(thread.items);
+      if (threadLiveItems.some((item) => item.kind === "proposal")) {
+        const liveStatus = await api.getLiveStatus().catch(() => null);
+        if (genRef.current !== gen) return false;
+        if (liveStatus) threadLiveItems = withLiveMandateCommits(threadLiveItems, liveStatus);
+      }
       let latestRuntimeIdentity: RuntimeIdentity | null = null;
       for (const item of thread.items) {
         if (item.type === "turn_start" && (item.provider || item.model)) {
@@ -671,7 +811,12 @@ export function Agent() {
           if (card) act().upsertDeskStatus({ ...card, deskLead: true });
         }
       }).catch(() => {});
-      if (projectLines.length) setLiveItems((items) => withProjectLines(items, projectLines));
+      if (projectLines.length || threadLiveItems.length) {
+        setLiveItems((items) => mergeLiveItems(items, [
+          ...threadLiveItems,
+          ...projectLines.map((line): LiveItem => ({ kind: "project_attached", ...line })),
+        ]));
+      }
       if (pending) {
         act().updateThread((view) => withPendingInputs(view, pending.items ?? []));
       }
@@ -823,6 +968,10 @@ export function Agent() {
       const recorded = typeof d.seq === "number";
 
       if (eventType === "item.delta") {
+        if (kind === "run.usage") {
+          recordLlmUsage(String(d.turn_id || d.attempt_id || ""), Number(d.iter || 0), d);
+          return;
+        }
         if (kind === "text.delta" || kind === "reasoning.delta") {
           if (!identifyActivity(turnId, kind === "text.delta" ? "responding" : "thinking")) return;
           markStreaming();
@@ -990,12 +1139,6 @@ export function Agent() {
       "run.failed": (d) => { void onRunEnd("run.failed", d); },
       "run.cancelled": (d) => { void onRunEnd("run.cancelled", d); },
 
-      "run.usage": (d) => {
-        touch();
-        replayAttemptSeenRef.current = true;
-        recordLlmUsage(String(d.turn_id || ""), Number(d.iter || 0), d);
-      },
-
       "goal.created": () => {
         touch();
         loadGoalSnapshot(sid);
@@ -1071,10 +1214,9 @@ export function Agent() {
         touch();
         const proposal = d as unknown as MandateProposal;
         if (!proposal.proposal_id || !Array.isArray(proposal.profiles)) return;
-        setLiveItems((items) => [
-          ...items,
+        setLiveItems((items) => mergeLiveItems(items, [
           { kind: "proposal", timestamp: Date.now(), proposal, committed: null },
-        ]);
+        ]));
         scrollToBottom();
       },
 
@@ -1096,10 +1238,9 @@ export function Agent() {
         touch();
         const proposal = d as unknown as ScheduledResearchProposal;
         if (!proposal.proposal_id || !proposal.job) return;
-        setLiveItems((items) => [
-          ...items,
+        setLiveItems((items) => mergeLiveItems(items, [
           { kind: "scheduled_proposal", timestamp: Date.now(), proposal },
-        ]);
+        ]));
         scrollToBottom();
       },
 
@@ -1126,7 +1267,9 @@ export function Agent() {
         touch();
         const action = d as unknown as LiveAction;
         if (!action.kind) return;
-        setLiveItems((items) => [...items, { kind: "live_action", timestamp: Date.now(), action }]);
+        setLiveItems((items) => mergeLiveItems(items, [
+          { kind: "live_action", timestamp: Date.now(), action },
+        ]));
         liveRuntimeRef.current?.handleLiveAction(action);
         scrollToBottom();
       },
@@ -1338,14 +1481,14 @@ export function Agent() {
   const queuePrompt = useCallback(async (
     prompt: string,
     attachments: ComposerAttachment[],
-  ) => {
+  ): Promise<boolean> => {
     const sid = act().sessionId;
-    if (!sid) return;
+    if (!sid) return false;
     const finalPrompt = buildChatPrompt(prompt, attachments, deskMode);
     if (promptExceedsLimit(finalPrompt, MAX_MESSAGE_CHARS)) {
       toast.error(t('agent.messageTooLong', { limit: MAX_MESSAGE_CHARS.toLocaleString() }));
       composerRef.current?.fill(prompt);
-      return;
+      return false;
     }
     if (deskMode) setDeskMode(false);
     try {
@@ -1366,33 +1509,36 @@ export function Agent() {
         act().setStatus("streaming");
       }
       forceScrollToBottom();
+      return true;
     } catch (error) {
       const message = isAuthRequiredError(error) ? AUTH_REQUIRED_MESSAGE
         : error instanceof ApiError && error.status === 409 ? error.message : t('agent.queue.failed' as never);
       toast.error(message);
       composerRef.current?.fill(prompt);
+      return false;
     }
   }, [forceScrollToBottom, deskMode, t]);
 
   const runPrompt = useCallback(async (
     prompt: string,
     attachments: ComposerAttachment[] = [],
-  ) => {
-    if (!prompt.trim() && attachments.length === 0) return;
+  ): Promise<boolean> => {
+    if (!prompt.trim() && attachments.length === 0) return false;
     if (status === "streaming") {
-      if (!goalComposerActive) void queuePrompt(prompt, attachments);
-      return;
+      if (goalComposerActive) return false;
+      return queuePrompt(prompt, attachments);
     }
     const finalPrompt = buildChatPrompt(prompt, attachments, deskMode);
     const limit = goalComposerActive ? MAX_GOAL_CHARS : MAX_MESSAGE_CHARS;
     if (promptExceedsLimit(goalComposerActive ? prompt : finalPrompt, limit)) {
       toast.error(t('agent.messageTooLong', { limit: limit.toLocaleString() }));
       composerRef.current?.fill(prompt);
-      return;
+      return false;
     }
     clearStreamingView();
 
     if (goalComposerActive) {
+      const kickoff = goalKickoffPrompt(prompt);
       try {
         const sid = await ensureGoalSession(prompt);
         const snapshot = await api.createGoal(sid, { objective: prompt });
@@ -1400,7 +1546,6 @@ export function Agent() {
         setGoalSnapshot(snapshot);
         setGoalComposerActive(false);
         toast.success(t('agent.researchGoalAttached'));
-        const kickoff = goalKickoffPrompt(prompt);
         act().addMessage({
           id: "",
           type: "user",
@@ -1412,14 +1557,16 @@ export function Agent() {
         act().setStatus("streaming");
         forceScrollToBottom();
         await sendTurn(sid, kickoff);
+        return true;
       } catch (error) {
+        dropPendingSend(kickoff);
         useAgentStore.setState({ activity: null, toolCalls: [] });
         act().setStatus("idle");
         const message = error instanceof Error ? error.message : t('agent.failedToStartGoal');
         toast.error(message);
         act().addMessage({ id: "", type: "error", content: message, timestamp: Date.now() });
+        return false;
       }
-      return;
     }
 
     const displayPrompt = toDisplayPrompt(prompt);
@@ -1469,17 +1616,21 @@ export function Agent() {
         }
       }
       await sendTurn(sid, finalPrompt);
+      return true;
     } catch (error) {
+      dropPendingSend(finalPrompt);
       useAgentStore.setState({ activity: null, toolCalls: [] });
       act().setStatus("error");
       const message = isAuthRequiredError(error) ? AUTH_REQUIRED_MESSAGE
         : error instanceof ApiError && ['message_too_long', 'network_error', 'request_timeout'].includes(error.code || '') ? error.message : t('agent.failedToSend');
       toast.error(message);
       act().addMessage({ id: "", type: "error", content: message, timestamp: Date.now() });
+      return false;
     }
   }, [
     adoptNewSession,
     clearStreamingView,
+    dropPendingSend,
     ensureGoalSession,
     forceScrollToBottom,
     goalComposerActive,
@@ -1493,7 +1644,7 @@ export function Agent() {
   ]);
 
   const submitComposerPrompt = useCallback((prompt: string) => {
-    composerRef.current?.submit(prompt);
+    return composerRef.current?.submit(prompt) ?? false;
   }, []);
 
   const handleCancel = useCallback(async () => {
@@ -1535,7 +1686,8 @@ export function Agent() {
   useEffect(() => {
     if (status !== "streaming") return;
     const cancelOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.repeat) return;
+      if (event.key !== "Escape" || event.repeat || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
       event.preventDefault();
       void handleCancel();
     };
@@ -1571,13 +1723,14 @@ export function Agent() {
     try {
       await sendTurn(sessionId, prompt);
     } catch (error) {
+      dropPendingSend(prompt);
       useAgentStore.setState({ activity: null, toolCalls: [] });
       act().setStatus("error");
       const message = isAuthRequiredError(error) ? AUTH_REQUIRED_MESSAGE : t('agent.failedToContinue');
       toast.error(message);
       act().addMessage({ id: "", type: "error", content: message, timestamp: Date.now() });
     }
-  }, [forceScrollToBottom, goalSnapshot, sendTurn, sessionId, status, t]);
+  }, [dropPendingSend, forceScrollToBottom, goalSnapshot, sendTurn, sessionId, status, t]);
 
   const handleRetry = useCallback((errorMsg: AgentMessage) => {
     if (status === "streaming") return;

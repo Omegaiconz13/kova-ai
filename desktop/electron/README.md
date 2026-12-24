@@ -105,7 +105,8 @@ credential migration.
 
 The LLM credential allowlist comes from `agent/src/providers/llm_providers.json`,
 copied into `dist` at build time; new providers need no separate desktop entry.
-The store also retains the non-LLM `TUSHARE_TOKEN` and `GILDATA_TOKEN` credentials.
+The store also retains the non-LLM `TUSHARE_TOKEN`, `GILDATA_TOKEN`,
+`ANTHROPIC_AUTH_TOKEN`, `GH_TOKEN`, and `GITHUB_TOKEN` credentials.
 
 It intentionally excludes:
 

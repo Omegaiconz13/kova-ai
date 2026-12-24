@@ -12,24 +12,37 @@ import queue
 import subprocess
 import sys
 import threading
-from typing import Any
+from pathlib import Path
+from typing import Any, Callable
 
 
 class StrategyConnection:
     """Connection-compatible messages with a bounded parent-side poll."""
 
-    def __init__(self, reader, writer, *, background: bool = False):
+    def __init__(self, reader, writer, *, background: bool = False,
+                 expect_status: bool = False, cleanup: Callable[[], None] | None = None):
         self.reader = reader
         self.writer = writer
         self.messages: queue.Queue = queue.Queue()
         self.pending = None
         self.thread = None
+        self.isolation: str | None = None
+        self._expect_status = expect_status
+        self._cleanup = cleanup
         if background:
             self.thread = threading.Thread(target=self._read, name="paper-strategy-ipc", daemon=True)
             self.thread.start()
 
     def _read(self) -> None:
         try:
+            if self._expect_status:
+                status = self.reader.readline()
+                if status == b"isolated\n":
+                    self.isolation = "isolated"
+                elif status == b"none\n":
+                    self.isolation = "none"
+                else:
+                    raise RuntimeError("strategy sandbox launcher produced no isolation status")
             while True:
                 self.messages.put((True, pickle.load(self.reader)))
         except Exception:
@@ -65,29 +78,30 @@ class StrategyConnection:
                 stream.close()
             except OSError:
                 pass
+        if self._cleanup is not None:
+            self._cleanup()
+            self._cleanup = None
 
 
-def start_strategy_process(payload: dict[str, Any]):
+def start_strategy_process(payload: dict[str, Any], *, timeout: float = 120.0):
     """Start an isolated interpreter and deliver the validated source snapshot.
 
     Args:
         payload: Source, filename, days and universe already checked by caller.
+        timeout: Maximum seconds for launcher discovery before the child starts.
 
     Returns:
         The child process and its private bidirectional message connection.
     """
-    # Preserve import paths for editable installs and standalone MCP hosts.
-    # -B keeps research execution from writing bytecode into a caller's cwd.
-    bootstrap = (
-        f"import sys; sys.path[:] = {sys.path!r}; "
-        "from src.paper.matching.strategy_process import worker_main; worker_main()"
-    )
-    process = subprocess.Popen(
-        [sys.executable, "-B", "-u", "-c", bootstrap],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        close_fds=True,
-    )
-    connection = StrategyConnection(process.stdout, process.stdin, background=True)
+    from src.paper.sandbox import launch_strategy_process
+
+    script = Path(__file__).with_name("strategy_child.py")
+    try:
+        process, cleanup = launch_strategy_process(script, timeout=timeout)
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
+        raise OSError(f"could not start isolated strategy process: {exc}") from exc
+    connection = StrategyConnection(
+        process.stdout, process.stdin, background=True, expect_status=True, cleanup=cleanup)
     try:
         connection.send(payload)
     except BaseException:
@@ -98,11 +112,15 @@ def start_strategy_process(payload: dict[str, Any]):
     return process, connection
 
 
-def worker_main() -> None:
-    """Keep strategy/import prints out of the binary protocol stream."""
-    connection = StrategyConnection(sys.stdin.buffer, sys.stdout.buffer)
-    sys.stdout = sys.stderr
+def serve(connection: StrategyConnection) -> None:
     payload = connection.recv()
     from .strategy_exec import _child_main
 
     _child_main(connection, payload)
+
+
+def worker_main() -> None:
+    """Keep strategy/import prints out of the binary protocol stream."""
+    connection = StrategyConnection(sys.stdin.buffer, sys.stdout.buffer)
+    sys.stdout = sys.stderr
+    serve(connection)

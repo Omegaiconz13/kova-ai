@@ -601,7 +601,7 @@ def test_legacy_and_editor_posts_launch_the_revised_playbook(client, monkeypatch
     store = SwarmStore(swarm_runs_root())
     assert not store.list_runs()
 
-    assert client.post("/swarm/runs", json=payload).status_code == 404
+    assert client.post("/swarm/runs", json=payload).status_code == 405
     assert client.post(f"{BASE}/runs", json={"preset_name": USER}).status_code == 400
     response = client.post(f"{BASE}/runs", json=payload)
     assert response.status_code == 200, response.text

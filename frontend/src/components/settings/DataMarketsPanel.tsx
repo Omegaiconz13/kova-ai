@@ -93,7 +93,7 @@ export function DataMarketsPanel() {
   const [credentialDrafts, setCredentialDrafts] = useState<Partial<Record<CredentialEnv, string>>>({});
   const [credentialClears, setCredentialClears] = useState<Partial<Record<CredentialEnv, boolean>>>({});
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<{ key: "settings.loadDataSourceSettingsFailed"; message: string | null } | null>(null);
   const [savingCredentials, setSavingCredentials] = useState(false);
   const [togglingProviderId, setTogglingProviderId] = useState<string | null>(null);
   const [showPriority, setShowPriority] = useState(false);
@@ -110,11 +110,10 @@ export function DataMarketsPanel() {
       })
       .catch((error) => {
         if (!alive) return;
-        setLoadError(
-          error instanceof Error
-            ? error.message
-            : t("settings.loadDataSourceSettingsFailed", { message: "" }),
-        );
+        setLoadError({
+          key: "settings.loadDataSourceSettingsFailed",
+          message: error instanceof Error ? error.message : null,
+        });
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -122,7 +121,9 @@ export function DataMarketsPanel() {
     return () => {
       alive = false;
     };
-  }, [t]);
+    // Load once on mount so a language switch does not overwrite unsaved edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const providers = settings?.providers ?? [];
   const keyedProviders = providers.filter((provider) => provider.group === "keyed");
@@ -361,7 +362,11 @@ export function DataMarketsPanel() {
       <section className={cardClass}>
         <h2 id="data-source-settings" className={sectionHeadingClass}>{t("settings.dataSourceSettings")}</h2>
         <p role="alert" className="mt-4 text-sm text-destructive">
-          {loadError || t("settings.loadDataSourceSettingsFailed", { message: "" })}
+          {loadError
+            ? t(loadError.key, {
+                message: loadError.message ?? t("settings.unknownError", { defaultValue: "Unknown error" }),
+              })
+            : t("settings.loadDataSourceSettingsFailed", { message: "" })}
         </p>
       </section>
     );

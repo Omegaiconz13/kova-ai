@@ -301,6 +301,24 @@ describe("useSSE — exponential backoff", () => {
     // backoff: 100 * 10^1 = 1000, but capped at 200
     expect((reconnects[1] as any).delayMs).toBe(200);
   });
+
+  it("uses updated retry options after a rerender", () => {
+    const reconnects: unknown[] = [];
+    const { result, rerender } = renderHook(
+      ({ config }) => useSSE(config),
+      { initialProps: { config: { initialRetryMs: 100, maxRetryMs: 5000, backoffFactor: 2 } } },
+    );
+
+    act(() =>
+      result.current.connect("http://test/events", {
+        reconnect: (data) => reconnects.push(data),
+      }),
+    );
+    rerender({ config: { initialRetryMs: 500, maxRetryMs: 5000, backoffFactor: 2 } });
+    act(() => MockEventSource.latest.onerror?.());
+
+    expect(reconnects[0]).toEqual({ attempt: 1, delayMs: 500 });
+  });
 });
 
 describe("useSSE — Last-Event-ID resume", () => {

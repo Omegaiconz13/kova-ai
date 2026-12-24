@@ -580,16 +580,24 @@ class WhatsAppChannel(BaseChannel):
         media_paths: list[str] = []
         media = _media_message(message)
         if media is not None:
-            path = await self._download_media(client, event, media)
-            if media.kind == "audio" and media.is_voice:
-                # No transcription backend is wired up for this channel, so
-                # treat a voice note like any other attachment instead of
-                # calling an undefined method and dropping the message.
-                media_paths.append(path)
-                text = self._append_media_tag(text, "audio", path)
+            try:
+                path = await self._download_media(client, event, media)
+            except Exception as exc:  # noqa: BLE001 - keep the text when media fails
+                self.logger.warning(
+                    "Failed to download WhatsApp %s media: %s", media.kind, exc
+                )
+                note = f"[{media.kind}: download failed]"
+                text = f"{text}\n{note}" if text else note
             else:
-                media_paths.append(path)
-                text = self._append_media_tag(text, media.kind, path)
+                if media.kind == "audio" and media.is_voice:
+                    # No transcription backend is wired up for this channel, so
+                    # treat a voice note like any other attachment instead of
+                    # calling an undefined method and dropping the message.
+                    media_paths.append(path)
+                    text = self._append_media_tag(text, "audio", path)
+                else:
+                    media_paths.append(path)
+                    text = self._append_media_tag(text, media.kind, path)
 
         if not text and not media_paths:
             return

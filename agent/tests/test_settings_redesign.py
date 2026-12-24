@@ -364,7 +364,7 @@ def test_custom_model_discovery_uses_public_only_client(
 
     import httpx
 
-    from src.providers import discovery, endpoint_guard
+    from src.providers import discovery
 
     captured: dict = {}
 
@@ -380,8 +380,8 @@ def test_custom_model_discovery_uses_public_only_client(
         captured["public_client"] = True
         return httpx.AsyncClient(transport=httpx.MockTransport(handler), **kwargs)
 
-    monkeypatch.setattr(endpoint_guard, "proxy_applies", lambda url: False)
-    monkeypatch.setattr(endpoint_guard, "public_only_async_client", fake_public_client)
+    monkeypatch.setattr(discovery, "proxy_applies", lambda url: False)
+    monkeypatch.setattr(discovery, "public_only_async_client", fake_public_client)
     provider = discovery.LLMProviderOption(
         name="custom",
         label="Custom OpenAI-compatible",
@@ -397,7 +397,7 @@ def test_custom_model_discovery_uses_public_only_client(
             provider,
             base_url="https://api.example.com/v1",
             api_key="sk-test",
-            strict_public=True,
+            allow_local=False,
         )
     )
 
@@ -418,14 +418,14 @@ def test_custom_provider_model_discovery_validates_public_target_and_is_strict(
         *,
         base_url,
         api_key,
-        strict_public=False,
+        allow_local=False,
         disable_proxy=False,
     ):
         captured.update(
             provider=provider.name,
             base_url=base_url,
             api_key=api_key,
-            strict_public=strict_public,
+            allow_local=allow_local,
         )
         return LLMModelsResponse(provider=provider.name, models=["model-a"], source="provider")
 
@@ -457,6 +457,6 @@ def test_custom_provider_model_discovery_validates_public_target_and_is_strict(
         "provider": "custom",
         "base_url": "https://api.example.com/v1",
         "api_key": "sk-test",
-        "strict_public": True,
+        "allow_local": False,
     }
     assert "sk-test" not in ok.text

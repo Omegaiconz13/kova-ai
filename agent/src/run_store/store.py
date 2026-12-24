@@ -605,7 +605,7 @@ class SwarmStore:
                 try:
                     run = SwarmRun.model_validate_json(run_file.read_text(encoding="utf-8"))
                     runs.append(run)
-                except (json.JSONDecodeError, ValueError):
+                except (OSError, json.JSONDecodeError, ValueError):
                     continue
 
         runs.sort(key=lambda r: r.created_at, reverse=True)
@@ -1091,23 +1091,50 @@ class SwarmStore:
         for entry in self.base_dir.iterdir():
             if entry.name == exclude_run_id or not entry.is_dir():
                 continue
-            run = self.load_run(entry.name)
-            if run is None or run.status != RunStatus.running:
-                continue
-            if run.kind == "desk" and not (entry / "lead.json").is_file():
-                continue
-            if run.kind == "desk" and (entry / _DESK_LEASE).is_file():
-                reconciled = self.recover_desk_run(run.id)
-            else:
-                reconciled = self.reconcile_run(run, write=True)
-            if reconciled is not None and reconciled.status != RunStatus.running:
-                reaped.append(run.id)
+            try:
+                run = self.load_run(entry.name)
+                if run is None or run.status != RunStatus.running:
+                    continue
+                if run.kind == "desk":
+                    if not (entry / "lead.json").is_file():
+                        continue
+                    if (entry / _DESK_LEASE).is_file() or (
+                        (entry / "lead-result.json").is_file()
+                        or (entry / "lead-usage.json").is_file()
+                    ):
+                        reconciled = self.recover_desk_run(run.id)
+                    else:
+                        reconciled = self.reconcile_run(run, write=True)
+                else:
+                    reconciled = self.reconcile_run(run, write=True)
+                if reconciled is not None and reconciled.status != RunStatus.running:
+                    reaped.append(run.id)
+            except (OSError, ValueError, TypeError, KeyError):
+                _LOG.warning("Could not reap stale run %s", entry.name, exc_info=True)
         return reaped
 
     def _atomic_write(self, path: Path, content: str) -> None:
-        """Atomically write a file: write to .tmp then rename."""
+        """Atomically write a file: write to .tmp, fsync, then rename."""
         # Use unique temp files because concurrent store instances have separate locks.
         tmp_path = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
         with self._write_lock:
-            tmp_path.write_text(content, encoding="utf-8")
+            with open(tmp_path, "w", encoding="utf-8") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
             _replace_with_retry(tmp_path, path)
+            self._fsync_dir(path.parent)
+
+    @staticmethod
+    def _fsync_dir(directory: Path) -> None:
+        """Fsync a directory fd so a contained rename is durable."""
+        try:
+            dir_fd = os.open(directory, os.O_RDONLY)
+        except OSError:
+            return
+        try:
+            os.fsync(dir_fd)
+        except OSError:
+            pass
+        finally:
+            os.close(dir_fd)

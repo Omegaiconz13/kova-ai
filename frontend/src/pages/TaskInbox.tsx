@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { Inbox, RefreshCw } from "lucide-react";
 import { DeskMarkdown } from "@/components/desk/DeskMarkdown";
 import { request } from "@/lib/api";
+import { todayIso } from "@/lib/projects";
 
 type Rule = {
   id: string;
@@ -274,11 +275,11 @@ export function TaskInbox() {
         { method: "POST", body: data ? JSON.stringify(data) : undefined },
       );
       if (res.requested) changing(res.requested);
-      if (res.id) {
+      if (res.id && path === "tasks") {
         mark(res.id);
         filter("all");
         page(0);
-        if (path === "tasks") show("");
+        show("");
       }
       refresh((n) => n + 1);
       return true;
@@ -335,10 +336,8 @@ export function TaskInbox() {
         ? []
         : [t(r.mode === "auto" ? "automation.on" : "inbox.review")]),
     ].join(" ");
-  const today = new Date().toISOString().slice(0, 10);
-  const prior = new Date(Date.now() - 365 * 86400000)
-    .toISOString()
-    .slice(0, 10);
+  const today = todayIso();
+  const prior = todayIso(new Date(Date.now() - 365 * 86400000));
   return (
     <section
       className="space-y-3 rounded-xl border bg-card p-4"
@@ -549,7 +548,7 @@ export function TaskInbox() {
                   </select>
                 </label>
                 <label>
-                  {t("inbox.topic")}
+                  {t("inbox.operator", { defaultValue: "Operator" })}
                   <select className={field} name="operator">
                     <option value="abs_gte">|x| ≥</option>
                     <option value="gte">≥</option>

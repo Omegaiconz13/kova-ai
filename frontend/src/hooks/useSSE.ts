@@ -28,6 +28,8 @@ const DEFAULTS: Required<SSEConfig> = {
 
 export function useSSE(config?: SSEConfig) {
   const opts = { ...DEFAULTS, ...config };
+  const optsRef = useRef(opts);
+  optsRef.current = opts;
   const sourceRef = useRef<EventSource | null>(null);
   const handlersRef = useRef<Handlers>({});
   const urlRef = useRef<SSEUrl>("");
@@ -38,6 +40,7 @@ export function useSSE(config?: SSEConfig) {
   const statusRef = useRef<SSEStatus>("disconnected");
   const onStatusChangeRef = useRef<((s: SSEStatus) => void) | null>(null);
   const generationRef = useRef(0);
+  const doConnectRef = useRef<(generation: number) => void>(() => {});
 
   // LRU dedup set
   const seenIdsRef = useRef<Set<string>>(new Set());
@@ -50,12 +53,12 @@ export function useSSE(config?: SSEConfig) {
     if (seen.has(eventId)) return true; // duplicate
     seen.add(eventId);
     order.push(eventId);
-    if (order.length > opts.dedupeCapacity) {
+    if (order.length > optsRef.current.dedupeCapacity) {
       const oldest = order.shift()!;
       seen.delete(oldest);
     }
     return false;
-  }, [opts.dedupeCapacity]);
+  }, []);
 
   const setStatus = useCallback((s: SSEStatus) => {
     statusRef.current = s;
@@ -69,6 +72,25 @@ export function useSSE(config?: SSEConfig) {
     }
     return baseUrl;
   }, []);
+
+  const scheduleReconnect = useCallback((generation: number) => {
+    if (closedRef.current || generation !== generationRef.current) return;
+    retryCountRef.current += 1;
+    const { initialRetryMs, maxRetryMs, backoffFactor } = optsRef.current;
+    const delay = Math.min(
+      initialRetryMs * Math.pow(backoffFactor, retryCountRef.current - 1),
+      maxRetryMs,
+    );
+    setStatus("reconnecting");
+    handlersRef.current["reconnect"]?.({ attempt: retryCountRef.current, delayMs: delay });
+
+    retryTimerRef.current = setTimeout(() => {
+      retryTimerRef.current = null;
+      if (generation === generationRef.current) {
+        doConnectRef.current(generation);
+      }
+    }, delay);
+  }, [setStatus]);
 
   const attach = useCallback((url: string, generation: number) => {
     if (closedRef.current || generation !== generationRef.current) return;
@@ -88,7 +110,6 @@ export function useSSE(config?: SSEConfig) {
     const knownTypes = [
       "item.started", "item.delta", "item.completed",
       "run.started", "run.completed", "run.failed", "run.cancelled",
-      "run.usage",
       "swarm.started", "swarm.event", "desk.started", "desk.finished",
       "background.started", "background.completed",
       "message.received", "session.created", "session.project", "project.attached",
@@ -133,7 +154,7 @@ export function useSSE(config?: SSEConfig) {
       sourceRef.current = null;
       scheduleReconnect(generation);
     };
-  }, [trackEventId, setStatus]);
+  }, [trackEventId, setStatus, scheduleReconnect]);
 
   const doConnect = useCallback((generation: number) => {
     if (closedRef.current || generation !== generationRef.current) return;
@@ -156,25 +177,8 @@ export function useSSE(config?: SSEConfig) {
           scheduleReconnect(generation);
         }
       });
-  }, [buildUrl, attach]);
-
-  const scheduleReconnect = useCallback((generation: number) => {
-    if (closedRef.current || generation !== generationRef.current) return;
-    retryCountRef.current += 1;
-    const delay = Math.min(
-      opts.initialRetryMs * Math.pow(opts.backoffFactor, retryCountRef.current - 1),
-      opts.maxRetryMs,
-    );
-    setStatus("reconnecting");
-    handlersRef.current["reconnect"]?.({ attempt: retryCountRef.current, delayMs: delay });
-
-    retryTimerRef.current = setTimeout(() => {
-      retryTimerRef.current = null;
-      if (generation === generationRef.current) {
-        doConnect(generation);
-      }
-    }, delay);
-  }, [opts.initialRetryMs, opts.backoffFactor, opts.maxRetryMs, setStatus, doConnect]);
+  }, [buildUrl, attach, scheduleReconnect]);
+  doConnectRef.current = doConnect;
 
   const connect = useCallback((url: SSEUrl, handlers: Handlers) => {
     const generation = ++generationRef.current;

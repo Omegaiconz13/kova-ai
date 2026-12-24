@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import queue
 import shutil
 import subprocess
 import threading
@@ -23,6 +22,7 @@ from src.providers.stream_guard import threaded_stream
 COPILOT_TOKEN_ENV = "COPILOT_GITHUB_TOKEN"
 TOKEN_ENV_NAMES = (COPILOT_TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN")
 _SUPPORTED_TOKEN_PREFIXES = ("gho_", "ghu_", "github_pat_")
+_AUTH_STATUS_TIMEOUT_S = 10.0
 
 
 def is_supported_token(token: str) -> bool:
@@ -111,39 +111,72 @@ def _client_options(token: str | None = None) -> dict[str, Any]:
     return {"github_token": token} if token else {}
 
 
+_auth_status_probe_lock = threading.Lock()
+
+
+class _AuthStatusProbe:
+    """One in-flight SDK auth check whose result every waiter can read."""
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.result: tuple[bool, str] | None = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        try:
+            self.result = asyncio.run(_check_auth_status())
+        except Exception as exc:
+            self.result = (False, f"{type(exc).__name__}: {exc}")
+        finally:
+            self.done.set()
+
+
+_auth_status_probe: _AuthStatusProbe | None = None
+
+
+async def _check_auth_status() -> tuple[bool, str]:
+    try:
+        from copilot import CopilotClient
+    except ImportError:
+        return False, (
+            "github-copilot-sdk is not installed - "
+            'pip install "vibe-trading-ai[copilot]"'
+        )
+
+    async with CopilotClient(**_client_options()) as client:
+        status = await client.get_auth_status()
+        return bool(status.isAuthenticated), str(
+            status.statusMessage or status.login or "not authenticated"
+        )
+
+
 def get_copilot_auth_status() -> tuple[bool, str]:
     """Return the official SDK's authentication status.
+
+    A timed-out probe stays registered so repeated calls reuse the same daemon
+    thread instead of abandoning a new one on every check. Concurrent callers
+    share the probe's result instead of consuming it from a queue.
 
     Returns:
         The authentication flag and status message, login name, or reason the SDK check failed.
     """
-    result: queue.Queue[Any] = queue.Queue(maxsize=1)
+    global _auth_status_probe
 
-    async def check() -> tuple[bool, str]:
-        try:
-            from copilot import CopilotClient
-        except ImportError:
-            return False, (
-                "github-copilot-sdk is not installed - "
-                'pip install "vibe-trading-ai[copilot]"'
-            )
-
-        async with CopilotClient(**_client_options()) as client:
-            status = await client.get_auth_status()
-            return bool(status.isAuthenticated), str(
-                status.statusMessage or status.login or "not authenticated"
-            )
-
-    def run() -> None:
-        try:
-            result.put(asyncio.run(check()))
-        except Exception as exc:
-            result.put((False, f"{type(exc).__name__}: {exc}"))
-
-    thread = threading.Thread(target=run, daemon=True)
-    thread.start()
-    thread.join()
-    return result.get()
+    with _auth_status_probe_lock:
+        probe = _auth_status_probe
+        if probe is None or not probe.thread.is_alive():
+            probe = _AuthStatusProbe()
+            _auth_status_probe = probe
+            probe.thread.start()
+    if not probe.done.wait(_AUTH_STATUS_TIMEOUT_S):
+        if probe.result is None and probe.thread.is_alive():
+            return False, "Copilot auth status check timed out"
+    with _auth_status_probe_lock:
+        if _auth_status_probe is probe:
+            _auth_status_probe = None
+    if probe.result is None:
+        return False, "Copilot auth status check returned no result"
+    return probe.result
 
 
 @dataclass

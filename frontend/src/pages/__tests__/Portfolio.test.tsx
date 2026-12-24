@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Portfolio } from "@/pages/Portfolio";
 import { api } from "@/lib/api";
@@ -483,6 +483,163 @@ describe("Portfolio page", () => {
     render(<Portfolio />);
     const row = (await screen.findByText("AAPL")).closest("tr")!;
     expect(within(row).getAllByRole("cell")[7]).toHaveTextContent("—");
+  });
+
+  it("shows a retryable load error instead of an empty state when account settings cannot be loaded", async () => {
+    mocked.getPortfolioSettings.mockRejectedValue(new Error("settings unavailable"));
+    render(<Portfolio />);
+    expect(await screen.findByText("AAPL")).toBeInTheDocument();
+    expect(await screen.findByText("settings unavailable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.page.manageAccounts") }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByRole("button", { name: i18n.t("portfolio.editor.retry") })).toBeInTheDocument();
+    expect(within(dialog).getByText(i18n.t("portfolio.editor.loadError"))).toBeInTheDocument();
+    expect(within(dialog).queryByText(i18n.t("portfolio.editor.noAccounts"))).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: i18n.t("portfolio.editor.save") })).toBeDisabled();
+  });
+
+  it("retries loading account settings from the editor and populates the draft", async () => {
+    mocked.getPortfolioSettings
+      .mockRejectedValueOnce(new Error("settings unavailable"))
+      .mockRejectedValueOnce(new Error("settings unavailable"));
+    render(<Portfolio />);
+    expect(await screen.findByText("AAPL")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.page.manageAccounts") }));
+    const dialog = await screen.findByRole("dialog");
+    const retry = await within(dialog).findByRole("button", { name: i18n.t("portfolio.editor.retry") });
+
+    let finishReload!: (value: typeof portfolioConfiguration) => void;
+    mocked.getPortfolioSettings.mockReturnValueOnce(
+      new Promise<typeof portfolioConfiguration>((resolve) => { finishReload = resolve; }),
+    );
+    fireEvent.click(retry);
+    expect(within(dialog).getByRole("status")).toHaveTextContent(i18n.t("portfolio.editor.loading"));
+    expect(within(dialog).queryByRole("button", { name: i18n.t("portfolio.editor.retry") })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: i18n.t("portfolio.editor.save") })).toBeDisabled();
+
+    finishReload(portfolioConfiguration);
+    const labels = await within(dialog).findAllByRole("textbox", { name: i18n.t("portfolio.editor.accountLabel") });
+    expect(labels.length).toBeGreaterThanOrEqual(3);
+    expect(labels[0]).toHaveValue("IBKR");
+    expect(labels[1]).toHaveValue("Longbridge");
+    expect(labels[2]).toHaveValue("Binance");
+    expect(within(dialog).queryByText(i18n.t("portfolio.editor.loadError"))).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: i18n.t("portfolio.editor.save") })).toBeEnabled();
+  });
+
+  it("keeps account settings available when the portfolio snapshot fails", async () => {
+    mocked.getPortfolio.mockRejectedValue(new Error("snapshot unavailable"));
+    render(<Portfolio />);
+    expect(await screen.findByText("snapshot unavailable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.page.manageAccounts") }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox", { name: i18n.t("portfolio.editor.accountLabel") }).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("preserves unsaved account edits when connections reload", async () => {
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.page.manageAccounts") }));
+    const labels = await screen.findAllByRole("textbox", { name: i18n.t("portfolio.editor.accountLabel") });
+    fireEvent.change(labels[0], { target: { value: "Main IBKR" } });
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.editor.openConnections") }));
+    fireEvent.change(await screen.findByLabelText(i18n.t("portfolio.connections.profile")), { target: { value: "sample-live-readonly" } });
+    const reloadedConfiguration = {
+      ...portfolioConfiguration,
+      settings: {
+        ...portfolioConfiguration.settings,
+        sources: portfolioConfiguration.settings.sources.map((source) => ({ ...source, label: `Reloaded ${source.label}` })),
+      },
+      catalog: [
+        ...portfolioConfiguration.catalog,
+        {
+          ...portfolioConfiguration.catalog[0],
+          id: "sample-live",
+          connection_id: "sample-live",
+          profile_id: "sample-live-readonly",
+          connector: "sample",
+          label: "Reloaded connection",
+          selected: false,
+        },
+      ],
+    };
+    let finishReload!: (value: typeof reloadedConfiguration) => void;
+    mocked.getPortfolioSettings.mockReturnValueOnce(
+      new Promise<typeof reloadedConfiguration>((resolve) => { finishReload = resolve; }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("portfolio.connections.create") }));
+    await waitFor(() => expect(mocked.getPortfolioSettings).toHaveBeenCalledTimes(2));
+    await act(async () => { finishReload(reloadedConfiguration); });
+    expect(screen.getByText("Reloaded connection")).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox", { name: i18n.t("portfolio.editor.accountLabel") })[0]).toHaveValue("Main IBKR");
+  });
+
+  it("does not toggle the account filter when Enter is pressed on an inner action", async () => {
+    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot: snapshotWithFailedSource });
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    const retry = screen.getByRole("button", { name: i18n.t("portfolio.accounts.retryRead") });
+    fireEvent.keyDown(retry, { key: "Enter" });
+    expect(screen.queryByRole("button", { name: i18n.t("portfolio.accounts.clearFilter") })).not.toBeInTheDocument();
+    const card = retry.closest('[role="button"]')!;
+    fireEvent.keyDown(card, { key: "Enter" });
+    expect(screen.getByRole("button", { name: i18n.t("portfolio.accounts.clearFilter") })).toBeInTheDocument();
+  });
+
+  it("shows a neutral credential badge when auth metadata is missing", async () => {
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    expect(screen.getAllByText(i18n.t("portfolio.credentials.unknownProfile")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(i18n.t("portfolio.credentials.writableProfile"))).not.toBeInTheDocument();
+  });
+
+  it("shows read-only and writable credential badges only when auth says so", async () => {
+    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot: {
+      ...snapshot,
+      accounts: [
+        { ...snapshot.accounts[0], auth: { method: "OAuth", renewal: "automatic" as const, readonly: true, detail: "" } },
+        { ...snapshot.accounts[1], auth: { method: "API key", renewal: "session" as const, readonly: false, detail: "" } },
+      ],
+    } });
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    expect(screen.getByText(i18n.t("portfolio.credentials.readOnlyProfile"))).toBeInTheDocument();
+    expect(screen.getByText(i18n.t("portfolio.credentials.writableProfile"))).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("portfolio.credentials.unknownProfile"))).not.toBeInTheDocument();
+  });
+
+  it("suppresses today's asset change when the current snapshot is incomplete", async () => {
+    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot: snapshotWithFailedSource });
+    mocked.getPortfolioHistory.mockResolvedValue({ status: "ok", history: [
+      { id: "h1", created_at: snapshot.created_at, complete: 1, total_usd: "900", total_cny: "6480" },
+    ] });
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    const tile = screen.getByText(i18n.t("portfolio.metrics.change")).closest("div")!.parentElement!;
+    expect(tile).toHaveTextContent("—");
+    expect(tile).not.toHaveTextContent("$100.00");
+  });
+
+  it("shows today's asset change for a complete snapshot", async () => {
+    mocked.getPortfolioHistory.mockResolvedValue({ status: "ok", history: [
+      { id: "h1", created_at: snapshot.created_at, complete: 1, total_usd: "900", total_cny: "6480" },
+    ] });
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    const tile = screen.getByText(i18n.t("portfolio.metrics.change")).closest("div")!.parentElement!;
+    expect(tile).toHaveTextContent("+$100.00");
+  });
+
+  it("converts today's asset change into the display currency", async () => {
+    mocked.getPortfolioSettings.mockResolvedValue({ ...portfolioConfiguration, settings: { ...portfolioConfiguration.settings, display_currency: "HKD" } });
+    mocked.getPortfolioHistory.mockResolvedValue({ status: "ok", history: [
+      { id: "h1", created_at: snapshot.created_at, complete: 1, total_usd: "900", total_cny: "6480" },
+    ] });
+    render(<Portfolio />);
+    await screen.findByText("AAPL");
+    const tile = screen.getByText(i18n.t("portfolio.metrics.change")).closest("div")!.parentElement!;
+    const expected = new Intl.NumberFormat(i18n.language || "en", { style: "currency", currency: "HKD", maximumFractionDigits: 2 }).format(780);
+    expect(tile).toHaveTextContent(`+${expected}`);
   });
 
 });

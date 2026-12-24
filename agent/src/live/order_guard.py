@@ -53,6 +53,7 @@ from src.live.advisory import (
 )
 from src.live.audit import LiveActionEvent, write_live_action
 from src.live.daily_count import (
+    DailyCountError,
     DailyOrderLockUnavailable,
     daily_order_lock,
     increment_daily_count,
@@ -200,11 +201,16 @@ class LiveOrderGuardTool(MCPRemoteTool):
                 mandate=mandate,
             )
 
-        positions = self._read_first(self._read_tools("positions", _POSITIONS_TOOLS), "positions", account_ref)
-        balance = self._read_first(self._read_tools("account", _BALANCE_TOOLS), "account", account_ref)
-
         try:
             with daily_order_lock(self.broker):
+                if halt_flag_set(self.broker):
+                    return self._deny(
+                        reason="live trading halted",
+                        checked=["mandate", "expiry", "halt_flag"],
+                        mandate=mandate,
+                    )
+                positions = self._read_first(self._read_tools("positions", _POSITIONS_TOOLS), "positions", account_ref)
+                balance = self._read_first(self._read_tools("account", _BALANCE_TOOLS), "account", account_ref)
                 daily_count = self._read_daily_count()
                 breach = check_mandate(
                     mandate,
@@ -421,7 +427,10 @@ class LiveOrderGuardTool(MCPRemoteTool):
             )
         else:
             # Only a confirmed ALLOW + non-error forward consumes a daily count.
-            self._increment_daily_count()
+            try:
+                self._increment_daily_count()
+            except DailyCountError:
+                gate_decision["reason_code"] = "daily_action_accounting_failed"
             record = self._audit(
                 kind="order_placed",
                 outcome="accepted",

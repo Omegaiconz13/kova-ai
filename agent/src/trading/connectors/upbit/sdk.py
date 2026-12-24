@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import os
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -419,10 +421,22 @@ def place_order(
     has_notional = notional is not None
     if has_qty == has_notional:
         return {"status": "error", "error": "provide exactly one of quantity or notional"}
-    if has_qty and float(quantity) <= 0:  # type: ignore[arg-type]
-        return {"status": "error", "error": "quantity must be positive"}
-    if has_notional and float(notional) <= 0:  # type: ignore[arg-type]
-        return {"status": "error", "error": "notional must be positive"}
+    qty_value: float | None = None
+    notional_value: float | None = None
+    if has_qty:
+        try:
+            qty_value = float(quantity)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return {"status": "error", "error": "quantity must be a positive number"}
+        if not math.isfinite(qty_value) or qty_value <= 0:
+            return {"status": "error", "error": "quantity must be a positive number"}
+    if has_notional:
+        try:
+            notional_value = float(notional)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return {"status": "error", "error": "notional must be a positive number"}
+        if not math.isfinite(notional_value) or notional_value <= 0:
+            return {"status": "error", "error": "notional must be a positive number"}
 
     if type_token == "limit" and limit_price is None:
         return {"status": "error", "error": "limit order requires limit_price"}
@@ -433,15 +447,22 @@ def place_order(
     # position or P&L built on it would be invented.
     quote = get_quote(market, config=cfg)
     last = _as_float(quote.get("quote", {}).get("last")) if quote.get("status") == "ok" else None
-    if not last:
+    if last is None or not math.isfinite(last) or last <= 0:
         return {
             "status": "error",
             "error": f"could not resolve a live quote for {market!r}; Upbit may not recognize this market",
             "symbol": market,
         }
 
+    limit_value: float | None = None
     if type_token == "limit":
-        limit = float(limit_price)  # type: ignore[arg-type]
+        try:
+            limit_value = float(limit_price)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return {"status": "error", "error": "limit_price must be a positive number", "symbol": market}
+        if not math.isfinite(limit_value) or limit_value <= 0:
+            return {"status": "error", "error": "limit_price must be a positive number", "symbol": market}
+        limit = limit_value
         if side_token == "buy":
             if limit < last:
                 return {
@@ -467,7 +488,7 @@ def place_order(
     else:
         fill_price = last
 
-    filled_qty = float(notional) / fill_price if has_notional else float(quantity)  # type: ignore[arg-type]
+    filled_qty = notional_value / fill_price if has_notional else qty_value
 
     return {
         "status": "ok",
@@ -479,7 +500,7 @@ def place_order(
         "paper_guard": "simulated_locally",
         "order_type": type_token,
         "quantity": filled_qty,
-        "limit_price": float(limit_price) if type_token == "limit" else None,  # type: ignore[arg-type]
+        "limit_price": limit_value if type_token == "limit" else None,
         "fill_price": fill_price,
         "order_status": "simulated_fill",
     }

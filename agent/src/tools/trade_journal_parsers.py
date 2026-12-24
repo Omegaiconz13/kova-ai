@@ -439,7 +439,13 @@ def parse_eastmoney(df: pd.DataFrame) -> list[TradeRecord]:
                     raw_date = ts.strftime("%Y-%m-%d")
         except (ValueError, OverflowError):
             pass
-        raw_time = str(row.get("成交时间", "")).strip()
+        raw_time_value = row.get("成交时间", "")
+        if raw_time_value is None or (isinstance(raw_time_value, float) and pd.isna(raw_time_value)):
+            raw_time = ""
+        else:
+            raw_time = str(raw_time_value).strip()
+            if raw_time.lower() in {"nan", "nat", "none", "<na>"}:
+                raw_time = ""
         if len(raw_date) == 8 and raw_date.isdigit():
             iso_date = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}"
         else:

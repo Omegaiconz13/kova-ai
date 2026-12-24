@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
 from src.providers.discovery import LLMProviderOption
-from src.providers.registry import get_provider_capabilities, provider_catalog
+from src.providers.registry import get_provider_capabilities, provider_catalog, provider_names
 from src.providers.settings import ModelOptions, ProviderConfig, current_settings, resolve_config
 
 SESSION_CONFIG_KEY = "model_selection"
@@ -95,8 +95,8 @@ def check_provider_choice(
 
     Raises:
         ModelSelectionError: If the provider is unknown, no custom profile is active, the model is
-            invalid for the selection, or the effort is unsupported.
-        ValueError: If the active custom profile is missing or lacks an API key.
+            invalid for the selection, the effort is unsupported, or the active custom profile is
+            missing or lacks an API key.
     """
     name = provider.strip().lower()
     model_name = model.strip()
@@ -105,7 +105,7 @@ def check_provider_choice(
 
         try:
             active = active_provider_credentials()
-        except (RuntimeError, KeyError) as exc:
+        except (RuntimeError, KeyError, ValueError) as exc:
             raise ModelSelectionError(str(exc) or "No custom provider is active") from exc
         if model_name != active["model"]:
             raise ModelSelectionError(
@@ -114,6 +114,8 @@ def check_provider_choice(
         option = custom_provider_option(active)
     else:
         option = LLM_PROVIDER_BY_NAME.get(name)
+        if option is None and name in provider_names():
+            option = LLM_PROVIDER_BY_NAME.get(get_provider_capabilities(name).name)
         if option is None:
             raise ModelSelectionError("Unsupported LLM provider")
     if not model_name:

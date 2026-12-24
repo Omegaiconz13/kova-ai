@@ -102,6 +102,24 @@ function metaString(meta: Record<string, unknown>, key: string): string {
   return String(v);
 }
 
+function metaUniverseList(meta: Record<string, unknown>): string[] {
+  const value = meta.universe;
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
+  if (typeof value === "string" && value) return [value];
+  return [];
+}
+
+function matchesAlphaFilters(
+  alpha: AlphaSummary,
+  filters: { zooFilter: string; themeFilter: string; universeFilter: string; search: string },
+): boolean {
+  const q = filters.search.trim().toLowerCase();
+  return (!filters.zooFilter || alpha.zoo === filters.zooFilter)
+    && (!filters.themeFilter || alpha.theme?.includes(filters.themeFilter))
+    && (!filters.universeFilter || alpha.universe?.includes(filters.universeFilter))
+    && (!q || alpha.id.toLowerCase().includes(q) || (alpha.nickname || "").toLowerCase().includes(q));
+}
+
 /* ---------- Page entry ---------- */
 
 export function AlphaZoo() {
@@ -128,7 +146,6 @@ function BrowseView() {
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useAnalysisState("alpha-browse", { zooFilter: "", themeFilter: "", universeFilter: "", search: "", visibleCount: PAGE_SIZE, selected: [] as string[] });
   const { zooFilter, themeFilter, universeFilter, search, visibleCount } = draft;
-  const selected = new Set(draft.selected);
   const setZooFilter = (zooFilter: string) => setDraft((d) => ({ ...d, zooFilter, visibleCount: PAGE_SIZE }));
   const setThemeFilter = (themeFilter: string) => setDraft((d) => ({ ...d, themeFilter, visibleCount: PAGE_SIZE }));
   const setUniverseFilter = (universeFilter: string) => setDraft((d) => ({ ...d, universeFilter, visibleCount: PAGE_SIZE }));
@@ -136,6 +153,13 @@ function BrowseView() {
   const setVisibleCount = (update: number | ((n: number) => number)) => setDraft((d) => ({ ...d, visibleCount: typeof update === "function" ? update(d.visibleCount) : update }));
   const [total, setTotal] = useState(0);
   const toggleSelected = (id: string) => setDraft((d) => ({ ...d, selected: d.selected.includes(id) ? d.selected.filter((v) => v !== id) : [...d.selected, id] }));
+
+  const filtered = useMemo(
+    () => alphas.filter((a) => matchesAlphaFilters(a, { zooFilter, themeFilter, universeFilter, search })),
+    [alphas, search, zooFilter, themeFilter, universeFilter],
+  );
+  const filteredIds = useMemo(() => new Set(filtered.map((a) => a.id)), [filtered]);
+  const selected = new Set(draft.selected.filter((id) => filteredIds.has(id)));
 
   const selectedAlpha = selected.size === 1 ? alphas.find((a) => selected.has(a.id)) : undefined;
   // Retain the existing US/CN preference for factors that support several markets.
@@ -180,14 +204,6 @@ function BrowseView() {
     for (const a of alphas) for (const t of a.theme || []) set.add(t);
     return Array.from(set).sort();
   }, [alphas]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return alphas.filter((a) => (!zooFilter || a.zoo === zooFilter)
-      && (!themeFilter || a.theme?.includes(themeFilter))
-      && (!universeFilter || a.universe?.includes(universeFilter))
-      && (!q || a.id.toLowerCase().includes(q) || (a.nickname || "").toLowerCase().includes(q)));
-  }, [alphas, search, zooFilter, themeFilter, universeFilter]);
 
   const visible = filtered.slice(0, visibleCount);
 
@@ -505,7 +521,7 @@ function DetailView({ alphaId }: DetailProps) {
   // prefill when no benchmark covers the alpha's markets (e.g. Korea), or
   // until readiness arrives, rather than handing BenchView a value its
   // selector cannot hold.
-  const benchUniverse = benchUniverseForMarkets(readiness, (meta["universe"] as string[] | undefined) || []);
+  const benchUniverse = benchUniverseForMarkets(readiness, metaUniverseList(meta));
 
   // Keep period in sync with the BenchView form default so the prefilled
   // form values match what users see if they click "Run bench" from here.
@@ -573,11 +589,7 @@ function DetailView({ alphaId }: DetailProps) {
               <MetaRow
                 label={i18n.t("alphaZoo.universe")}
                 value={
-                  Array.isArray(meta.universe)
-                    ? meta.universe.map((u: string) => i18n.t("alphaZoo.universeOption." + u, { defaultValue: u })).join(", ")
-                    : typeof meta.universe === "string"
-                    ? i18n.t("alphaZoo.universeOption." + meta.universe, { defaultValue: meta.universe })
-                    : "—"
+                  metaUniverseList(meta).map((u) => i18n.t("alphaZoo.universeOption." + u, { defaultValue: u })).join(", ") || "—"
                 }
               />
               <MetaRow label={i18n.t("alphaZoo.frequency")} value={metaString(meta, "frequency")} />
@@ -734,11 +746,14 @@ function BenchView() {
             min={1}
             max={5}
             value={Number.isFinite(top) ? top : ""}
-            onChange={(e) =>
-              // Empty input → fall back to default; submit also clamps
-              // to a safe value so NaN never reaches the API.
-              setTop(e.target.value === "" ? 20 : Number(e.target.value))
-            }
+            onChange={(e) => {
+              if (e.target.value === "") {
+                setTop(5);
+                return;
+              }
+              const next = Number(e.target.value);
+              setTop(Number.isFinite(next) ? Math.min(5, Math.max(1, next)) : 5);
+            }}
             disabled={busy}
             className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
           />

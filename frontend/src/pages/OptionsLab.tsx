@@ -7,6 +7,7 @@ import {
   buildPayoffRequest,
   buildPresetLegs,
   DEFAULT_PARAMS,
+  payoffLabelErrors,
   type OptionLeg,
   type PayoffAlternative,
   type OptionsLabParams,
@@ -84,7 +85,10 @@ export function OptionsLab() {
   const generation = useRef(0);
   const req = useMemo(() => {
     const primary = buildPayoffRequest(legs, params);
-    return primary ? { ...primary, label, alternatives } : null;
+    if (!primary) return null;
+    const errors = payoffLabelErrors(label, alternatives);
+    if (errors.current !== null || errors.alternatives.some((error) => error !== null)) return null;
+    return { ...primary, label, alternatives };
   }, [legs, params, label, alternatives]);
   const signature = req ? JSON.stringify(req) : null;
   const currentSignature = useRef(signature);

@@ -112,7 +112,7 @@ def test_enabled_mid_turn_nudge_is_injected_after_data_without_commentary(
     loop = AgentRuntime(registry=registry, llm=llm, max_iterations=4)
     loop.memory.run_dir = str(tmp_path)
 
-    result = loop.run("Compare the two observations.")
+    result = loop.run("Compare AAPL.US and MSFT.US observations.")
 
     assert result["status"] == "success"
     trace = (Path(result["run_dir"]) / "thread.jsonl").read_text(encoding="utf-8")

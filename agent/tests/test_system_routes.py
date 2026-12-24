@@ -41,6 +41,14 @@ def _reset_correlation_limiter() -> None:
     system_routes._correlation_rate_limiter.reset()
 
 
+@pytest.fixture(autouse=True)
+def _reset_readiness_cache() -> None:
+    """Clear the cached readiness result so tests never leak hits into each other."""
+    system_routes._reset_readiness_cache()
+    yield
+    system_routes._reset_readiness_cache()
+
+
 # ---------------------------------------------------------------------------
 # VT-008 — /live, /health alias, /ready
 # ---------------------------------------------------------------------------
@@ -115,6 +123,71 @@ def test_readiness_helper_real_ready(monkeypatch: pytest.MonkeyPatch):
     assert reason == "ready"
 
 
+def test_readiness_helper_accepts_openai_fallback_credential(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Readiness uses the same credential fallback as the runtime resolver."""
+    from src.config.accessor import reset_env_config
+    from src.providers import settings
+
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "deepseek")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "deepseek-chat")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-fallback-not-a-real-key")
+    reset_env_config()
+    try:
+        ready, reason = system_routes._provider_readiness()
+    finally:
+        reset_env_config()
+
+    assert ready is True
+    assert reason == "ready"
+
+
+def test_readiness_helper_rejects_anthropic_with_only_openai_key(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Anthropic readiness must not accept the OpenAI fallback key."""
+    from src.config.accessor import reset_env_config
+    from src.providers import settings
+
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "anthropic")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "claude-sonnet-4-6")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-fallback-not-a-real-key")
+    reset_env_config()
+    try:
+        ready, reason = system_routes._provider_readiness()
+    finally:
+        reset_env_config()
+
+    assert ready is False
+    assert "credential" in reason.lower()
+
+
+def test_readiness_helper_accepts_anthropic_auth_token(monkeypatch: pytest.MonkeyPatch):
+    """Anthropic readiness accepts the auth token the runtime adapter uses."""
+    from src.config.accessor import reset_env_config
+    from src.providers import settings
+
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "anthropic")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "claude-sonnet-4-6")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "token-not-a-real-key")
+    reset_env_config()
+    try:
+        ready, reason = system_routes._provider_readiness()
+    finally:
+        reset_env_config()
+
+    assert ready is True
+    assert reason == "ready"
+
+
 def test_readiness_helper_missing_provider(monkeypatch: pytest.MonkeyPatch):
     from src.config.accessor import reset_env_config
 
@@ -125,6 +198,76 @@ def test_readiness_helper_missing_provider(monkeypatch: pytest.MonkeyPatch):
     ready, reason = system_routes._provider_readiness()
     assert ready is False
     assert "provider" in reason.lower()
+
+
+def test_ready_runs_provider_readiness_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    seen: list[int] = []
+
+    def fake_readiness():
+        seen.append(threading.get_ident())
+        return True, "ready"
+
+    monkeypatch.setattr(system_routes, "_provider_readiness", fake_readiness)
+
+    async def scenario() -> int:
+        loop_thread = threading.get_ident()
+        transport = httpx.ASGITransport(app=api_server.app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://127.0.0.1:8899"
+        ) as client:
+            response = await client.get("/ready")
+        assert response.status_code == 200
+        return loop_thread
+
+    loop_thread = asyncio.run(scenario())
+
+    assert seen and seen[0] != loop_thread
+
+
+def test_ready_caches_not_ready_result(
+    local_client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    calls: list[int] = []
+
+    def fake_readiness():
+        calls.append(1)
+        return False, "LLM provider not configured"
+
+    monkeypatch.setattr(system_routes, "_provider_readiness", fake_readiness)
+
+    for _ in range(2):
+        response = local_client.get("/ready")
+        assert response.status_code == 503
+        assert response.json()["detail"] == "LLM provider not configured"
+    assert len(calls) == 1
+
+
+def test_ready_caches_readiness_result_for_a_few_seconds(
+    local_client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    from src.config.accessor import reset_env_config
+    from src.providers import registry, settings
+
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "ollama")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "llama3")
+    reset_env_config()
+    real_capabilities = registry.get_provider_capabilities
+    calls: list[tuple[str, str]] = []
+
+    def counting_capabilities(provider: str, model: str):
+        calls.append((provider, model))
+        return real_capabilities(provider, model)
+
+    monkeypatch.setattr(registry, "get_provider_capabilities", counting_capabilities)
+    try:
+        assert local_client.get("/ready").status_code == 200
+        assert local_client.get("/ready").status_code == 200
+        assert len(calls) == 1
+    finally:
+        reset_env_config()
 
 
 # ---------------------------------------------------------------------------

@@ -18,6 +18,7 @@ user disposes" guarantee (live-trading SPEC §3, Consent §1).
 from __future__ import annotations
 
 import json
+import math
 import uuid
 from typing import Any
 
@@ -202,7 +203,8 @@ class ProposeMandateProfilesTool(BaseTool):
         ceil_exposure = float(ceil_exposure) if ceil_exposure is not None else funding
         ceil_daily = canon.get("max_trades_per_day")
         ceil_daily = int(ceil_daily) if ceil_daily is not None else None
-        instruments = list(canon.get("allowed_instruments") or ["equity"])
+        raw_instruments = canon.get("allowed_instruments") or ["equity"]
+        instruments = [raw_instruments] if isinstance(raw_instruments, str) else list(raw_instruments)
         universe = ceilings.get("universe") or ["AAPL", "MSFT", "NVDA", "GOOGL"]
         # Leverage is always clamped to the ceiling; default cash-only.
         leverage = canon.get("leverage", "none")
@@ -212,8 +214,14 @@ class ProposeMandateProfilesTool(BaseTool):
         bias = 1.0
         if reauth_for is not None:
             attempted = reauth_for.get("attempted_value")
-            if isinstance(attempted, (int, float)) and ceil_order:
-                bias = min(1.0, max(bias, float(attempted) / ceil_order))
+            if (
+                isinstance(attempted, (int, float))
+                and not isinstance(attempted, bool)
+                and math.isfinite(float(attempted))
+                and attempted > 0
+                and ceil_order
+            ):
+                bias = min(1.0, float(attempted) / ceil_order)
 
         profiles: list[dict[str, Any]] = []
         for tpl in _PROFILE_TEMPLATES:
@@ -242,5 +250,5 @@ class ProposeMandateProfilesTool(BaseTool):
     @staticmethod
     def _account_type(ceilings: dict[str, Any]) -> str:
         """Return the account type label ('cash' unless ceilings allow leverage)."""
-        leverage = ceilings.get("leverage", "none")
+        leverage = _normalize_limits(ceilings).get("leverage", "none")
         return "cash" if leverage in ("none", None, 1, 1.0) else "margin"

@@ -54,6 +54,17 @@ def _has_content(path: Path) -> bool:
     return path.is_dir() and any(path.iterdir())
 
 
+def _discard_staged(path: Path) -> None:
+    """Remove a staged leftover whether it is a directory or a file."""
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path, ignore_errors=True)
+        return
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+
+
 def _recover_staging(source: Path, destination: Path) -> None:
     """Resolve ``.migrating-*`` leftovers from an interrupted earlier run.
 
@@ -68,7 +79,7 @@ def _recover_staging(source: Path, destination: Path) -> None:
         name = staged.name.removeprefix(_STAGING_PREFIX).split("-", 1)[-1]
         final = destination / name
         if final.exists() or (source / name).exists():
-            shutil.rmtree(staged, ignore_errors=True)
+            _discard_staged(staged)
         else:
             staged.rename(final)
             logger.info("Recovered interrupted migration of %s", final)
@@ -96,7 +107,7 @@ def _merge_children(source: Path, destination: Path) -> int:
             # A fully-staged copy whose source is gone must survive for
             # _recover_staging; a partial one (source intact) is discarded.
             if child.exists():
-                shutil.rmtree(staged, ignore_errors=True)
+                _discard_staged(staged)
             continue
         moved += 1
     return moved

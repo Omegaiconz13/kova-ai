@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from src.trading.connectors._shared import broker_float as _num
 import json
+import os
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -133,6 +134,19 @@ _INTERVAL_MAP = {
     "1D": "day",
 }
 
+#: Kite order statuses that still represent a live/resting order. Kite spells
+#: the trigger state with a space ("TRIGGER PENDING"), not an underscore.
+_OPEN_ORDER_STATUSES = frozenset({
+    "OPEN",
+    "PENDING",
+    "TRIGGER_PENDING",
+    "TRIGGER PENDING",
+    "VALIDATION PENDING",
+    "PUT ORDER REQ RECEIVED",
+    "OPEN PENDING",
+    "AMO REQ RECEIVED",
+})
+
 #: Kite caps each historical request at this many calendar days per interval
 #: (documented API limits; a wider span raises "interval exceeds max limit").
 _KITE_MAX_SPAN_DAYS: dict[str, int] = {
@@ -220,16 +234,15 @@ def _login(cfg: ZerodhaConfig):
     KiteConnect = _require_kite()
     if not cfg.api_key:
         raise ZerodhaConfigError("api_key is required")
-    kite = KiteConnect(api_key=cfg.api_key)
-    if cfg.access_token:
-        kite.set_access_token(cfg.access_token)
-    elif cfg.api_secret:
+    if not cfg.access_token:
         # Without a request token we cannot mint a fresh access token headlessly;
-        # the user must supply either access_token or run the login helper.
+        # the user must supply access_token directly.
         raise ZerodhaConfigError(
             "access_token is required (Kite login needs an interactive "
             "request-token exchange; supply access_token directly)"
         )
+    kite = KiteConnect(api_key=cfg.api_key)
+    kite.set_access_token(cfg.access_token)
     return kite
 
 
@@ -402,22 +415,30 @@ def get_quote(
         kite = _login(cfg)
     except ZerodhaConfigError as exc:
         return {"status": "error", "error": str(exc), "symbol": clean}
+    key = f"{exchange}:{clean}"
     try:
-        q = kite.quote([f"{exchange}:{clean}"])
-        last = q.get(f"{exchange}:{clean}", {})
+        q = kite.quote([key])
     except Exception as exc:
         return {"status": "error", "error": str(exc), "symbol": clean}
+    last = q.get(key) if isinstance(q, Mapping) else None
+    if not isinstance(last, Mapping) or last.get("last_price") in (None, ""):
+        return {"status": "error", "error": f"Kite returned no quote for {key}", "symbol": clean}
+    try:
+        ltp = float(last["last_price"])
+    except (TypeError, ValueError):
+        return {"status": "error", "error": f"Kite returned an invalid last_price for {key}", "symbol": clean}
+    ohlc = last.get("ohlc") if isinstance(last.get("ohlc"), Mapping) else {}
     return {
         "status": "ok",
         "symbol": clean,
         "exchange": exchange,
         "quote": {
-            "ltp": float(last.get("last_price", 0)),
-            "open": float(last.get("ohlc", {}).get("open", 0)),
-            "high": float(last.get("ohlc", {}).get("high", 0)),
-            "low": float(last.get("ohlc", {}).get("low", 0)),
-            "close": float(last.get("ohlc", {}).get("close", 0)),
-            "volume": int(last.get("volume", 0)),
+            "ltp": ltp,
+            "open": _num(ohlc.get("open", 0)),
+            "high": _num(ohlc.get("high", 0)),
+            "low": _num(ohlc.get("low", 0)),
+            "close": _num(ohlc.get("close", 0)),
+            "volume": int(_num(last.get("volume", 0))),
         },
     }
 
@@ -518,7 +539,7 @@ def get_open_orders(
             "status": item.get("status", ""),
             "product_type": item.get("product", ""),
         }
-        if status in ("OPEN", "PENDING", "TRIGGER_PENDING"):
+        if status in _OPEN_ORDER_STATUSES:
             open_orders.append(order)
         elif include_executions and status in ("COMPLETE", "FILLED"):
             executions.append(order)

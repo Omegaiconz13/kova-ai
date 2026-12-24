@@ -50,7 +50,6 @@ function Run({ id }: { id: string }) {
   const [cancelError, setCancelError] = useState<DeskErrorKey>();
   const [cancelling, setCancelling] = useState(false);
   const reload = useRef<() => void>(null);
-  const encodedId = encodeURIComponent(id);
 
   useLayoutEffect(() => { setCancelling(false); }, [locationKey]);
 
@@ -93,7 +92,7 @@ function Run({ id }: { id: string }) {
     async function loadDetails() {
       reading = true;
       try {
-        const run = await api.getDeskRun(encodedId);
+        const run = await api.getDeskRun(id);
         if (!active) return;
         if (run.kind !== "desk") {
           terminal = true;
@@ -142,7 +141,7 @@ function Run({ id }: { id: string }) {
     async function connect() {
       connecting = true;
       try {
-        const url = await api.deskSseUrl(encodedId, highWater);
+        const url = await api.deskSseUrl(id, highWater);
         if (!active || done || terminal) return;
         const source = new EventSource(url);
         stream = source;
@@ -183,20 +182,19 @@ function Run({ id }: { id: string }) {
       clearTimeout(detailTimer);
       reload.current = null;
     };
-  }, [encodedId, id]);
+  }, [id]);
 
   async function cancel() {
     const isCurrent = startOperation();
     setCancelling(true);
     setCancelError(undefined);
     try {
-      await api.cancelDeskRun(encodedId);
+      await api.cancelDeskRun(id);
       if (isCurrent()) reload.current?.();
     } catch (error) {
-      if (isCurrent()) {
-        setCancelError(deskErrorKey(error));
-        setCancelling(false);
-      }
+      if (isCurrent()) setCancelError(deskErrorKey(error));
+    } finally {
+      if (isCurrent()) setCancelling(false);
     }
   }
 
@@ -205,7 +203,7 @@ function Run({ id }: { id: string }) {
     setRetrying(true);
     setRetryError(undefined);
     try {
-      const next = await api.retryDeskRun(encodedId, resume);
+      const next = await api.retryDeskRun(id, resume);
       if (isCurrent()) void navigate(`/desk/runs/${encodeURIComponent(next.id)}`);
     } catch (error) {
       if (isCurrent()) setRetryError(deskErrorKey(error));

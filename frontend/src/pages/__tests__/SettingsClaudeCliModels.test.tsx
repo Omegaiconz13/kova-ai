@@ -9,14 +9,32 @@ const apiMock = vi.hoisted(() => ({
   listLLMModels: vi.fn(),
   updateLLMSettings: vi.fn(),
   updateDataSourceSettings: vi.fn(),
-  listCustomProviders: vi.fn(),
+  listCustomProviders: vi.fn().mockResolvedValue({ status: "ok", providers: [] }),
+  historyStorage: vi.fn().mockResolvedValue({
+    quota_bytes: 256 * 1024 ** 2,
+    retention_days: 30,
+    used_bytes: 0,
+    reserved_bytes: 0,
+    path: "/tmp",
+  }),
+  historyJobs: vi.fn().mockResolvedValue([]),
+  dataScans: vi.fn().mockResolvedValue([]),
+  dataCapabilities: vi.fn().mockResolvedValue({
+    history_datasets: { markets: [], intervals: [], sources: [] },
+  }),
+  checkForUpdates: vi.fn().mockResolvedValue({
+    current_version: "0.1.0",
+    latest_version: "0.1.0",
+    available: false,
+    method: "source",
+  }),
 }));
 
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
   return {
     ...actual,
-    api: apiMock,
+    api: { ...actual.api, ...apiMock },
     isAuthRequiredError: vi.fn(() => false),
   };
 });
@@ -312,4 +330,20 @@ it("saves only the explicitly selected Gildata feature for an existing token", a
   await waitFor(() => expect(apiMock.updateDataSourceSettings).toHaveBeenCalledWith(
     expect.objectContaining({ gildata_features: ["fin_query"] }),
   ));
+});
+
+it("renders child settings sections with the full api module shape", async () => {
+  apiMock.getLLMSettings.mockResolvedValue(llmSettings());
+  apiMock.getDataSourceSettings.mockResolvedValue({
+    tushare_token_configured: false,
+    baostock_supported: true,
+    baostock_installed: true,
+    baostock_message: "BaoStock available",
+    env_path: "agent/.env",
+  });
+  render(<Settings />);
+
+  expect(await screen.findByText(/MiB used/)).toBeInTheDocument();
+  expect(screen.getByText("Custom OpenAI-compatible providers")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

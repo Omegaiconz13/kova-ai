@@ -18,6 +18,8 @@ payload and never flipped implicitly.
 from __future__ import annotations
 
 import json
+import math
+import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import ModuleType
@@ -224,14 +226,29 @@ def check_status(config: OKXConfig | None = None) -> dict[str, Any]:
         try:
             account = _account_client(cfg)
             resp = _safe_call(account, "get_account_config")
+            error = _read_error(resp, "get_account_config")
+            if error is not None:
+                raise RuntimeError(error)
             rows = _extract_data(resp)
             uid = _first(rows[0], ("uid",)) if rows else None
-            if uid is not None and str(uid) != cfg.expected_uid:
+            if uid is None:
+                report["status"] = "error"
+                report["error"] = (
+                    f"UID check failed: expected {cfg.expected_uid}, broker returned no uid."
+                )
+                report["uid_check"] = {"ok": False, "error": report["error"]}
+                return report
+            if str(uid) != cfg.expected_uid:
                 report["status"] = "error"
                 report["error"] = f"UID mismatch: expected {cfg.expected_uid}, broker returned {uid}."
+                report["uid_check"] = {"ok": False, "error": report["error"]}
                 return report
-        except Exception as exc:  # noqa: BLE001 - uid pinning is best effort
+            report["uid_check"] = {"ok": True, "uid": str(uid)}
+        except Exception as exc:  # noqa: BLE001 - health endpoint reports cleanly
+            report["status"] = "error"
+            report["error"] = f"UID check failed: {exc}"
             report["uid_check"] = {"ok": False, "error": str(exc)}
+            return report
 
     report["account"] = {
         "profile": cfg.profile,
@@ -247,7 +264,7 @@ def get_account_snapshot(config: OKXConfig | None = None) -> dict[str, Any]:
     cfg = config or load_config()
     account = _account_client(cfg)
     resp = _safe_call(account, "get_account_balance")
-    error = _business_error(resp)
+    error = _read_error(resp, "get_account_balance")
     if error is not None:
         return {
             "status": "error",
@@ -273,7 +290,7 @@ def get_positions(config: OKXConfig | None = None) -> dict[str, Any]:
     cfg = config or load_config()
     account = _account_client(cfg)
     resp = _safe_call(account, "get_positions")
-    error = _business_error(resp)
+    error = _read_error(resp, "get_positions")
     if error is not None:
         return {
             "status": "error",
@@ -295,6 +312,9 @@ def get_open_orders(config: OKXConfig | None = None, *, include_executions: bool
     cfg = config or load_config()
     trade = _trade_client(cfg)
     resp = _safe_call(trade, "get_order_list")
+    error = _read_error(resp, "get_order_list")
+    if error is not None:
+        return _order_error(cfg, f"okx get_order_list failed: {error}", open_orders=[])
     result: dict[str, Any] = {
         "status": "ok",
         "profile": cfg.profile,
@@ -304,6 +324,13 @@ def get_open_orders(config: OKXConfig | None = None, *, include_executions: bool
     }
     if include_executions:
         fills = _safe_call(trade, "get_fills")
+        fill_error = _read_error(fills, "get_fills")
+        if fill_error is not None:
+            return _order_error(
+                cfg,
+                f"okx get_fills failed: {fill_error}",
+                open_orders=result["open_orders"],
+            )
         result["executions"] = [_fill_to_dict(item) for item in _extract_data(fills)]
     return result
 
@@ -314,6 +341,9 @@ def get_quote(symbol: str, *, config: OKXConfig | None = None, **_: Any) -> dict
     market = _market_client(cfg)
     clean = symbol.strip().upper()
     resp = _safe_call(market, "get_ticker", instId=clean)
+    error = _read_error(resp, "get_ticker")
+    if error is not None:
+        return _order_error(cfg, f"okx get_ticker failed: {error}", symbol=clean, quote={})
     rows = _extract_data(resp)
     payload = _quote_to_dict(rows[0]) if rows else {}
     return {
@@ -346,8 +376,25 @@ def get_historical_bars(
     cfg = config or load_config()
     market = _market_client(cfg)
     clean = symbol.strip().upper()
-    bar = _BAR_MAP.get(period.strip(), "1D")
+    bar = _BAR_MAP.get(period.strip())
+    if bar is None:
+        return _order_error(
+            cfg,
+            f"unsupported period: {period!r}; supported: {sorted(_BAR_MAP)}",
+            symbol=clean,
+            period=period,
+            bars=[],
+        )
     resp = _safe_call(market, "get_candlesticks", instId=clean, bar=bar, limit=str(int(limit)))
+    error = _read_error(resp, "get_candlesticks")
+    if error is not None:
+        return _order_error(
+            cfg,
+            f"okx get_candlesticks failed: {error}",
+            symbol=clean,
+            period=period,
+            bars=[],
+        )
     return {
         "status": "ok",
         "profile": cfg.profile,
@@ -431,6 +478,20 @@ def place_order(
                 cfg, "limit order must be sized with quantity (base size)", symbol=clean_symbol, side=clean_side
             )
 
+    if has_qty:
+        if _positive_finite_number(quantity) is None:
+            return _order_error(
+                cfg, "quantity must be a finite positive number", symbol=clean_symbol, side=clean_side
+            )
+    elif _positive_finite_number(notional) is None:
+        return _order_error(
+            cfg, "notional must be a finite positive number", symbol=clean_symbol, side=clean_side
+        )
+    if limit_price is not None and _positive_finite_number(limit_price) is None:
+        return _order_error(
+            cfg, "limit_price must be a finite positive number", symbol=clean_symbol, side=clean_side
+        )
+
     missing = _missing_fields(cfg)
     if missing:
         return _order_error(
@@ -446,6 +507,10 @@ def place_order(
     }
     if has_qty:
         params["sz"] = str(quantity)
+        if clean_type == "market":
+            # OKX defaults spot market BUY ``sz`` to quote currency; a base
+            # quantity must say so explicitly or 0.01 BTC buys 0.01 USDT.
+            params["tgtCcy"] = "base_ccy"
     else:
         # Market order sized by quote-currency notional: OKX expects the quote
         # amount in ``sz`` plus ``tgtCcy="quote_ccy"`` so it is not mistaken for
@@ -678,6 +743,13 @@ def _business_error(resp: Any) -> str | None:
     return None
 
 
+def _read_error(resp: Any, action: str) -> str | None:
+    """Return a read failure for a missing SDK method or non-zero OKX code."""
+    if resp is None:
+        return f"SDK method {action} unavailable"
+    return _business_error(resp)
+
+
 def _extract_data(resp: Any) -> list[Any]:
     """Return the ``data`` list from an OKX response, or ``[]`` defensively.
 
@@ -704,12 +776,61 @@ def _balance_detail_to_dict(item: Any) -> dict[str, Any]:
     }
 
 
+def _float_or_none(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _positive_finite_number(value: Any) -> float | None:
+    parsed = _float_or_none(value)
+    return parsed if parsed is not None and parsed > 0 else None
+
+
 def _position_to_dict(item: Any) -> dict[str, Any]:
+    side = str(_first(item, ("posSide",)) or "").strip().lower()
+    raw_qty = _float_or_none(_first(item, ("pos",)))
+    if raw_qty is None:
+        signed_qty = None
+    elif side == "short":
+        signed_qty = -abs(raw_qty)
+    elif side == "long":
+        signed_qty = abs(raw_qty)
+    else:
+        signed_qty = raw_qty
+    mark_price = _float_or_none(_first(item, ("markPx",)))
+    raw_notional = _float_or_none(_first(item, ("notionalUsd",)))
+    if raw_notional is not None:
+        if signed_qty is not None and signed_qty < 0:
+            signed_notional = -abs(raw_notional)
+        elif signed_qty is not None and signed_qty > 0:
+            signed_notional = abs(raw_notional)
+        elif side == "short":
+            signed_notional = -abs(raw_notional)
+        else:
+            signed_notional = raw_notional
+    elif signed_qty is not None and mark_price is not None:
+        signed_notional = signed_qty * mark_price
+    else:
+        signed_notional = None
+    position_side = side or (
+        "short" if signed_qty is not None and signed_qty < 0
+        else "long" if signed_qty is not None and signed_qty > 0
+        else ""
+    )
     return {
         "symbol": _first(item, ("instId",)),
         "side": str(_first(item, ("posSide",)) or ""),
-        "quantity": _first(item, ("pos",)),
+        "position_side": position_side,
+        "quantity": signed_qty,
         "average_cost": _first(item, ("avgPx",)),
+        "mark_price": mark_price,
+        "notional_usd": signed_notional,
+        "market_value": signed_notional,
         "unrealized_pnl": _first(item, ("upl",)),
         "margin_mode": _first(item, ("mgnMode",)),
         "leverage": _first(item, ("lever",)),
@@ -771,8 +892,8 @@ def _candle_to_dict(item: Any) -> dict[str, Any]:
     def at(idx: int) -> Any:
         return row[idx] if idx < len(row) else None
 
-    # ``confirm`` is always the LAST element across OKX's 7- and 9-field candle
-    # shapes; read it positionally from the tail rather than a fixed index.
+    # Only the 9-field shape carries ``confirm`` at index 8; in the 7-field
+    # shape the last element is ``volCcy``, not a confirmation flag.
     return {
         "time": str(at(0) or ""),
         "open": at(1),
@@ -781,5 +902,5 @@ def _candle_to_dict(item: Any) -> dict[str, Any]:
         "close": at(4),
         "volume": at(5),
         "volume_ccy": at(6),
-        "confirm": row[-1] if row else None,
+        "confirm": at(8) if len(row) >= 9 else None,
     }

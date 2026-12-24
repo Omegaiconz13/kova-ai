@@ -5,8 +5,9 @@ import type { DeskExecution, DeskHandoff, DeskNode } from "./types";
 const numericFields = ["max_iterations", "timeout_seconds", "max_retries"] as const;
 
 function relativePath(value: string) {
-  return Boolean(value.trim()) && !value.startsWith("/") && !/^[a-zA-Z]:/.test(value) &&
-    !value.includes("\\") && !value.split("/").some((part) => part === ".." || part === "~");
+  const trimmed = value.trim();
+  return Boolean(trimmed) && trimmed === value && !trimmed.startsWith("/") && !/^[a-zA-Z]:/.test(trimmed) &&
+    !trimmed.includes("\\") && !trimmed.split("/").some((part) => part === ".." || part === "~");
 }
 
 export function validStepSettings(node: DeskNode, sources: DeskNode[]) {

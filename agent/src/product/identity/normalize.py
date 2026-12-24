@@ -54,24 +54,25 @@ _JOINED_CRYPTO_RE = re.compile(
 
 
 _CANONICAL_SYMBOL_RE = re.compile(
-    r"(?<![A-Za-z0-9_])(?:"
-    r"[A-Z0-9]{4}\.T|"
-    r"\d{3,6}\.(?:SH|SZ|BJ|SS|HK|KS|KQ)|"
+    r"(?<![A-Za-z0-9_./\\:@])(?:"
+    r"[A-Z0-9]{4}\.(?-i:T)|"
+    r"\d{3,6}\.(?-i:SH|SZ|BJ|SS|HK|KS|KQ)|"
     # Try TWO first to preserve the complete TPEx suffix.
-    r"\d{4,6}[A-Z]?\.(?:TWO|TW)|"
+    r"\d{4,6}[A-Z]?\.(?-i:TWO|TW)|"
     # Accept the connector’s venue-prefixed listing spellings.
-    r"(?:HK|SH|SZ|BJ|SS)\.\d{3,6}|"
+    r"(?-i:(?:HK|SH|SZ|BJ|SS)\.\d{3,6})|"
+    r"(?-i:(?:SH|SZ|BJ)\d{6})|"
     # Keep US prefixes case-sensitive so URLs such as us.reuters never seed a symbol.
     r"(?-i:US\.[A-Z][A-Z0-9&-]{0,19})|"
     # Keep routed suffixes in sync with test_market_identity_parity.
-    r"[A-Z][A-Z0-9&.-]{0,19}\.(?:US|NS|BO|FX|TO|V|BA|SA|L|VN)|"
+    r"[A-Z][A-Z0-9&-]{0,19}(?:\.[A-Z])?\.(?-i:US|NS|BO|FX|TO|V|BA|SA|L|VN)|"
     # Keep European venue suffixes case-sensitive so source URLs are not symbols.
     r"(?-i:[A-Z0-9][A-Z0-9&-]{0,19}\.(?:DE|PA|AS|MI|SW|WA))|"
-    r"[A-Z0-9]{2,15}(?:-|/)(?:USDT|USDC|USD|BTC|ETH)|"
-    r"[A-Z]{2,15}(?:" + "|".join(_JOINED_CRYPTO_QUOTE_SUFFIXES) + r")|"
+    r"[A-Z0-9]{2,15}(?:-|/)(?-i:USDT|USDC|USD|BTC|ETH)|"
+    r"[A-Z]{2,15}(?:(?-i:" + "|".join(_JOINED_CRYPTO_QUOTE_SUFFIXES) + r"))|"
     r"\^[A-Z0-9&.\-]{1,20}|"
-    r"[A-Z0-9]{2,15}=[FX]"
-    r")(?![A-Za-z0-9_])",
+    r"[A-Z0-9]{2,15}=(?-i:[FX])"
+    r")(?![A-Za-z0-9_/\\:]|\.[A-Za-z0-9])",
     re.IGNORECASE,
 )
 
@@ -171,6 +172,10 @@ _YAHOO_FX_RE = re.compile(r"^[A-Z]{6}=X$")
 def _pair_type(symbol: str) -> str | None:
     if _BARE_FX_RE.match(symbol) or _YAHOO_FX_RE.match(symbol):
         return "forex"
+    if symbol.endswith(".FX"):
+        return "forex"
+    if any(symbol.endswith(suffix) for suffix in _LISTING_MARKETS):
+        return None
     separator = "-" if "-" in symbol else "/"
     base, separator, quote = symbol.partition(separator)
     if not separator:

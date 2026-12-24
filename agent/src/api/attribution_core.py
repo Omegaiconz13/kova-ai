@@ -35,8 +35,6 @@ _ATTRIBUTION_MIN_ROLLING_OBS = 40
 _ATTRIBUTION_MIN_FACTOR_OBS = 10
 #: Benchmark return variance below which the series is treated as constant.
 _ATTRIBUTION_BENCHMARK_VARIANCE_FLOOR = 1e-16
-#: Smallest positive cash weight reported as a Brinson cash row.
-_ATTRIBUTION_CASH_WEIGHT_TOLERANCE = 1e-6
 #: Smallest invested weight still reported in the invested/cash fallback.
 _ATTRIBUTION_MIN_INVESTED_WEIGHT = 1e-9
 #: Net asset-class weight below which asset-class Brinson degrades to the
@@ -80,16 +78,18 @@ def _attribution_finite_float(value: Any) -> Optional[float]:
     return parsed if math.isfinite(parsed) else None
 
 
+def _attribution_iso_date(value: Any) -> str:
+    """Normalize one timestamp cell to its ``YYYY-MM-DD`` date part."""
+    text = str(value or "").strip()
+    for separator in ("T", " "):
+        if separator in text:
+            text = text.split(separator, 1)[0]
+    return text
+
+
 def _attribution_iso_dates(values: List[Any]) -> List[str]:
     """Normalize timestamp cells to ``YYYY-MM-DD`` date-part strings."""
-    dates: List[str] = []
-    for value in values:
-        text = str(value or "").strip()
-        for separator in ("T", " "):
-            if separator in text:
-                text = text.split(separator, 1)[0]
-        dates.append(text)
-    return dates
+    return [_attribution_iso_date(value) for value in values]
 
 
 def _attribution_bars_per_year(interval: Any) -> int:
@@ -308,7 +308,7 @@ def _attribution_equal_weight_returns(
         for row in rows:
             close = _attribution_finite_float(row.get("close"))
             if close is not None:
-                closes.append((str(row.get("trade_date") or ""), close))
+                closes.append((_attribution_iso_date(row.get("trade_date")), close))
         if not closes:
             continue
         closes.sort(key=lambda item: item[0])
@@ -654,7 +654,7 @@ def _attribution_brinson_symbol_mode(
     portfolio_returns_map = dict(returns)
     benchmark_weights = {symbol: 1.0 / len(included) for symbol in included}
     cash_weight = 1.0 - math.fsum(portfolio_weights.values())
-    if cash_weight > _ATTRIBUTION_CASH_WEIGHT_TOLERANCE:
+    if cash_weight != 0.0:
         portfolio_weights["Cash"] = cash_weight
         portfolio_returns_map["Cash"] = 0.0
 
@@ -756,7 +756,7 @@ def _attribution_brinson_asset_class_mode(
         )
 
     cash_weight = 1.0 - math.fsum(portfolio_weights.values())
-    if cash_weight > _ATTRIBUTION_CASH_WEIGHT_TOLERANCE:
+    if cash_weight != 0.0:
         portfolio_weights["Cash"] = cash_weight
         portfolio_returns_by_class["Cash"] = 0.0
 

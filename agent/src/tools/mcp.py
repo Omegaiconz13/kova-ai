@@ -52,6 +52,61 @@ logger = logging.getLogger(__name__)
 _NAME_SEGMENT_RE = re.compile(r"[^a-z0-9]+")
 _SCHEMA_COMPOSITION_KEYS = ("anyOf", "oneOf", "allOf")
 _LOCAL_ONLY_ARGUMENTS = {"run_dir"}
+#: Host environment variables a stdio MCP server may inherit. Everything else
+#: (API keys, broker credentials, tokens) must be set explicitly in the
+#: server's own ``env`` block.
+_STDIO_ENV_ALLOWLIST = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "LC_ALL",
+    "LC_CTYPE", "LC_MESSAGES", "TERM", "TMPDIR", "TEMP", "TMP", "PWD",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS", "NODE_OPTIONS", "NPM_CONFIG_PREFIX",
+    "VIRTUAL_ENV", "CONDA_PREFIX", "PYTHONIOENCODING",
+    "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "WINDIR",
+    "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "COMMONPROGRAMFILES",
+    "XDG_STATE_HOME", "NODE_PATH", "NPM_CONFIG_CACHE", "NPM_CONFIG_REGISTRY",
+    "MISE_DATA_DIR", "MISE_CONFIG_DIR", "MISE_CACHE_DIR", "MISE_STATE_DIR", "MISE_INSTALL_PATH",
+    "NVM_DIR", "NVM_BIN", "VOLTA_HOME", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR",
+    "PIPX_HOME", "PIPX_BIN_DIR", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
+})
+_DROPPED_STDIO_ENV: set[tuple[str, tuple[str, ...]]] = set()
+_DROPPED_STDIO_ENV_LOCK = threading.Lock()
+
+
+def _stdio_env(server_name: str, server_config: MCPServerConfig) -> dict[str, str]:
+    """Build the allowlisted environment for a spawned stdio MCP server.
+
+    Non-allowlisted host variables are dropped, but their names are logged once
+    per server (never their values) so an operator can see why auth-inheriting
+    configs need an explicit ``env`` block.
+    """
+    explicit = dict(server_config.env or {})
+    explicit_names = {name.upper() for name in explicit}
+    env: dict[str, str] = {}
+    dropped: list[str] = []
+    for name, value in os.environ.items():
+        if name.upper() in _STDIO_ENV_ALLOWLIST or name.upper().startswith("LC_"):
+            env[name] = value
+        elif name.upper() not in explicit_names:
+            dropped.append(name)
+    env.update(explicit)
+    if dropped:
+        key = (server_name, tuple(sorted(dropped)))
+        with _DROPPED_STDIO_ENV_LOCK:
+            first = key not in _DROPPED_STDIO_ENV
+            if first:
+                _DROPPED_STDIO_ENV.add(key)
+        if first:
+            logger.info(
+                "Stdio MCP server %r did not inherit non-allowlisted environment variable(s): %s. "
+                "Set them in the server's env block if required.",
+                server_name, ", ".join(key[1]),
+            )
+    return env
+
+
 _TRANSIENT_ERROR_TOKENS = (
     "broken pipe",
     "connection closed",
@@ -63,24 +118,6 @@ _TRANSIENT_ERROR_TOKENS = (
     "try again",
     "unavailable",
 )
-
-# Only runtime plumbing is inherited by a stdio MCP server process. Provider and
-# broker secrets from the backend environment stay out of third-party servers;
-# a server gets the secrets it needs through its explicit ``env`` config block.
-_STDIO_ENV_INHERIT_KEYS = frozenset({
-    "PATH", "HOME", "USER", "LOGNAME", "SHELL",
-    "LANG", "TMPDIR", "TEMP", "TMP",
-    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
-    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-    "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
-    "NODE_PATH", "NPM_CONFIG_PREFIX", "NPM_CONFIG_CACHE", "NPM_CONFIG_REGISTRY",
-    "MISE_DATA_DIR", "MISE_CONFIG_DIR", "MISE_CACHE_DIR", "MISE_STATE_DIR", "MISE_INSTALL_PATH",
-    "NVM_DIR", "NVM_BIN", "VOLTA_HOME", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR",
-    "PIPX_HOME", "PIPX_BIN_DIR",
-    "SYSTEMROOT", "COMSPEC", "PATHEXT", "WINDIR", "APPDATA", "LOCALAPPDATA", "USERPROFILE",
-    "HOMEDRIVE", "HOMEPATH", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
-    "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
-})
 
 ResultT = TypeVar("ResultT")
 
@@ -253,8 +290,8 @@ def _make_cache_key(server_name: str, server_config: "MCPServerConfig") -> tuple
         server_name,
         str(server_config.type),
         server_config.command,
-        str(server_config.args or []),
-        str(sorted((server_config.env or {}).items())),
+        _fingerprint(str(list(server_config.args or []))),
+        _fingerprint(str(sorted((server_config.env or {}).items()))),
         str(sorted(server_config.enabled_tools or [])),
         str(sorted(server_config.readonly_tools or [])),
         _fingerprint(server_config.url or ""),
@@ -561,26 +598,6 @@ def _build_token_store(cache_dir: str) -> FileTreeStore:
     )
 
 
-def _stdio_child_env(configured: Mapping[str, str]) -> dict[str, str]:
-    """Build the environment for a stdio MCP server process.
-
-    Args:
-        configured: The server's explicit ``env`` block from config.
-
-    Returns:
-        Inherited runtime plumbing (PATH, HOME, locale, proxies, certs) with the
-        configured values overlaid. Unrelated backend environment variables,
-        including API keys and tokens, are not passed to the child process.
-    """
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if key.upper() in _STDIO_ENV_INHERIT_KEYS or key.upper().startswith("LC_")
-    }
-    env.update(configured)
-    return env
-
-
 class MCPServerAdapter:
     """Synchronous wrapper around the async FastMCP client."""
 
@@ -712,7 +729,7 @@ class MCPServerAdapter:
         transport_type = self.server_config.resolved_transport()
 
         if transport_type == "stdio":
-            env = _stdio_child_env(self.server_config.env)
+            env = _stdio_env(self.server_name, self.server_config)
             transport = StdioTransport(
                 command=self.server_config.command,
                 args=list(self.server_config.args),

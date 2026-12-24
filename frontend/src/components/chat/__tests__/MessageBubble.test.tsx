@@ -199,6 +199,11 @@ describe("MessageBubble", () => {
       expect(screen.getByTestId("run-complete-card")).toBeInTheDocument();
       expect(screen.getByText("Run: run-42")).toBeInTheDocument();
     });
+
+    it("renders RunCompleteCard for shadow-only rows without a runId", () => {
+      render(<MessageBubble msg={makeMsg({ type: "run_complete", shadowId: "shadow-1" })} />);
+      expect(screen.getByTestId("run-complete-card")).toBeInTheDocument();
+    });
   });
 
   describe("fallback", () => {

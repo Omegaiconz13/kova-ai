@@ -8,7 +8,7 @@ import shlex
 import os
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Optional, TYPE_CHECKING
 
 from src.config.env_schema import EnvConfig, LLMConfig
@@ -201,7 +201,13 @@ def tool_name(definition: dict[str, Any]) -> str:
 
 
 def _relative_path(token: str) -> bool:
-    return not token.startswith(("/", "~")) and ".." not in Path(token).parts
+    windows = PureWindowsPath(token)
+    return (
+        not windows.drive
+        and not windows.root
+        and not token.startswith("~")
+        and ".." not in windows.parts
+    )
 
 
 def _hidden_path(token: str) -> bool:

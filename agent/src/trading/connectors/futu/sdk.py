@@ -27,9 +27,11 @@ DataFrame which we convert with ``to_dict("records")`` before field mapping.
 from __future__ import annotations
 
 import json
+import math
 import socket
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Mapping
@@ -366,8 +368,23 @@ def get_open_orders(config: FutuConfig | None = None, *, include_executions: boo
     try:
         acc_id = _resolve_acc_id(cfg, trade_ctx)
         trd_env = _trd_env_enum(cfg)
-        orders = _records(_unwrap(trade_ctx.order_list_query(trd_env=trd_env, acc_id=acc_id)))
-        result: dict[str, Any] = {
+        data, error = _unwrap_checked(
+            trade_ctx.order_list_query(trd_env=trd_env, acc_id=acc_id)
+        )
+        if error is not None:
+            result: dict[str, Any] = {
+                "status": "error",
+                "error": f"futu order_list_query failed: {error}",
+                "profile": cfg.profile,
+                "trd_env": cfg.trd_env_name,
+                "acc_id": acc_id,
+                "open_orders": [],
+            }
+            if include_executions:
+                result["executions"] = []
+            return result
+        orders = _records(data)
+        result = {
             "status": "ok",
             "profile": cfg.profile,
             "trd_env": cfg.trd_env_name,
@@ -375,7 +392,20 @@ def get_open_orders(config: FutuConfig | None = None, *, include_executions: boo
             "open_orders": [_order_to_dict(row) for row in orders],
         }
         if include_executions:
-            deals = _records(_unwrap(trade_ctx.deal_list_query(trd_env=trd_env, acc_id=acc_id)))
+            deals_data, deals_error = _unwrap_checked(
+                trade_ctx.deal_list_query(trd_env=trd_env, acc_id=acc_id)
+            )
+            if deals_error is not None:
+                return {
+                    "status": "error",
+                    "error": f"futu deal_list_query failed: {deals_error}",
+                    "profile": cfg.profile,
+                    "trd_env": cfg.trd_env_name,
+                    "acc_id": acc_id,
+                    "open_orders": [_order_to_dict(row) for row in orders],
+                    "executions": [],
+                }
+            deals = _records(deals_data)
             result["executions"] = [_deal_to_dict(row) for row in deals]
         return result
     finally:
@@ -388,7 +418,15 @@ def get_quote(symbol: str, *, config: FutuConfig | None = None, **_: Any) -> dic
     quote_ctx = _quote_ctx(cfg)
     try:
         code = symbol.strip().upper()
-        rows = _records(_unwrap(quote_ctx.get_market_snapshot([code])))
+        data, error = _unwrap_checked(quote_ctx.get_market_snapshot([code]))
+        if error is not None:
+            return {
+                "status": "error",
+                "error": f"futu get_market_snapshot failed: {error}",
+                "symbol": code,
+                "quote": {},
+            }
+        rows = _records(data)
         payload = _quote_to_dict(rows[0]) if rows else {}
         return {"status": "ok", "symbol": code, "quote": payload}
     finally:
@@ -440,7 +478,17 @@ def get_historical_bars(
         request: dict[str, Any] = {"ktype": ktype, "max_count": int(limit)}
         if autype is not None:
             request["autype"] = autype
-        rows = _records(_unwrap(quote_ctx.request_history_kline(code, **request)))
+        data, error = _unwrap_checked(quote_ctx.request_history_kline(code, **request))
+        if error is not None:
+            return {
+                "status": "error",
+                "error": f"futu request_history_kline failed: {error}",
+                "symbol": code,
+                "period": period,
+                "adjustment": "qfq",
+                "bars": [],
+            }
+        rows = _records(data)
         return {
             "status": "ok",
             "symbol": code,
@@ -479,7 +527,15 @@ def get_rehab(
     quote_ctx = _quote_ctx(cfg)
     try:
         code = symbol.strip().upper()
-        rows = _records(_unwrap(quote_ctx.get_rehab(code)))
+        data, error = _unwrap_checked(quote_ctx.get_rehab(code))
+        if error is not None:
+            return {
+                "status": "error",
+                "error": f"futu get_rehab failed: {error}",
+                "symbol": code,
+                "ex_dividend_events": [],
+            }
+        rows = _records(data)
         return {
             "status": "ok",
             "symbol": code,
@@ -513,9 +569,18 @@ def get_capital_flow(
     quote_ctx = _quote_ctx(cfg)
     try:
         code = symbol.strip().upper()
-        rows = _records(
-            _unwrap(quote_ctx.get_capital_flow(code, period_type=period_type))
+        data, error = _unwrap_checked(
+            quote_ctx.get_capital_flow(code, period_type=period_type)
         )
+        if error is not None:
+            return {
+                "status": "error",
+                "error": f"futu get_capital_flow failed: {error}",
+                "symbol": code,
+                "period_type": period_type,
+                "flows": [],
+            }
+        rows = _records(data)
         return {
             "status": "ok",
             "symbol": code,
@@ -538,7 +603,15 @@ def get_capital_distribution(
     quote_ctx = _quote_ctx(cfg)
     try:
         code = symbol.strip().upper()
-        rows = _records(_unwrap(quote_ctx.get_capital_distribution(code)))
+        data, error = _unwrap_checked(quote_ctx.get_capital_distribution(code))
+        if error is not None:
+            return {
+                "status": "error",
+                "error": f"futu get_capital_distribution failed: {error}",
+                "symbol": code,
+                "distribution": [],
+            }
+        rows = _records(data)
         return {
             "status": "ok",
             "symbol": code,
@@ -586,9 +659,21 @@ def get_history_deals(
             kwargs["code"] = code.strip().upper()
         else:
             kwargs["code"] = ""
-        rows = _records(
-            _unwrap(trade_ctx.history_deal_list_query(start=start, end=end, **kwargs))
+        data, error = _unwrap_checked(
+            trade_ctx.history_deal_list_query(start=start, end=end, **kwargs)
         )
+        if error is not None:
+            return {
+                "status": "error",
+                "error": f"futu history_deal_list_query failed: {error}",
+                "profile": cfg.profile,
+                "trd_env": cfg.trd_env_name,
+                "acc_id": acc_id,
+                "start": start,
+                "end": end,
+                "deals": [],
+            }
+        rows = _records(data)
         return {
             "status": "ok",
             "profile": cfg.profile,
@@ -618,13 +703,22 @@ def get_acc_cash_flow(
     try:
         acc_id = _resolve_acc_id(cfg, trade_ctx)
         trd_env = _trd_env_enum(cfg)
-        rows = _records(
-            _unwrap(
-                trade_ctx.get_acc_cash_flow(
-                    clearing_date=clearing_date, trd_env=trd_env, acc_id=acc_id
-                )
+        data, error = _unwrap_checked(
+            trade_ctx.get_acc_cash_flow(
+                clearing_date=clearing_date, trd_env=trd_env, acc_id=acc_id
             )
         )
+        if error is not None:
+            return {
+                "status": "error",
+                "error": f"futu get_acc_cash_flow failed: {error}",
+                "profile": cfg.profile,
+                "trd_env": cfg.trd_env_name,
+                "acc_id": acc_id,
+                "clearing_date": clearing_date,
+                "cash_flows": [],
+            }
+        rows = _records(data)
         return {
             "status": "ok",
             "profile": cfg.profile,
@@ -814,9 +908,13 @@ def place_order(
         return _order_error(cfg, "quantity is required")
 
     try:
-        qty_int = int(quantity)
-    except (TypeError, ValueError):
+        qty_decimal = Decimal(str(quantity))
+        valid_qty = qty_decimal.is_finite() and qty_decimal == qty_decimal.to_integral_value()
+    except (InvalidOperation, ValueError):
+        valid_qty = False
+    if not valid_qty:
         return _order_error(cfg, "quantity must be a whole number of shares")
+    qty_int = int(qty_decimal)
     if qty_int <= 0:
         return _order_error(cfg, "quantity must be a positive whole number of shares")
 
@@ -826,9 +924,9 @@ def place_order(
             return _order_error(cfg, "limit_price is required for a limit order")
         try:
             price = float(limit_price)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return _order_error(cfg, "limit_price must be a number")
-        if price <= 0:
+        if not math.isfinite(price) or price <= 0:
             return _order_error(cfg, "limit_price must be a positive number")
 
     code = str(symbol or "").strip().upper()
@@ -1127,6 +1225,29 @@ def _public_config(cfg: FutuConfig) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _unwrap_checked(result: Any) -> tuple[Any, str | None]:
+    """Return ``(data, error)`` from a Futu ``(ret_code, data[, page_key])`` tuple.
+
+    Futu read calls return ``(ret_code, data)``; ``request_history_kline``
+    returns a 3-tuple ``(ret, df, page_key)``. On a non-``RET_OK`` return code
+    the payload is discarded and an error string is returned so callers fail
+    closed instead of reporting an empty success.
+
+    Args:
+        result: The raw value returned by an SDK read call.
+
+    Returns:
+        ``(data, None)`` on success, or ``(None, "ret=... data=...")`` on error.
+    """
+    if not isinstance(result, (list, tuple)) or len(result) < 2:
+        return result, None
+    ret_code, data = result[0], result[1]
+    futu = _require_futu()
+    if ret_code != getattr(futu, "RET_OK", 0):
+        return None, f"ret={ret_code} data={data}"
+    return data, None
+
+
 def _unwrap(result: Any) -> Any:
     """Return the data payload from a Futu ``(ret_code, data[, page_key])`` tuple.
 
@@ -1141,12 +1262,7 @@ def _unwrap(result: Any) -> Any:
     Returns:
         The data payload (typically a pandas DataFrame), or ``None`` on error.
     """
-    if not isinstance(result, (list, tuple)) or len(result) < 2:
-        return result
-    ret_code, data = result[0], result[1]
-    futu = _require_futu()
-    if ret_code != getattr(futu, "RET_OK", 0):
-        return None
+    data, _ = _unwrap_checked(result)
     return data
 
 
@@ -1271,9 +1387,21 @@ def _position_to_dict(row: Mapping[str, Any]) -> dict[str, Any]:
     Returns:
         The normalized position mapping.
     """
+    qty = _first(row, ("qty",))
+    position_side = str(_first(row, ("position_side",), ""))
+    signed_qty = qty
+    if position_side.strip().upper() == "SHORT" and qty is not None:
+        try:
+            signed_qty = -abs(qty)
+        except TypeError:
+            try:
+                signed_qty = -abs(float(qty))
+            except (TypeError, ValueError, OverflowError):
+                signed_qty = qty
     return {
         "code": _first(row, ("code",)),
-        "qty": _first(row, ("qty",)),
+        "qty": signed_qty,
+        "quantity": signed_qty,
         "can_sell_qty": _first(row, ("can_sell_qty",)),
         "cost_price": _first(row, ("cost_price",)),
         "average_cost": _reported(row, "average_cost"),
@@ -1283,7 +1411,7 @@ def _position_to_dict(row: Mapping[str, Any]) -> dict[str, Any]:
         "pl_val": _first(row, ("pl_val",)),
         "unrealized_pl": _reported(row, "unrealized_pl"),
         "realized_pl": _reported(row, "realized_pl"),
-        "position_side": str(_first(row, ("position_side",), "")),
+        "position_side": position_side,
         "market": str(_first(row, ("position_market",), "") or "").upper(),
         "currency": str(_first(row, ("currency",), "") or "").upper(),
     }

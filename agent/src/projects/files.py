@@ -227,6 +227,7 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
 
     A torn last line from a crash mid-append is skipped; it never held a
     committed record, since the append fsyncs before the lock is released.
+    Lines that are not valid UTF-8 are skipped the same way.
 
     Args:
         path: JSONL file; missing means empty.
@@ -237,9 +238,12 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     records: list[dict[str, Any]] = []
-    with open(path, encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
+    with open(path, "rb") as handle:
+        for raw_line in handle:
+            try:
+                line = raw_line.decode("utf-8").strip()
+            except UnicodeDecodeError:
+                continue
             if not line:
                 continue
             try:

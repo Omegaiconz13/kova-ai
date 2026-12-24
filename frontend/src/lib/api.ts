@@ -967,13 +967,13 @@ export const api = {
     if (params.chart_payload) q.set("chart_payload", params.chart_payload);
     if (params.chart_symbol) q.set("chart_symbol", params.chart_symbol);
     const qs = q.toString();
-    return request<RunData>(`/runs/${id}${qs ? `?${qs}` : ""}`);
+    return request<RunData>(`/runs/${encodeURIComponent(id)}${qs ? `?${qs}` : ""}`);
   },
-  getRunPreview: (id: string) => request<RunPreview>(`/runs/${id}/preview`),
-  getRunCode: (id: string) => request<Record<string, string>>(`/runs/${id}/code`),
-  getRunFactor: (id: string) => request<FactorReportPayload>(`/runs/${id}/factor`),
+  getRunPreview: (id: string) => request<RunPreview>(`/runs/${encodeURIComponent(id)}/preview`),
+  getRunCode: (id: string) => request<Record<string, string>>(`/runs/${encodeURIComponent(id)}/code`),
+  getRunFactor: (id: string) => request<FactorReportPayload>(`/runs/${encodeURIComponent(id)}/factor`),
   getRunAttribution: (id: string) => request<AttributionResponse>(`/runs/${encodeURIComponent(id)}/attribution`),
-  getRunPine: (id: string) => request<PineScriptResult>(`/runs/${id}/pine`),
+  getRunPine: (id: string) => request<PineScriptResult>(`/runs/${encodeURIComponent(id)}/pine`),
   listSessions: () => request<SessionItem[]>("/sessions", undefined, METADATA_TIMEOUT_MS),
   // Web chat attaches to a research project on the first research save (#2518).
   createSession: (title?: string) => request<SessionItem>("/sessions", { method: "POST", body: JSON.stringify({ title: title || "", config: { attach_policy: "auto" } }) }),
@@ -986,11 +986,11 @@ export const api = {
       body: JSON.stringify({ project_id: projectId }),
     }),
   forkSession: (sid: string, turnId: string, title?: string) => request<SessionItem>(`/sessions/${encodeURIComponent(sid)}/fork`, { method: "POST", body: JSON.stringify({ turn_id: turnId, title: title || "" }) }),
-  deleteSession: (sid: string) => request<{ status: string }>(`/sessions/${sid}`, { method: "DELETE" }),
-  renameSession: (sid: string, title: string) => request<{ status: string }>(`/sessions/${sid}`, { method: "PATCH", body: JSON.stringify({ title }) }),
+  deleteSession: (sid: string) => request<{ status: string }>(`/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" }),
+  renameSession: (sid: string, title: string) => request<{ status: string }>(`/sessions/${encodeURIComponent(sid)}`, { method: "PATCH", body: JSON.stringify({ title }) }),
   // Codex-style LLM summary title from the first exchange; backend refuses to
   // overwrite a manual rename, so this is safe to fire-and-forget.
-  autoTitleSession: (sid: string) => request<{ status: string; title: string }>(`/sessions/${sid}/title/auto`, { method: "POST" }),
+  autoTitleSession: (sid: string) => request<{ status: string; title: string }>(`/sessions/${encodeURIComponent(sid)}/title/auto`, { method: "POST" }),
   getSessionModel: (sid: string) => request<SessionModelSelection>(`/sessions/${encodeURIComponent(sid)}/model`),
   setSessionModel: (sid: string, selection: { provider: string; model: string; reasoning_effort?: string }) => request<SessionModelSelection>(`/sessions/${encodeURIComponent(sid)}/model`, { method: "PUT", body: JSON.stringify(selection) }),
   clearSessionModel: (sid: string) => request<SessionModelSelection>(`/sessions/${encodeURIComponent(sid)}/model`, { method: "DELETE" }),
@@ -1018,36 +1018,36 @@ export const api = {
       { method: "POST" },
     ),
   /** Start a turn, or queue the message behind the running one (HTTP 202, `status: "queued"`). */
-  sendMessage: (sid: string, content: string) => request<SendMessageResult>(`/sessions/${sid}/messages`, { method: "POST", body: JSON.stringify({ content }) }),
+  sendMessage: (sid: string, content: string) => request<SendMessageResult>(`/sessions/${encodeURIComponent(sid)}/messages`, { method: "POST", body: JSON.stringify({ content }) }),
   backgroundTasks: (sid: string) => request<{ tasks: BackgroundTask[] }>(`/sessions/${encodeURIComponent(sid)}/background`),
   stopBackground: (sid: string, id: string) => request(`/sessions/${encodeURIComponent(sid)}/background/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
-  cancelSession: (sid: string) => request<CancelSessionResult>(`/sessions/${sid}/cancel`, { method: "POST" }),
+  cancelSession: (sid: string) => request<CancelSessionResult>(`/sessions/${encodeURIComponent(sid)}/cancel`, { method: "POST" }),
   /** One page of the session's conversation thread, as display items ordered by seq. */
   getSessionThread: (sid: string, options: { after?: number; limit?: number } = {}) => {
-    let path = `/sessions/${sid}/thread`;
+    let path = `/sessions/${encodeURIComponent(sid)}/thread`;
     if (options.after) path = appendQueryParam(path, "after", String(options.after));
     if (options.limit) path = appendQueryParam(path, "limit", String(options.limit));
     return request<ThreadPage>(path);
   },
-  listPendingInputs: (sid: string) => request<{ session_id: string; items: PendingInputView[] }>(`/sessions/${sid}/pending-inputs`),
+  listPendingInputs: (sid: string) => request<{ session_id: string; items: PendingInputView[] }>(`/sessions/${encodeURIComponent(sid)}/pending-inputs`),
   discardPendingInput: (sid: string, inputId: string) =>
     request<{ status: string; session_id: string; input: PendingInputView }>(
-      `/sessions/${sid}/pending-inputs/${encodeURIComponent(inputId)}`,
+      `/sessions/${encodeURIComponent(sid)}/pending-inputs/${encodeURIComponent(inputId)}`,
       { method: "DELETE" },
     ),
   createGoal: (sid: string, body: CreateGoalRequest) =>
-    request<GoalSnapshot>(`/sessions/${sid}/goal`, {
+    request<GoalSnapshot>(`/sessions/${encodeURIComponent(sid)}/goal`, {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  getGoal: (sid: string) => request<GoalSnapshot>(`/sessions/${sid}/goal`),
+  getGoal: (sid: string) => request<GoalSnapshot>(`/sessions/${encodeURIComponent(sid)}/goal`),
   updateGoal: (sid: string, body: UpdateGoalRequest) =>
-    request<UpdateGoalResponse>(`/sessions/${sid}/goal`, {
+    request<UpdateGoalResponse>(`/sessions/${encodeURIComponent(sid)}/goal`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
   updateGoalStatus: (sid: string, body: UpdateGoalStatusRequest) =>
-    request<UpdateGoalStatusResponse>(`/sessions/${sid}/goal/status`, {
+    request<UpdateGoalStatusResponse>(`/sessions/${encodeURIComponent(sid)}/goal/status`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
@@ -1055,7 +1055,7 @@ export const api = {
   // is minted per connect/reconnect inside useSSE (tickets are single-use, so
   // baking one into a cached URL would break reconnection).
   sseUrl: (sid: string, options?: { replay?: "active"; cursor?: number }) => {
-    let url = `${BASE}/sessions/${sid}/events`;
+    let url = `${BASE}/sessions/${encodeURIComponent(sid)}/events`;
     if (options?.replay) url = appendQueryParam(url, "replay", options.replay);
     // A thread seq: every recorded item after it is re-read from disk first.
     if (options?.cursor !== undefined) url = appendQueryParam(url, "cursor", String(options.cursor));
@@ -1116,15 +1116,24 @@ export const api = {
   },
 
   // Desk and historical Swarm run details, events and cancellation.
-  getDeskRun: (id: string) => request<Record<string, unknown>>(`/api/desk/runs/${id}`),
+  getDeskRun: (id: string) => request<Record<string, unknown>>(`/api/desk/runs/${encodeURIComponent(id)}`),
   deskSseUrl: (id: string, lastIndex = 0) => {
-    const url = `${BASE}/api/desk/runs/${id}/events`;
+    const url = `${BASE}/api/desk/runs/${encodeURIComponent(id)}/events`;
     return withAuthTicket(lastIndex ? appendQueryParam(url, "last_index", String(lastIndex)) : url);
   },
   cancelDeskRun: (id: string) =>
-    request<{ status: string }>(`/api/desk/runs/${id}/cancel`, { method: "POST" }),
+    request<{ status: string }>(`/api/desk/runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   retryDeskRun: (id: string, resume = false) =>
-    request<{ id: string; status: string; preset_name: string }>(`/api/desk/runs/${id}/retry${resume ? "?resume=true" : ""}`, { method: "POST" }),
+    request<{ id: string; status: string; preset_name: string }>(`/api/desk/runs/${encodeURIComponent(id)}/retry${resume ? "?resume=true" : ""}`, { method: "POST" }),
+  getSwarmRun: (id: string) => request<Record<string, unknown>>(`/swarm/runs/${encodeURIComponent(id)}`),
+  swarmSseUrl: (id: string, lastIndex = 0) => {
+    const url = `${BASE}/swarm/runs/${encodeURIComponent(id)}/events`;
+    return withAuthTicket(lastIndex ? appendQueryParam(url, "last_index", String(lastIndex)) : url);
+  },
+  cancelSwarmRun: (id: string) =>
+    request<{ status: string }>(`/swarm/runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  retrySwarmRun: (id: string, resume = false) =>
+    request<{ id: string; status: string; preset_name: string }>(`/api/desk/runs/${encodeURIComponent(id)}/retry${resume ? "?resume=true" : ""}`, { method: "POST" }),
   getLLMSettings: () => request<LLMSettings>("/settings/llm"),
   updateLLMSettings: (settings: UpdateLLMSettingsRequest) =>
     request<LLMSettings>("/settings/llm", {
@@ -2595,6 +2604,10 @@ export interface LiveMandateStatus {
   expires_at?: string;
   expires_in_seconds?: number | null;
   expired?: boolean;
+  /** 1-based ordinal of the committed proposal profile, when recorded. */
+  selected_ordinal?: number | null;
+  /** Id of the committed proposal, when recorded. */
+  proposal_id?: string | null;
 }
 
 /** Runner liveness block of a `GET /live/status` broker entry (SPEC §7.5 #3). */

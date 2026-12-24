@@ -892,6 +892,7 @@
     "findings": "結果を見る",
     "source": "配信元",
     "interval": "待機時間（秒）",
+    "operator": "演算子",
     "localHint": "local はタスク完了時のみ評価します。外部 API イベントには別の配信元を指定してください。",
     "value": "しきい値",
     "title": "タスク受信箱",
@@ -2142,6 +2143,7 @@
     "loadingCharts": "チャートデータを読み込み中",
     "loadingSelectedChart": "選択中のチャートを読み込み中...",
     "pickSymbolToLoad": "チャートデータを読み込むシンボルを選択してください。",
+    "chartLoadFailed": "チャートデータの読み込みに失敗しました。",
     "equityDrawdown": "エクイティ & ドローダウン",
     "noTrades": "トレードは記録されていません。",
     "time": "時刻",
@@ -2331,6 +2333,7 @@
     "delta": "差分",
     "selectTwoRuns": "比較する 2 つの実行を選択してください。",
     "loadError": "実行データの読み込みに失敗しました。もう一度お試しください。",
+    "retry": "再試行",
     "totalReturn": "トータルリターン",
     "annualizedReturn": "年率リターン",
     "sharpeRatio": "Sharpe レシオ",
@@ -2542,6 +2545,8 @@
       "return": "株式想定元本に対する収益率"
     },
     "comparison": {
+      "labelRequired": "戦略名は空にできません。",
+      "labelDuplicate": "戦略名は重複できません。",
       "title": "戦略比較",
       "basis": "レッグを保存してから編集して比較します。現在の参入価格、株式保有、満期、手数料を共用します。収益率の分母は参入時の株式想定元本です。オプションのみでは分母はありません。",
       "current": "現在の戦略",
@@ -3188,6 +3193,7 @@
       "empty": "最初の完全更新のあとから記録が始まります"
     },
     "credentials": {
+      "unknownProfile": "アクセス権限不明",
       "title": "接続と認証情報",
       "readOnlyProfile": "読み取り専用プロファイル",
       "writableProfile": "書き込み可能プロファイル",
@@ -3225,6 +3231,9 @@
       "removeAccount": "口座を削除",
       "includeCash": "この口座の現金を含める",
       "noAccounts": "口座がまだ選択されていません",
+      "loading": "口座設定を読み込んでいます…",
+      "loadError": "口座設定を読み込めませんでした。",
+      "retry": "再試行",
       "addTitle": "アカウントを追加",
       "addHint": "このコンピューターで読み取り専用のブローカー口座を接続します。",
       "openConnections": "接続センターを開く",
@@ -3613,6 +3622,7 @@
     "factor_audit": "ファクター契約",
     "replay": "タスク再検証",
     "sourceRun": "保存済み実行",
+    "sourceRunMissing": "保存済み実行 {{id}} は利用できなくなりました。",
     "chooseRun": "実行を選択",
     "noRuns": "バックテストを完了すると保存済み入力を再利用できます。",
     "feeLevels": "取引手数料倍率",

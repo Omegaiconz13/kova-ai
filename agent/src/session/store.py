@@ -5,16 +5,78 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import tempfile
+import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows has no fcntl
+    fcntl = None  # type: ignore[assignment]
 
 from src.session.models import Attempt, Message, Session
 from src.session.replay import project_turn
-from src.session.thread import THREAD_FILENAME, ThreadLog
+from src.session.thread import THREAD_FILENAME, ThreadLog, mark_thread_deleted
 
 logger = logging.getLogger(__name__)
+
+#: Staged deletions younger than this stay while their owning process is alive.
+_TRASH_GRACE_SECONDS = 30.0
+
+
+class SessionDeleteError(RuntimeError):
+    """Raised when an existing session directory cannot be removed."""
+
+
+def _trash_lock_path(trash: Path, name: str) -> Path:
+    return trash / f".{name}.lock"
+
+
+def _trash_entry_locked(trash: Path, name: str) -> bool:
+    """Whether a live process holds the purge lock for a staged entry."""
+    if fcntl is None:
+        return False
+    try:
+        fd = os.open(_trash_lock_path(trash, name), os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+
+
+def _trash_owner_alive(name: str) -> bool:
+    """Whether a staged ``<session>-<pid>-<uuid>`` name belongs to a live process."""
+    parts = name.rsplit("-", 2)
+    if len(parts) != 3:
+        return False
+    try:
+        pid = int(parts[1])
+    except ValueError:
+        return False
+    if pid <= 0:
+        return False
+    if os.name != "posix":
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 class SessionStore:
@@ -28,6 +90,37 @@ class SessionStore:
         """Initialize session storage."""
         self.base_dir = base_dir
         self.base_dir.mkdir(parents=True, exist_ok=True)
+        self._sweep_trash()
+
+    def _sweep_trash(self) -> None:
+        """Remove staged deletions left behind by failed or interrupted deletes."""
+        trash = self.base_dir / ".trash"
+        if not trash.is_dir():
+            return
+        now = time.time()
+        for entry in trash.iterdir():
+            if entry.name.startswith(".") and entry.name.endswith(".lock"):
+                if not _trash_entry_locked(trash, entry.name[1:-len(".lock")]):
+                    try:
+                        entry.unlink()
+                    except OSError:
+                        pass
+                continue
+            if _trash_entry_locked(trash, entry.name):
+                continue
+            try:
+                age = now - entry.stat().st_mtime
+            except OSError:
+                continue
+            if age < _TRASH_GRACE_SECONDS and _trash_owner_alive(entry.name):
+                continue
+            try:
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
+            except OSError as exc:
+                logger.warning("Could not remove staged session directory %s: %s", entry, exc)
 
     def _session_dir(self, session_id: str) -> Path:
         return self.base_dir / session_id
@@ -124,22 +217,95 @@ class SessionStore:
         """
         self._write_json(self._session_file(session.session_id), session.to_dict())
 
-    def delete_session(self, session_id: str) -> bool:
+    def delete_session(
+        self, session_id: str, *, before_destroy: Optional[Callable[[], None]] = None,
+    ) -> bool:
         """Remove a session directory and its data.
 
         Args:
             session_id: Session ID.
+            before_destroy: Callback run after the directory is moved aside and before its
+                files are destroyed. If it raises, the directory is restored.
 
         Returns:
-            True if the directory existed and removal was attempted, otherwise False.
+            True if the session directory was removed, otherwise False.
+
+        Raises:
+            SessionDeleteError: If an existing session directory cannot be moved aside.
         """
         session_dir = self._session_dir(session_id)
         if not session_dir.exists():
             return False
-        import shutil
+        self._sweep_trash()
 
-        shutil.rmtree(session_dir, ignore_errors=True)
+        if before_destroy is None:
+            try:
+                shutil.rmtree(session_dir)
+            except OSError as exc:
+                logger.warning("Could not delete session %s: %s", session_id, exc)
+                return False
+            mark_thread_deleted(self.thread_path(session_id))
+            return True
+        trash = self.base_dir / ".trash"
+        staged = trash / f"{session_id}-{os.getpid()}-{uuid.uuid4().hex}"
+        try:
+            trash.mkdir(exist_ok=True)
+            os.replace(session_dir, staged)
+        except OSError as exc:
+            logger.warning("Could not delete session %s: %s", session_id, exc)
+            raise SessionDeleteError(f"Could not delete session {session_id}") from exc
+        try:
+            # Renaming keeps the directory's old mtime; the sweep's grace period
+            # must measure how long the entry has been staged, not its age.
+            os.utime(staged, None)
+        except OSError:
+            logger.warning("Could not refresh staged session timestamp %s", staged, exc_info=True)
+        lock_fd = self._lock_staged(trash, staged.name)
+        try:
+            try:
+                before_destroy()
+            except BaseException:
+                try:
+                    os.replace(staged, session_dir)
+                except OSError:
+                    logger.warning(
+                        "Could not restore session %s after a failed purge", session_id, exc_info=True,
+                    )
+                raise
+            try:
+                shutil.rmtree(staged)
+            except OSError as exc:
+                logger.warning("Could not remove staged session directory %s: %s", staged, exc)
+        finally:
+            self._unlock_staged(trash, staged.name, lock_fd)
+        mark_thread_deleted(self.thread_path(session_id))
         return True
+
+    @staticmethod
+    def _lock_staged(trash: Path, name: str) -> Optional[int]:
+        """Hold the purge lock for a staged entry while its owner destroys it."""
+        try:
+            fd = os.open(_trash_lock_path(trash, name), os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError:
+            logger.warning("Could not lock staged session directory %s", name, exc_info=True)
+            return None
+        if fcntl is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                os.close(fd)
+                logger.warning("Could not lock staged session directory %s", name, exc_info=True)
+                return None
+        return fd
+
+    @staticmethod
+    def _unlock_staged(trash: Path, name: str, fd: Optional[int]) -> None:
+        if fd is not None:
+            os.close(fd)
+        try:
+            _trash_lock_path(trash, name).unlink()
+        except OSError:
+            pass
 
     def list_sessions(self, limit: int = 50) -> List[Session]:
         """List readable sessions in descending update-time order.

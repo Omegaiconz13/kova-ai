@@ -87,3 +87,22 @@ it("resumes a partial Desk without displaying its old report as the new result",
   unmount();
   localStorage.clear();
 });
+
+it("passes the raw run id to retryDeskRun so the api layer encodes once", async () => {
+  localStorage.clear();
+  const runId = "run id/50%";
+  const getRun = Promise.withResolvers<Record<string, unknown>>();
+  vi.spyOn(api, "getDeskRun").mockReturnValue(getRun.promise);
+  vi.spyOn(api.desk, "definition").mockResolvedValue(definition);
+  const retry = vi.spyOn(api, "retryDeskRun").mockResolvedValue({ id: "next desk/1", status: "pending", preset_name: definition.definition_id });
+  const { unmount } = render(<DeskStatusCard status={{ ...status, runId, revision: 1,
+    reportIsPartial: true, finalReport: "Old partial findings",
+  }} />, { wrapper: MemoryRouter });
+
+  expect(screen.getByRole("link", { name: "View in Desk" })).toHaveAttribute("href", `/desk/runs/${encodeURIComponent(runId)}`);
+  fireEvent.click(screen.getByRole("button", { name: "Resume unfinished work" }));
+  await waitFor(() => expect(retry).toHaveBeenCalledExactlyOnceWith(runId, true));
+  await waitFor(() => expect(screen.getByRole("link", { name: "View in Desk" })).toHaveAttribute("href", `/desk/runs/${encodeURIComponent("next desk/1")}`));
+  unmount();
+  localStorage.clear();
+});

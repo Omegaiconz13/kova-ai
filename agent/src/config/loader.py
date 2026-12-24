@@ -10,6 +10,7 @@ from typing import Any, Mapping
 
 from pydantic import ValidationError
 
+from src.config.accessor import _parse_bool
 from src.config.paths import get_config_path, get_runtime_root
 from src.config.schema import AgentConfig, AgentConfigOverride, MCPServerConfig
 
@@ -120,7 +121,7 @@ def sanitize_session_overrides(overrides: Mapping[str, Any]) -> dict[str, Any]:
         A new dict with restricted keys removed (or the original mapping
         converted to dict if the env opt-in is active).
     """
-    if os.environ.get("ALLOW_SESSION_MCP_SERVERS", "").strip().lower() in {"1", "true", "yes"}:
+    if _parse_bool(os.environ.get("ALLOW_SESSION_MCP_SERVERS")):
         return dict(overrides)
 
     restricted_present = _SESSION_RESTRICTED_KEYS & overrides.keys()
@@ -245,7 +246,10 @@ def _read_config_file(path: Path) -> dict[str, Any]:
     elif suffix in {".yaml", ".yml"}:
         if yaml is None:
             raise ValueError("YAML config is not available because PyYAML is missing")
-        data = yaml.safe_load(text) or {}
+        try:
+            data = yaml.safe_load(text) or {}
+        except yaml.YAMLError as exc:
+            raise ValueError(f"Invalid YAML config: {exc}") from exc
     else:
         raise ValueError(f"Unsupported config file format: {suffix or '<none>'}")
 
@@ -277,10 +281,20 @@ def _merge_agent_config_dicts(base: dict[str, Any], override: dict[str, Any]) ->
     return merged
 
 
+_HTTP_TRANSPORTS: frozenset[str] = frozenset({"sse", "streamableHttp"})
+
+
 def _merge_mcp_server_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Merge one MCP server payload, resetting incompatible transport fields when needed."""
     if _override_switches_transport(base, override):
-        return _merge_dicts(_default_mcp_server_payload(base), override)
+        preserve_http_fields = (
+            MCPServerConfig.model_validate(base).resolved_transport() in _HTTP_TRANSPORTS
+            and _resolve_override_transport(override) in _HTTP_TRANSPORTS
+        )
+        return _merge_dicts(
+            _default_mcp_server_payload(base, preserve_http_fields=preserve_http_fields),
+            override,
+        )
     return _merge_dicts(base, override)
 
 
@@ -303,11 +317,13 @@ def _resolve_override_transport(override: dict[str, Any]) -> str | None:
     return None
 
 
-def _default_mcp_server_payload(base: dict[str, Any]) -> dict[str, Any]:
+def _default_mcp_server_payload(
+    base: dict[str, Any], *, preserve_http_fields: bool = False
+) -> dict[str, Any]:
     """Return a transport-neutral MCP server payload preserving non-transport defaults."""
     enabled_tools = base.get("enabled_tools")
     readonly_tools = base.get("readonly_tools")
-    return {
+    payload: dict[str, Any] = {
         "type": None,
         "command": "",
         "args": [],
@@ -319,6 +335,11 @@ def _default_mcp_server_payload(base: dict[str, Any]) -> dict[str, Any]:
         "enabled_tools": list(enabled_tools) if isinstance(enabled_tools, list) else ["*"],
         "readonly_tools": list(readonly_tools) if isinstance(readonly_tools, list) else [],
     }
+    if preserve_http_fields:
+        for key in ("auth", "headers"):
+            if key in base:
+                payload[key] = base[key]
+    return payload
 
 
 def _merge_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:

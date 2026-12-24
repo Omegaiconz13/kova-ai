@@ -26,7 +26,7 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from src.live.halt import broker_halt_path, halt_path, read_halt
 from src.live.paths import broker_dir
@@ -221,6 +221,18 @@ def sweep_already_fired(broker: str, episode: str | None = None) -> bool:
     if isinstance(episodes, list):
         return episode in episodes
     return record.get("episode") == episode  # legacy single-episode record
+
+
+def sweep_already_fired_for(broker: str, episodes: Sequence[str]) -> bool:
+    """Return True when the sweep already fired for ANY episode in ``episodes``.
+
+    The sweep covers the halt state as a whole, so a second sentinel added
+    while an already-swept halt is still active (e.g. a global HALT tripped
+    while a latched per-broker HALT remains) must not re-arm the sweep: the
+    channel has been halted continuously since the sweep, and replaying it
+    would submit duplicate close orders.
+    """
+    return any(sweep_already_fired(broker, episode) for episode in episodes)
 
 
 def mark_sweep_fired(broker: str, episodes: list[str] | None = None) -> None:

@@ -58,7 +58,7 @@ export type ComposerAttachment = UploadedAttachment;
 export interface ComposerHandle {
   fill(prompt: string): void;
   focus(): void;
-  submit(prompt: string): void;
+  submit(prompt: string): boolean | Promise<boolean>;
   setAttachments(attachments: ComposerAttachment[]): void;
   appendToInput(text: string): void;
 }
@@ -76,7 +76,7 @@ interface Props {
   panels?: ReactNode;
   /** Compact controls (provider, model, reasoning effort) shown inside the input box toolbar. */
   toolbar?: ReactNode;
-  onSubmit: (prompt: string, attachments: ComposerAttachment[]) => void;
+  onSubmit: (prompt: string, attachments: ComposerAttachment[]) => void | boolean | Promise<boolean | void>;
   onCancel: () => void;
   onExport: () => void;
   onStartGoal: () => void;
@@ -124,21 +124,25 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
     inputRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const submitPrompt = useCallback((prompt: string) => {
-    if ((!prompt.trim() && attachments.length === 0) || inputLocked || uploading) return;
+  const submitPrompt = useCallback((prompt: string): boolean | Promise<boolean> => {
+    if ((!prompt.trim() && attachments.length === 0) || inputLocked || uploading) return false;
     const submitted = prompt.trim();
     const limit = goalComposerActive ? MAX_GOAL_CHARS : MAX_MESSAGE_CHARS;
     const requestText = goalComposerActive ? submitted : buildChatPrompt(submitted, attachments, deskMode);
     if (promptExceedsLimit(requestText, limit)) {
       toast.error(t('agent.messageTooLong', { limit: limit.toLocaleString() }));
-      return;
+      return false;
     }
     setInput("");
     if (inputRef.current) inputRef.current.style.height = "auto";
     const submittedAttachments = [...attachments];
     if (!goalComposerActive) setAttachments([]);
-    onSubmit(submitted, submittedAttachments);
+    const result = onSubmit(submitted, submittedAttachments);
     inputRef.current?.focus();
+    if (typeof result === "object" && result !== null) {
+      return Promise.resolve(result).then((accepted) => accepted !== false);
+    }
+    return result !== false;
   }, [attachments, goalComposerActive, inputLocked, onSubmit, deskMode, t, uploading]);
 
   useImperativeHandle(ref, () => ({

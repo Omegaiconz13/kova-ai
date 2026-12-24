@@ -86,13 +86,19 @@ export function CustomProviderManager({ onActivated }: { onActivated?: () => voi
     setSaving(true);
     try {
       await api.saveCustomProvider({ ...draft, test_id: testId });
-      setDraft(emptyDraft);
-      setTestId(null);
-      setTestPreview(null);
-      await refresh();
-      toast.success(t("customProviders.saved"));
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : t("customProviders.saveFailed"));
+      setSaving(false);
+      return;
+    }
+    setDraft(emptyDraft);
+    setTestId(null);
+    setTestPreview(null);
+    toast.success(t("customProviders.saved"));
+    try {
+      await refresh();
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : t("customProviders.loadFailed"));
     } finally {
       setSaving(false);
     }
@@ -103,11 +109,17 @@ export function CustomProviderManager({ onActivated }: { onActivated?: () => voi
     setActivating(profile.id);
     try {
       await api.activateCustomProvider(profile.id);
-      onActivated?.();
-      await refresh();
-      toast.success(t("customProviders.activated", {label: profile.label}));
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : t("customProviders.activationFailed"));
+      setActivating(null);
+      return;
+    }
+    onActivated?.();
+    toast.success(t("customProviders.activated", {label: profile.label}));
+    try {
+      await refresh();
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : t("customProviders.loadFailed"));
     } finally {
       setActivating(null);
     }

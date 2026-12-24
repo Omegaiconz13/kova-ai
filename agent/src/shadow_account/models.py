@@ -5,6 +5,39 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
+#: Canonical comparison spellings accepted inside an entry_condition value.
+COMPARISON_ALIASES: dict[str, str] = {
+    ">": ">",
+    "gt": ">",
+    ">=": ">=",
+    "gte": ">=",
+    "ge": ">=",
+    "<": "<",
+    "lt": "<",
+    "<=": "<=",
+    "lte": "<=",
+    "le": "<=",
+    "==": "==",
+    "=": "==",
+    "eq": "==",
+    "!=": "!=",
+    "<>": "!=",
+    "ne": "!=",
+}
+
+
+def canonical_comparison(op: Any) -> str | None:
+    """Return the canonical operator spelling for op, or None.
+
+    Args:
+        op: An operator as written in a rule condition.
+
+    Returns:
+        One of >, >=, <, <=, ==, !=; None when the spelling is not part of
+        the shared grammar.
+    """
+    return COMPARISON_ALIASES.get(str(op).strip().lower())
+
 
 @dataclass(frozen=True)
 class ShadowRule:

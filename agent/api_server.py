@@ -264,6 +264,8 @@ from src.api.channels_routes import (  # noqa: F401, E402
 # --- Swarm ---
 from src.api.desk_run_routes import register_desk_run_routes  # noqa: E402
 register_desk_run_routes(app)
+from src.api.swarm_routes import register_swarm_routes  # noqa: E402
+register_swarm_routes(app)
 from src.api.desk_routes import register_desk_routes  # noqa: E402
 register_desk_routes(app)
 
@@ -314,6 +316,10 @@ from src.api.live_routes import (  # noqa: F401, E402
 # --- Alpha Zoo ---
 from src.api.alpha_routes import register_alpha_routes  # noqa: E402
 register_alpha_routes(app)
+
+# --- Quant Trading Vault ---
+from src.api.vault_routes import register_vault_routes  # noqa: E402
+register_vault_routes(app)
 
 # --- Options analysis ---
 from src.api.options_routes import register_options_routes  # noqa: E402

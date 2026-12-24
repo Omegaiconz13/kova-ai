@@ -15,6 +15,7 @@ offers a structural paper/demo safety boundary this connector can verify.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Mapping

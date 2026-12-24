@@ -40,6 +40,28 @@ class ToolEnvironment:
     session_id: str = ""
 
 
+class _DeferredDelivery:
+    """Capture replay-hit deliveries so they can be appended in provider call order."""
+
+    def __init__(self, delivery: Any, captured: list[tuple[str, tuple, dict]]) -> None:
+        self._delivery = delivery
+        self.progress = delivery.progress
+        self._captured = captured
+
+    def _append_tool_result(
+        self, messages, context, call_id, tool_name, content, *,
+        status=None, elapsed_ms=None, artifact=None, images=None,
+    ) -> None:
+        self._captured.append((
+            "result",
+            (context, call_id, tool_name, content),
+            {"status": status, "elapsed_ms": elapsed_ms, "artifact": artifact, "images": images},
+        ))
+
+    def _emit_tool_completed(self, *args, **kwargs) -> None:
+        self._captured.append(("completed", args, kwargs))
+
+
 class ToolExecution:
     """Plan identity dependencies, refusals and ordered runs of authorized calls.
 
@@ -184,7 +206,7 @@ class ToolExecution:
         )
         compact_requested = False
         focus_topic = ""
-        execution_plan: list[tuple[Any, str | None]] = []
+        execution_plan: list[tuple[str, Any]] = []
         batch_authorized_symbols = (
             set(self.env.identity.authorized_symbols)
             if self.env.identity is not None
@@ -204,13 +226,11 @@ class ToolExecution:
 
         for tc in tool_calls:
             if tc.name == "compact" and (self.invocation.successful_reads is None or self.env.registry.get(tc.name) is not None):
-                self.delivery.progress.note("compact", "compact")
-                self.delivery._emit_tool_started(tc, {}, iteration)
                 budget = None if _override("TOKEN_THRESHOLD") is not None else self._context_budget(messages)
                 tokens = self._prompt_tokens(messages) if budget is not None else 0
                 if budget is not None and tokens <= budget.micro_at:
                     # A small prompt still carries evidence the model would otherwise have to fetch again.
-                    declined = json.dumps({
+                    compact_result = json.dumps({
                         "status": "ok",
                         "skipped": True,
                         "message": (
@@ -219,17 +239,23 @@ class ToolExecution:
                             "tool results are still in context; keep using them."
                         ),
                     })
-                    self.delivery._append_tool_result(messages, context, tc.id, "compact", declined, status="ok", elapsed_ms=0)
-                    trace.write({"type": "compact_declined", "iter": iteration, "prompt_tokens": tokens})
+                    compact_event = {"type": "compact_declined", "iter": iteration, "prompt_tokens": tokens}
                 else:
                     compact_requested = True
                     focus_topic = tc.arguments.get("focus_topic", "")
+                    compact_result = '{"status":"ok","message":"Compressing..."}'
+                    compact_event = {"type": "compact_requested", "iter": iteration}
+
+                def deliver_compact(tc=tc, result=compact_result, event=compact_event) -> None:
+                    self.delivery.progress.note("compact", "compact")
+                    self.delivery._emit_tool_started(tc, {}, iteration)
                     self.delivery._append_tool_result(
-                        messages, context, tc.id, "compact",
-                        '{"status":"ok","message":"Compressing..."}', status="ok", elapsed_ms=0,
+                        messages, context, tc.id, "compact", result, status="ok", elapsed_ms=0,
                     )
-                    trace.write({"type": "compact_requested", "iter": iteration})
-                self.delivery._emit_tool_completed(tc, "ok", 0, "")
+                    trace.write(event)
+                    self.delivery._emit_tool_completed(tc, "ok", 0, "")
+
+                execution_plan.append(("deferred", deliver_compact))
                 continue
 
             tool_def = self.env.registry.get(tc.name)
@@ -245,7 +271,7 @@ class ToolExecution:
                     }
                 )
                 # Delivered in call order with the rest of the plan.
-                execution_plan.append((tc, failed_result))
+                execution_plan.append(("blocked", (tc, failed_result)))
                 continue
             if (
                 self.env.identity is not None and tc.name == "search_symbol"
@@ -256,16 +282,19 @@ class ToolExecution:
                     else self.env.identity.reusable_resolution(tc.arguments)
                 )
                 if reused is not None:
-                    self.delivery._emit_tool_started(tc, tc.arguments, iteration)
-                    trace.write({
-                        "type": "identity_reused", "iter": iteration, "tool": tc.name,
-                        "call_id": tc.id, "args": redact_payload(tc.arguments),
-                    })
-                    self.delivery.progress.note("reused", tc.name)
-                    self.delivery._finalize_tool_result(
-                        tc, reused, 0, context, messages, trace, iteration,
-                        update_memory=False, update_identity=False,
-                    )
+                    def deliver_reused(tc=tc, reused=reused) -> None:
+                        self.delivery._emit_tool_started(tc, tc.arguments, iteration)
+                        trace.write({
+                            "type": "identity_reused", "iter": iteration, "tool": tc.name,
+                            "call_id": tc.id, "args": redact_payload(tc.arguments),
+                        })
+                        self.delivery.progress.note("reused", tc.name)
+                        self.delivery._finalize_tool_result(
+                            tc, reused, 0, context, messages, trace, iteration,
+                            update_memory=False, update_identity=False,
+                        )
+
+                    execution_plan.append(("deferred", deliver_reused))
                     continue
             if self.env.identity is not None:
                 authorization = self.env.identity.authorize_tool_call(
@@ -281,14 +310,28 @@ class ToolExecution:
                         payload = json.loads(refused)
                         payload["identity_resolution"] = dependency_results[tc.id]
                         refused = json.dumps(payload, ensure_ascii=False)
-                    execution_plan.append((tc, refused))
+                    execution_plan.append(("blocked", (tc, refused)))
                     continue
 
             use_shared_cache = self.invocation.successful_reads is None
-            if use_shared_cache and self.replay.deliver_cached(tc, tool_def, repeatable, dedup_key, context, messages, trace, iteration, self.delivery):
-                continue
+            if use_shared_cache:
+                captured: list[tuple[str, tuple, dict]] = []
+                proxy = _DeferredDelivery(self.delivery, captured)
+                if self.replay.deliver_cached(tc, tool_def, repeatable, dedup_key, context, messages, trace, iteration, proxy):
+                    def deliver_cached(captured=captured) -> None:
+                        for kind, args, kwargs in captured:
+                            if kind == "result":
+                                context_, call_id, tool_name, content = args
+                                self.delivery._append_tool_result(
+                                    messages, context_, call_id, tool_name, content, **kwargs,
+                                )
+                            else:
+                                self.delivery._emit_tool_completed(*args, **kwargs)
 
-            execution_plan.append((tc, None))
+                    execution_plan.append(("deferred", deliver_cached))
+                    continue
+
+            execution_plan.append(("authorized", tc))
 
         if not execution_plan:
             return compact_requested, focus_topic
@@ -310,19 +353,23 @@ class ToolExecution:
                 execute_batch(plan, self._cancel_event.is_set)
             authorized_segment.clear()
 
-        for tc, blocked_result in execution_plan:
-            if blocked_result is None:
-                authorized_segment.append(tc)
+        for kind, payload in execution_plan:
+            if kind == "authorized":
+                authorized_segment.append(payload)
                 continue
             flush_authorized_segment()
-            self.delivery.deliver_blocked_call(
-                tc,
-                blocked_result,
-                context,
-                messages,
-                trace,
-                iteration,
-            )
+            if kind == "blocked":
+                tc, blocked_result = payload
+                self.delivery.deliver_blocked_call(
+                    tc,
+                    blocked_result,
+                    context,
+                    messages,
+                    trace,
+                    iteration,
+                )
+            else:
+                payload()
         flush_authorized_segment()
 
         return compact_requested, focus_topic

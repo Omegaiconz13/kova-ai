@@ -43,6 +43,8 @@ class VerdictItem:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "VerdictItem":
+        if not isinstance(data, dict):
+            raise TypeError("verdict item must be an object")
         return cls(
             symbol=str(data.get("symbol", "")),
             state=str(data.get("state", "")),
@@ -90,12 +92,15 @@ class VerdictRecord:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "VerdictRecord":
         previous = data.get("previous")
+        raw_items = data.get("items", [])
+        if not isinstance(raw_items, list):
+            raise TypeError("'items' must be a list")
         return cls(
             session_id=str(data.get("session_id", "")),
             recorded_at=int(data.get("recorded_at", 0)),
             parse=str(data.get("parse", PARSE_NO_SECTION)),
             outcome=str(data.get("outcome", "no_calls")),
-            items=[VerdictItem.from_dict(i) for i in data.get("items", [])],
+            items=[VerdictItem.from_dict(i) for i in raw_items],
             previous=cls.from_dict(previous) if isinstance(previous, dict) else None,
         )
 

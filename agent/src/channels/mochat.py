@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import tempfile
 from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -743,7 +745,7 @@ class MochatChannel(BaseChannel):
         require_mention = target_kind == "panel" and is_group and resolve_require_mention(self.config, target_id, group_id)
         use_delay = target_kind == "panel" and self.config.reply_delay_mode == "non-mention"
 
-        if require_mention and not was_mentioned and not use_delay:
+        if require_mention and not was_mentioned:
             return
 
         entry = MochatBufferedEntry(
@@ -858,7 +860,7 @@ class MochatChannel(BaseChannel):
             return
 
         session_id = self._session_by_converse.get(converse_id)
-        if not session_id:
+        if not session_id and self._auto_discover_sessions:
             await self._refresh_sessions_directory(self._ws_ready)
             session_id = self._session_by_converse.get(converse_id)
         if not session_id:
@@ -901,13 +903,25 @@ class MochatChannel(BaseChannel):
                     self._session_cursor[sid] = cur
 
     async def _save_session_cursors(self) -> None:
+        tmp_path: str | None = None
         try:
             self._state_dir.mkdir(parents=True, exist_ok=True)
-            self._cursor_path.write_text(json.dumps({
+            payload = json.dumps({
                 "schemaVersion": 1, "updatedAt": datetime.now(timezone.utc).isoformat(),
                 "cursors": self._session_cursor,
-            }, ensure_ascii=False, indent=2) + "\n", "utf-8")
+            }, ensure_ascii=False, indent=2) + "\n"
+            with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=self._state_dir,
+                prefix=".session_cursors.", suffix=".tmp", delete=False,
+            ) as tmp:
+                tmp_path = tmp.name
+                tmp.write(payload)
+            os.replace(tmp_path, self._cursor_path)
+            tmp_path = None
         except Exception as e:
+            if tmp_path:
+                with suppress(OSError):
+                    os.unlink(tmp_path)
             self.logger.warning("Failed to save cursor file: %s", e)
 
     # ---- HTTP helpers ------------------------------------------------------

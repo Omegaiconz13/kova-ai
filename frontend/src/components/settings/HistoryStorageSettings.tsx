@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type HistoryJob, type HistoryPlan, type HistorySpec, type HistoryStorage, type ScanJob, type GatewayCapabilities } from "@/lib/api";
 import {
@@ -12,6 +12,11 @@ import {
 import { marketLabel } from "@/components/settings/marketLabels";
 
 const mib = (bytes: number) => (bytes / 1024 ** 2).toFixed(1);
+const numberOrEmpty = (value: string): number | "" => {
+  if (value === "") return "";
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : "";
+};
 
 export function HistoryStorageSettings() {
   const { t } = useTranslation();
@@ -21,16 +26,18 @@ export function HistoryStorageSettings() {
   const [storage, setStorage] = useState<HistoryStorage | null>(null);
   const [scans, setScans] = useState<ScanJob[]>([]);
   const [jobs, setJobs] = useState<HistoryJob[]>([]);
-  const [quota, setQuota] = useState(256);
-  const [days, setDays] = useState(30);
+  const [quota, setQuota] = useState<number | "">(256);
+  const [days, setDays] = useState<number | "">(30);
+  const [loaded, setLoaded] = useState(false);
   const [codes, setCodes] = useState("601398.SH, 600519.SH");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [interval, setIntervalValue] = useState("5m");
   const [plan, setPlan] = useState<{ result: HistoryPlan; spec: HistorySpec } | null>(null);
+  const [pendingJobId, setPendingJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
+  const seededRef = useRef(false);
   const refresh = async () => {
     const [nextStorage, nextJobs, nextScans] = await Promise.all([api.historyStorage(), api.historyJobs(), api.dataScans()]);
     setStorage(nextStorage);
@@ -51,22 +58,15 @@ export function HistoryStorageSettings() {
         setJobs(nextJobs);
         setScans(nextScans);
         setConnectionError("");
-        if (!described) {
-          const description = await api.dataCapabilities();
-          if (alive) {
-            setCapabilities(description);
-            described = true;
-          }
-        }
-        if (initial) {
+        if (!seededRef.current) {
+          seededRef.current = true;
           setQuota(nextStorage.quota_bytes / 1024 ** 2);
           setDays(nextStorage.retention_days);
+          setLoaded(true);
         }
-      } catch (e) {
-        if (alive) setConnectionError(String(e));
-      } finally {
-        if (alive) timer = setTimeout(() => void poll(), 5000);
-      }
+        if (!described) { const description = await api.dataCapabilities(); if (alive) { setCapabilities(description); described = true; } }
+      } catch (e) { if (alive) setConnectionError(String(e)); }
+      finally { if (alive) timer = setTimeout(() => void poll(), 5000); }
     };
     void poll(true);
     return () => {
@@ -87,7 +87,26 @@ export function HistoryStorageSettings() {
       setBusy(false);
     }
   };
-
+  const saveStorage = async () => {
+    if (!storage) return;
+    const quotaBytes = quota === "" ? storage.quota_bytes : quota * 1024 ** 2;
+    const retentionDays = days === "" ? storage.retention_days : days;
+    await api.saveHistoryStorage(quotaBytes, retentionDays);
+  };
+  const downloadPlan = async () => {
+    if (!plan) return;
+    await act(async () => {
+      let jobId = pendingJobId;
+      if (!jobId) {
+        const job = await api.createHistory(plan.spec);
+        jobId = job.id;
+        setPendingJobId(jobId);
+      }
+      await api.historyAction(jobId, "resume");
+      setPendingJobId(null);
+      setPlan(null);
+    });
+  };
   const states: Record<string, string> = {
     paused: t("history.paused"),
     waiting: t("history.queued"),
@@ -100,10 +119,7 @@ export function HistoryStorageSettings() {
     cancelled: t("history.scanCancelled"),
   };
 
-  const change = (set: (value: string) => void, value: string) => {
-    set(value);
-    setPlan(null);
-  };
+  const change = (set: (value: string) => void, value: string) => { set(value); setPlan(null); setPendingJobId(null); };
 
   return (
     <section className="scroll-mt-4 space-y-6 rounded-xl border border-border bg-card p-5 sm:p-6" id="history-storage">
@@ -142,7 +158,7 @@ export function HistoryStorageSettings() {
               min="4"
               max="10240"
               value={quota}
-              onChange={(event) => setQuota(Number(event.target.value))}
+              onChange={(event) => setQuota(numberOrEmpty(event.target.value))}
             />
           </label>
           <label className="grid gap-1.5">
@@ -153,15 +169,15 @@ export function HistoryStorageSettings() {
               min="1"
               max="365"
               value={days}
-              onChange={(event) => setDays(Number(event.target.value))}
+              onChange={(event) => setDays(numberOrEmpty(event.target.value))}
             />
           </label>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             className={secondaryButtonClass}
-            disabled={busy}
-            onClick={() => void act(() => api.saveHistoryStorage(quota * 1024 ** 2, days))}
+            disabled={busy || !loaded}
+            onClick={() => void act(saveStorage)}
           >
             {t("history.save")}
           </button>
@@ -205,6 +221,7 @@ export function HistoryStorageSettings() {
                 interval,
                 source,
               };
+              setPendingJobId(null);
               setPlan({ spec, result: await api.planHistory(spec) });
             });
           }}
@@ -292,11 +309,7 @@ export function HistoryStorageSettings() {
             <button
               className={primaryButtonClass}
               disabled={busy}
-              onClick={() => void act(async () => {
-                const job = await api.createHistory(plan.spec);
-                await api.historyAction(job.id, "resume");
-                setPlan(null);
-              })}
+              onClick={() => void downloadPlan()}
             >
               {t("history.download")}
             </button>

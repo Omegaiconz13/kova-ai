@@ -123,7 +123,7 @@ def pair_trades_fifo(
                     "buy_dt": lot["dt"],
                     "sell_dt": row.datetime,
                     "qty": take,
-                    "buy_price": lot["price"],
+                    "buy_price": entry_price,
                     "sell_price": row.price,
                     "hold_days": round(hold, 2),
                     "pnl": round(pnl, 2),
@@ -175,7 +175,7 @@ def pair_trades_fifo(
                 "buy_dt": lot["dt"],
                 "sell_dt": row.datetime,
                 "qty": take,
-                "buy_price": lot["price"],
+                "buy_price": lot_price_here,
                 "sell_price": row.price,
                 "hold_days": round(hold, 2),
                 "pnl": round(pnl, 2),
@@ -699,6 +699,15 @@ def analyze_trade_journal(file_path: str, analysis_type: str = "full", filter_ex
             {"status": "error", "error": (
                 "Trade journal contains missing or invalid buy/sell quantities. "
                 "Correct quantity values to finite positive numbers before analysis."
+            )},
+            ensure_ascii=False,
+        )
+    prices = df.loc[df["side"].isin(("buy", "sell")), "price"]
+    if not (prices.map(math.isfinite) & (prices > 0)).all():
+        return json.dumps(
+            {"status": "error", "error": (
+                "Trade journal contains missing or invalid buy/sell prices. "
+                "Correct price values to finite positive numbers before analysis."
             )},
             ensure_ascii=False,
         )

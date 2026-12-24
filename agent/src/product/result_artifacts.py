@@ -87,6 +87,8 @@ def persist_calculation_result(result: str, run_dir: str | Path | None, *, roots
         encoded = json.dumps(receipt, ensure_ascii=False)
     if isinstance(summary, dict):
         encoded = _with_summary_last_rows(receipt, summary, encoded)
+    if len(encoded) > TOOL_RESULT_LIMIT:
+        encoded = truncate_tool_result(encoded)
     return encoded
 
 
@@ -296,8 +298,9 @@ def deliver_tool_result(result: str, run_dir: str | Path | None, registry, *, to
         reader = registry.get('read_file')
         readable = isinstance(getattr(shell, "_tool", shell), BashTool)
         if not readable and isinstance(getattr(reader, "_tool", reader), ReadFileTool):
-            safe_run_dir(str(run_dir), roots=registry.policy.file_roots)
             readable = True
+        if readable:
+            safe_run_dir(str(run_dir), roots=registry.policy.file_roots)
     except (AttributeError, KeyError, ValueError):
         readable = False
     if not readable:

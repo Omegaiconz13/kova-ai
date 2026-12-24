@@ -206,6 +206,7 @@ export const MandateProposalCard = memo(function MandateProposalCard({ proposal,
   const [pendingOrdinal, setPendingOrdinal] = useState<number | null>(null);
   const [accountOptions, setAccountOptions] = useState<AccountOptions>({ status: "idle" });
   const [accountRef, setAccountRef] = useState("");
+  const [resolvedCommitted, setResolvedCommitted] = useState<NonNullable<Props["committed"]> | null>(null);
   const broker = proposal.account?.broker?.trim().toLowerCase() ?? "";
 
   // The account is chosen by the user in the confirm step, from the broker's own
@@ -247,24 +248,40 @@ export const MandateProposalCard = memo(function MandateProposalCard({ proposal,
           session_id: proposal.session_id,
           ...(selectedAccount ? { account_ref: selectedAccount } : {}),
         });
-        // Card collapses to the active-mandate badge when the mandate.committed
-        // SSE event arrives; no optimistic state-write here.
+        try {
+          const status = await api.getLiveStatus();
+          const mandate = status.brokers.find(
+            (entry) => (entry.auth.broker || "").toLowerCase() === broker,
+          )?.mandate;
+          if (mandate && !mandate.expired) {
+            setResolvedCommitted({
+              selected_ordinal: ordinal,
+              max_order_usd: mandate.limits?.max_order_notional_usd,
+              daily_trade_cap: mandate.limits?.max_trades_per_day,
+              expires_at: mandate.expires_at,
+            });
+          }
+        } catch {
+          // The mandate.committed SSE frame remains the fallback when the snapshot cannot be read.
+        }
       } catch (error) {
-        setBusyOrdinal(null);
         toast.error(error instanceof Error ? error.message : i18n.t("mandate.failedToCommit"));
+      } finally {
+        setBusyOrdinal(null);
       }
     },
     [busyOrdinal, broker, proposal.proposal_id, proposal.session_id],
   );
 
   const pendingProfile = proposal.profiles.find((p) => p.ordinal === pendingOrdinal) ?? null;
+  const activeCommitted = committed ?? resolvedCommitted;
 
   // Collapsed state: a compact active-mandate badge (same visual family as the goal badge).
-  if (committed) {
-    const profile = proposal.profiles.find((p) => p.ordinal === committed.selected_ordinal);
-    const maxOrder = committed.max_order_usd ?? profile?.max_order_usd;
-    const dailyCap = committed.daily_trade_cap ?? profile?.daily_trade_cap;
-    const expires = committed.expires_at ? new Date(committed.expires_at) : null;
+  if (activeCommitted) {
+    const profile = proposal.profiles.find((p) => p.ordinal === activeCommitted.selected_ordinal);
+    const maxOrder = activeCommitted.max_order_usd ?? profile?.max_order_usd;
+    const dailyCap = activeCommitted.daily_trade_cap ?? profile?.daily_trade_cap;
+    const expires = activeCommitted.expires_at ? new Date(activeCommitted.expires_at) : null;
     return (
       <div className="flex gap-3">
         <AgentAvatar />
@@ -273,7 +290,7 @@ export const MandateProposalCard = memo(function MandateProposalCard({ proposal,
             <ShieldCheck className="h-3 w-3 shrink-0" />
             <span className="shrink-0">
               {i18n.t("mandate.mandateActive", {
-                id: committed.selected_ordinal != null ? `#${committed.selected_ordinal}` : "",
+                id: activeCommitted.selected_ordinal != null ? `#${activeCommitted.selected_ordinal}` : "",
               })}
             </span>
             {maxOrder != null && (

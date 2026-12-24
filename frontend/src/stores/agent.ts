@@ -171,6 +171,14 @@ interface AgentState {
 let _id = 0;
 const nextId = () => String(++_id);
 
+/** Keep generated ids ahead of any counter-derived ids already in the list. */
+function seedIdCounter(messages: readonly { id?: string }[]): void {
+  for (const message of messages) {
+    const numeric = Number(message.id);
+    if (Number.isInteger(numeric) && numeric > _id) _id = numeric;
+  }
+}
+
 export const useAgentStore = create<AgentState>((set) => ({
   messages: [],
   thread: emptyThread(),
@@ -206,6 +214,7 @@ export const useAgentStore = create<AgentState>((set) => ({
   setSessionId: (sessionId) => set({ sessionId }),
   loadHistory: (msgs) =>
     set((s) => {
+      seedIdCounter(msgs);
       const historicalDeskIds = new Set(
         msgs.flatMap((msg) => msg.deskRunId ? [msg.deskRunId] : []),
       );
@@ -380,7 +389,7 @@ export const useAgentStore = create<AgentState>((set) => ({
     set({ sseStatus, sseRetryAttempt: retryAttempt ?? 0 }),
 
   switchSession: (sid, msgs) => {
-    _id = 0;
+    if (msgs) seedIdCounter(msgs);
     const cachedThread = msgs ? _threadSessionCache.get(sid) : undefined;
     set((s) => ({
       sessionId: sid,
@@ -411,12 +420,11 @@ export const useAgentStore = create<AgentState>((set) => ({
   setSessionLoading: (sessionLoading) => set({ sessionLoading }),
 
   reset: () => {
-    _id = 0;
     set({
       messages: [], thread: emptyThread(), turnMeta: {},
       status: "idle", streamingText: "", reasoningTail: "",
       sessionId: null, toolCalls: [], activity: null, deskRuns: {}, sessionLoading: false,
-      streamingSessionId: null,
+      streamingSessionId: null, sseStatus: "disconnected", sseRetryAttempt: 0,
     });
   },
 }));

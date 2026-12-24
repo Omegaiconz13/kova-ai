@@ -60,6 +60,22 @@ def _utc_now() -> str:
     """Return an audit-friendly UTC timestamp."""
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
+
+def _valid_record_field(name: str, value: Any) -> bool:
+    """Check that one restored record field has its exported type."""
+    if name in {"query", "status", "updated_at"}:
+        return isinstance(value, str)
+    if name in {"symbol", "venue", "instrument_type", "currency", "source_tool_call_id"}:
+        return value is None or isinstance(value, str)
+    if name == "source":
+        return isinstance(value, list) and all(isinstance(item, str) for item in value)
+    if name in {"candidates", "resolution_constraints"}:
+        return isinstance(value, list) and all(isinstance(item, dict) for item in value)
+    if name == "version":
+        return isinstance(value, int) and not isinstance(value, bool)
+    return False
+
+
 @dataclass(frozen=True)
 class IdentityRecord:
     """One versioned entity-to-instrument resolution result."""
@@ -152,11 +168,14 @@ class IdentityLedger:
                 continue
             if not isinstance(fields.get("query"), str) or not isinstance(fields.get("status"), str):
                 continue
+            if not all(_valid_record_field(name, value) for name, value in fields.items()):
+                continue
             try:
                 self._identities[key] = IdentityRecord(**copy.deepcopy(fields))
             except TypeError:
                 continue
-        self._identity_required = bool(state.get("identity_required"))
+        identity_required = state.get("identity_required")
+        self._identity_required = identity_required if isinstance(identity_required, bool) else False
 
     def pending_resolution_query(self, arguments: Mapping[str, Any], field: str) -> str | None:
         """Find a new dependency without re-resolving a failed query or a contradiction.

@@ -23,6 +23,8 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 
 from src.api.attribution_core import _attribution_round_values, _build_attribution_payload
+from src.api.helpers import _validate_path_param as _default_validate_path_param
+from src.config.paths import get_runs_dir
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +42,8 @@ def register_attribution_routes(
     """Mount the attribution route onto ``app``.
 
     Resolves ``require_auth`` from the host ``api_server`` module via
-    ``sys.modules`` when not passed explicitly.
+    ``sys.modules`` when not passed explicitly. The host module is optional
+    when an explicit dependency is supplied.
 
     Args:
         app: The host FastAPI app.
@@ -53,23 +56,25 @@ def register_attribution_routes(
     import sys as _sys
 
     host = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
-    if host is None:
-        raise RuntimeError(
-            "register_attribution_routes: api_server module not in sys.modules; "
-            "ensure api_server is imported before calling this function"
-        )
-
     if require_auth is None:
+        if host is None:
+            raise RuntimeError(
+                "register_attribution_routes: api_server module not in sys.modules; "
+                "pass require_auth explicitly or import api_server first"
+            )
         require_auth = host.require_auth
 
     # Late-access closures for shared host symbols (monkeypatch-safe)
     def _host_validate_path_param(value: str, kind: str) -> None:
         h = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
-        return h._validate_path_param(value, kind)
+        if h is None:
+            _default_validate_path_param(value, kind)
+            return
+        h._validate_path_param(value, kind)
 
     def _host_RUNS_DIR() -> Path:
         h = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
-        return h.RUNS_DIR
+        return h.RUNS_DIR if h is not None else get_runs_dir()
 
     @app.get("/runs/{run_id}/attribution", dependencies=[Depends(require_auth)])
     async def get_run_attribution(run_id: str):

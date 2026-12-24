@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   CheckCircle2,
   ChevronRight,
@@ -272,11 +272,26 @@ export function ChannelConfigPanel({
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [enableAnyway, setEnableAnyway] = useState(false);
   const [applyResult, setApplyResult] = useState<ChannelPutResult | null>(null);
+  const previousEntryRef = useRef(entry);
 
   useEffect(() => {
     // A freshly fetched entry re-seeds non-secret fields (typed secret drafts
-    // survive a refresh until they are saved or cleared).
-    setValues(initialFormValues(entry));
+    // survive a refresh until they are saved or cleared). Keep edits the user
+    // made in this panel while another panel triggered the refresh.
+    const previous = previousEntryRef.current;
+    previousEntryRef.current = entry;
+    setValues((current) => {
+      const next = initialFormValues(entry);
+      const previousInitial = initialFormValues(previous);
+      const merged: Record<string, FormValue> = {};
+      for (const field of entry.fields) {
+        if (field.secret) continue;
+        const edited = field.key in current
+          && JSON.stringify(current[field.key]) !== JSON.stringify(previousInitial[field.key]);
+        merged[field.key] = edited ? current[field.key] : next[field.key];
+      }
+      return merged;
+    });
     setTestResult(null);
     setError(null);
     setErrorDetail(null);
@@ -578,10 +593,16 @@ export function ChannelConfigPanel({
       await onChanged();
     } catch (toggleError) {
       const failure = describeApiFailure(toggleError);
-      if (next && failure.status === 422) {
-        // Credential verification blocked the enable transition; the user can
+      if (next && failure.status === 422 && (failure.code === "invalid_credentials" || failure.code === "network")) {
+        // Connection verification blocked the enable transition; the user can
         // override with skip_verify after seeing the honest failure.
-        showError(t("settings.channels.config.enableRejected"), failure.message);
+        if (failure.code === "invalid_credentials") {
+          showError(t("settings.channels.config.enableRejected"), failure.message);
+        } else {
+          showError(t("settings.channels.config.enableFailed", {
+            message: failure.message || t("settings.unknownError"),
+          }), failure.message);
+        }
         setEnableAnyway(true);
       } else if (failure.code === "config_not_writable" || failure.status === 400) {
         showError(t("settings.channels.config.notWritable", { path: configPath ?? "" }));

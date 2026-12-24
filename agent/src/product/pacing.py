@@ -133,15 +133,17 @@ class TurnPacing:
         """
         remaining = _wrap_up_nudge_remaining()
         wrap_at = max(2, self.max_iterations - remaining) if remaining > 0 else None
+        pending_injected = False
         if wrap_at is not None and state.iteration == wrap_at and 1 < state.iteration < self.max_iterations:
             count = self.max_iterations - state.iteration
             content = f"[SYSTEM] You have {count} iterations remaining out of {self.max_iterations}. Wrap up your work now: finish any outstanding file writes or data updates that are part of your task FIRST, while tools are still available for a few more iterations. Do not start new analysis or re-verify data you already hold. Then provide your final answer as plain text; if your task was to update a file, state that it is done and where."
             directive = writes.pending(state.user_message, state.run_started_wall)
             if directive:
                 content += "\n\n" + directive
+                pending_injected = True
                 state.trace.write({"type": "pending_write_directive", "iter": state.current_iter})
             self.conversation.inject(state.view.messages, content)
-        if state.iteration == self.max_iterations - 1:
+        if state.iteration == self.max_iterations - 1 and not pending_injected:
             directive = writes.pending(state.user_message, state.run_started_wall)
             if directive:
                 state.trace.write({"type": "pending_write_directive", "iter": state.current_iter})
@@ -184,7 +186,13 @@ class TurnPacing:
                 payload = json.loads(message.get("content", ""))
             except (TypeError, ValueError):
                 payload = None
-            if isinstance(payload, dict) and (payload.get("ok") is False or payload.get("success") is False):
+            if not isinstance(payload, dict):
                 continue
-            return True
+            status = str(payload.get("status") or "").strip().casefold()
+            if status in {"error", "failed", "failure", "cancelled", "canceled"}:
+                continue
+            if payload.get("ok") is False or payload.get("success") is False:
+                continue
+            if status in {"ok", "success"} or payload.get("ok") is True or payload.get("success") is True:
+                return True
         return False

@@ -2,12 +2,13 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Scheduled } from "@/pages/Scheduled";
-import { ApiError, api, type ScheduledRun, type VerdictRecord } from "@/lib/api";
+import { ApiError, api, request, type ScheduledRun, type VerdictRecord } from "@/lib/api";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
+    request: vi.fn(),
     api: {
       ...actual.api,
       listScheduledRuns: vi.fn(),
@@ -66,6 +67,19 @@ function run(overrides: Partial<ScheduledRun> = {}): ScheduledRun {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(request).mockImplementation(async (url: string) => {
+    if (url.startsWith("/api/inbox"))
+      return { worker: true, counts: {}, total: 0, rules: [], items: [] };
+    if (url.startsWith("/api/automations"))
+      return {
+        total: 0,
+        tasks: [],
+        research: { executable: true },
+        allowed: true,
+        paper_allowed: true,
+      };
+    throw new Error("unexpected request " + url);
+  });
   mocked.listScheduledRuns.mockResolvedValue([]);
   mocked.listProjects.mockResolvedValue({ projects: [] });
   mocked.getChannelsConfig.mockResolvedValue({
@@ -324,6 +338,30 @@ describe("Scheduled page", () => {
     fireEvent.click(screen.getByRole("button", { name: /Confirm deleting/ }));
     await waitFor(() =>
       expect(mocked.deleteScheduledRun).toHaveBeenCalledWith("auckland-scan"),
+    );
+  });
+
+  it("ignores a second submit while the first is still saving", async () => {
+    let resolveCreate!: (value: ScheduledRun) => void;
+    mocked.createScheduledRun.mockReturnValueOnce(
+      new Promise<ScheduledRun>((resolve) => {
+        resolveCreate = resolve;
+      }),
+    );
+    render(<Scheduled />);
+    await screen.findByText(/No scheduled runs yet/);
+
+    fireEvent.change(screen.getByLabelText("Research prompt"), {
+      target: { value: "scan" },
+    });
+    const submit = screen.getByRole("button", { name: /Schedule run/ });
+    fireEvent.submit(submit);
+    fireEvent.submit(submit);
+    expect(mocked.createScheduledRun).toHaveBeenCalledTimes(1);
+
+    resolveCreate(run());
+    await waitFor(() =>
+      expect(screen.getByLabelText("Research prompt")).toHaveValue(""),
     );
   });
 

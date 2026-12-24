@@ -28,7 +28,7 @@ def _channel(
         (),
         {
             "status_code": 200,
-            "json": lambda self: {"downloadUrl": "https://example.invalid/f"},
+            "json": lambda self: {"downloadUrl": "https://93.184.216.34/f"},
         },
     )()
     file_response = type("Resp", (), {"status_code": 200, "content": file_bytes})()
@@ -95,7 +95,7 @@ def test_two_downloads_with_the_same_filename_do_not_overwrite_each_other(
     channel._token_expiry = float("inf")
 
     token_response = type(
-        "Resp", (), {"status_code": 200, "json": lambda self: {"downloadUrl": "https://example.invalid/f"}}
+        "Resp", (), {"status_code": 200, "json": lambda self: {"downloadUrl": "https://93.184.216.34/f"}}
     )()
     contents = iter([b"IMAGE_CONTENT_1", b"IMAGE_CONTENT_2"])
 

@@ -19,6 +19,7 @@ from typing import Any, Mapping, Sequence
 import pytest
 
 import src.live.paths as paths
+from tests.module_os_helpers import patch_module_os
 from src.live.runtime.reconcile import (
     CorruptRuntimeState,
     DeltaKind,
@@ -227,12 +228,22 @@ def test_mid_order_ambiguous_forces_halt(live_runtime: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_reconcile_never_invokes_a_write_callable(live_runtime: Path) -> None:
+def test_reconcile_never_invokes_a_write_callable(
+    live_runtime: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """reconcile receives only READ callables; it must never call a writer.
 
-    We pass extra trap callables (place/cancel) and assert they were untouched,
-    proving the no-resend / no-correct invariant structurally.
+    The structural half pins the signature to the broker key + three readers.
+    The behavioral half traps the broker write entry points reconcile could
+    reach (and any write-named callable bound into its module globals), so a
+    future change that imports or calls a broker writer fails this test.
     """
+    import inspect
+
+    import src.trading.service as trading_service
+    from src.live.runtime import flatten as flatten_mod
+    from src.live.runtime import reconcile as reconcile_mod
+
     _seed_state("robinhood", positions=[{"symbol": "NVDA", "qty": 3}])
 
     calls: list[str] = []
@@ -253,9 +264,26 @@ def test_reconcile_never_invokes_a_write_callable(live_runtime: Path) -> None:
         calls.append("read_open_orders")
         return []
 
-    # reconcile's signature only accepts the three readers — the trap is never
-    # reachable, which is the point; we still keep a reference to prove intent.
-    _ = trap_write
+    params = list(inspect.signature(reconcile).parameters)
+    assert params == ["broker", "read_positions", "read_balance", "read_open_orders"]
+
+    write_names = {
+        "place_order",
+        "cancel_order",
+        "submit_order",
+        "close_position",
+        "cancel_close_order",
+    }
+    assert write_names.isdisjoint(reconcile.__code__.co_names)
+
+    for name in write_names:
+        if hasattr(trading_service, name):
+            monkeypatch.setattr(trading_service, name, trap_write)
+    monkeypatch.setattr(flatten_mod, "flatten_and_cancel", trap_write)
+    for name, value in vars(reconcile_mod).items():
+        if callable(value) and any(token in name.lower() for token in write_names):
+            monkeypatch.setattr(reconcile_mod, name, trap_write)
+
     report = reconcile(
         "robinhood", counting_positions, counting_balance, counting_open_orders
     )
@@ -349,3 +377,143 @@ def test_corrupt_state_fails_closed_and_preserves_evidence(
     assert read_calls == []
     assert path.read_text(encoding="utf-8") == contents
     assert list(path.parent.glob("runtime_state.json.corrupt-*")) == []
+
+# ---------------------------------------------------------------------------
+# S1 review regressions: client-order-id correlation, aliases, atomic persist
+# ---------------------------------------------------------------------------
+
+
+def test_recorded_unconfirmed_order_matches_broker_by_client_order_id(
+    live_runtime: Path,
+) -> None:
+    """A recorded order with only a client_order_id matches the broker's open
+    order even when the broker keys it by its own order_id."""
+    _seed_state(
+        "robinhood",
+        open_orders=[
+            {"client_order_id": "c-pending", "status": "submitted", "symbol": "AAPL"}
+        ],
+    )
+    rp, rb, ro = _readers(
+        open_orders=[
+            {
+                "order_id": "broker-1",
+                "client_order_id": "c-pending",
+                "status": "open",
+                "symbol": "AAPL",
+            }
+        ]
+    )
+    report = reconcile("robinhood", rp, rb, ro)
+
+    assert _kinds(report) == {DeltaKind.MATCHED}
+    assert report.requires_halt is False
+    matched = next(d for d in report.deltas if d.kind == DeltaKind.MATCHED)
+    assert matched.client_order_id == "c-pending"
+    assert matched.broker is not None and matched.broker["order_id"] == "broker-1"
+
+
+def test_alias_fields_reconcile_matched(live_runtime: Path) -> None:
+    """Payloads using quantity/id aliases reconcile against qty/order_id."""
+    _seed_state(
+        "robinhood",
+        open_orders=[{"id": "o1", "status": "accepted"}],
+        positions=[{"symbol": "NVDA", "quantity": 3}],
+    )
+    rp, rb, ro = _readers(
+        positions=[{"symbol": "NVDA", "qty": 3}],
+        open_orders=[{"order_id": "o1", "status": "open"}],
+    )
+    report = reconcile("robinhood", rp, rb, ro)
+
+    assert _kinds(report) == {DeltaKind.MATCHED}
+    assert report.is_safe is True
+
+
+def test_persist_state_uses_unique_temp_fsync_and_lock(
+    live_runtime: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Persistence must use a unique temp file, fsync file + dir, and a lock."""
+    import os
+    import tempfile
+
+    from src.live.runtime import reconcile as reconcile_mod
+
+    calls = {"mkstemp": 0, "fsync": 0, "flock": 0}
+    real_mkstemp = tempfile.mkstemp
+
+    def counting_mkstemp(*args: Any, **kwargs: Any):
+        calls["mkstemp"] += 1
+        return real_mkstemp(*args, **kwargs)
+
+    monkeypatch.setattr(reconcile_mod.tempfile, "mkstemp", counting_mkstemp)
+
+    real_fsync = os.fsync
+
+    def counting_fsync(fd: int) -> None:
+        calls["fsync"] += 1
+        return real_fsync(fd)
+
+    patch_module_os(monkeypatch, reconcile_mod, fsync=counting_fsync)
+
+    if reconcile_mod.fcntl is not None:
+        real_flock = reconcile_mod.fcntl.flock
+
+        def counting_flock(fd: int, op: int) -> None:
+            calls["flock"] += 1
+            return real_flock(fd, op)
+
+        monkeypatch.setattr(reconcile_mod.fcntl, "flock", counting_flock)
+
+    rp, rb, ro = _readers(positions=[{"symbol": "NVDA", "qty": 3}])
+    report = reconcile("robinhood", rp, rb, ro)
+
+    assert report.state_persisted is True
+    assert calls["mkstemp"] >= 1
+    assert calls["fsync"] >= 2  # temp file + parent directory
+    if reconcile_mod.fcntl is not None:
+        assert calls["flock"] >= 2  # lock + unlock
+
+
+def test_concurrent_reconciles_leave_valid_state(live_runtime: Path) -> None:
+    """Concurrent reconciles must not tear runtime_state.json."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    _seed_state("robinhood", positions=[{"symbol": "NVDA", "qty": 3}])
+
+    def run(index: int) -> ReconcileReport:
+        rp, rb, ro = _readers(
+            positions=[{"symbol": "NVDA", "qty": 3}],
+            open_orders=[{"order_id": f"o{index}", "status": "open"}],
+        )
+        return reconcile("robinhood", rp, rb, ro)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        reports = list(pool.map(run, range(8)))
+
+    assert all(report.is_safe for report in reports)
+    path = paths.broker_dir("robinhood") / "runtime_state.json"
+    loaded = json.loads(path.read_text(encoding="utf-8"))
+    assert loaded["broker"] == "robinhood"
+    assert not list(path.parent.glob(".runtime_state.json.*.tmp"))
+
+
+def test_orphan_order_delta_is_logged_before_state_advances(
+    live_runtime: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A safe orphan delta is logged before persistence erases its record."""
+    _seed_state(
+        "robinhood",
+        open_orders=[
+            {"order_id": "o9", "status": "accepted", "client_order_id": "c-9"}
+        ],
+    )
+    rp, rb, ro = _readers(open_orders=[])
+    with caplog.at_level("WARNING", logger="src.live.runtime.reconcile"):
+        report = reconcile("robinhood", rp, rb, ro)
+
+    assert DeltaKind.ORPHAN_ORDER in _kinds(report)
+    assert any(
+        "orphan_order" in record.getMessage() and "o9" in record.getMessage()
+        for record in caplog.records
+    )

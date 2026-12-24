@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from src.trading.connectors._shared import broker_float as _to_float
 import json
+import os
 from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -208,6 +209,18 @@ def check_status(config: ShoonyaConfig | None = None) -> dict[str, Any]:
         )
         return report
 
+    try:
+        snapshot = get_account_snapshot(cfg)
+    except Exception as exc:  # noqa: BLE001 - health endpoint reports cleanly
+        report["status"] = "error"
+        report["error"] = str(exc)
+        return report
+    if snapshot.get("status") != "ok":
+        report["status"] = "error"
+        report["error"] = str(snapshot.get("error") or "Shoonya read probe failed")
+        return report
+
+    report["account"] = {"profile": cfg.profile, "is_paper": cfg.is_paper}
     return report
 
 
@@ -216,7 +229,10 @@ def get_account_snapshot(config: ShoonyaConfig | None = None) -> dict[str, Any]:
     api = _login(cfg)
     limits = api.get_limits()
 
-    if limits is None:
+    error = _stat_error(limits, "get_limits")
+    if error is not None:
+        return {"status": "error", "error": error}
+    if not isinstance(limits, Mapping):
         return {"status": "error", "error": "Failed to fetch fund limits"}
 
     return {
@@ -240,6 +256,10 @@ def get_positions(config: ShoonyaConfig | None = None) -> dict[str, Any]:
     cfg = config or load_config()
     api = _login(cfg)
     positions = api.get_positions()
+
+    error = _stat_error(positions, "get_positions")
+    if error is not None:
+        return {"status": "error", "error": error, "positions": []}
 
     rows = []
     for item in _as_list(positions):
@@ -273,6 +293,10 @@ def get_open_orders(
     api = _login(cfg)
     orders = api.get_order_book()
 
+    error = _stat_error(orders, "get_order_book")
+    if error is not None:
+        return {"status": "error", "error": error, "open_orders": []}
+
     open_orders = []
     executions = []
     for item in _as_list(orders):
@@ -299,21 +323,29 @@ def get_quote(
     *,
     config: ShoonyaConfig | None = None,
     exchange: str = "NSE",
+    token: str | None = None,
 ) -> dict[str, Any]:
     """Fetch quote for a symbol.
 
-    Shoonya uses ``exchange:tradingsymbol`` format for quotes.
+    Noren's quote endpoint takes an instrument token, so a trading symbol is
+    resolved through ``searchscrip`` unless the caller supplies ``token``.
     """
     cfg = config or load_config()
     api = _login(cfg)
 
     clean = symbol.strip().upper()
+    resolved, token_error = _resolve_token(api, exchange, clean, token)
+    if token_error is not None:
+        return token_error
     try:
-        quote = api.get_quotes(exchange=exchange, token=clean)
+        quote = api.get_quotes(exchange=exchange, token=resolved)
     except Exception as exc:
         return {"status": "error", "error": str(exc), "symbol": clean}
 
-    if quote is None:
+    error = _stat_error(quote, "get_quotes")
+    if error is not None:
+        return {"status": "error", "error": error, "symbol": clean}
+    if not isinstance(quote, Mapping):
         return {"status": "error", "error": "quote not found", "symbol": clean}
 
     return {
@@ -340,6 +372,7 @@ def get_historical_bars(
     exchange: str = "NSE",
     period: str = "1d",
     limit: int = 90,
+    token: str | None = None,
 ) -> dict[str, Any]:
     """Fetch historical OHLCV bars."""
     cfg = config or load_config()
@@ -367,6 +400,7 @@ def get_historical_bars(
             "symbol": clean,
         }
 
+    action = "get_daily_price_series"
     try:
         if interval == "D":
             data = api.get_daily_price_series(
@@ -376,15 +410,23 @@ def get_historical_bars(
                 enddate=end.timestamp(),
             )
         else:
+            resolved, token_error = _resolve_token(api, exchange, clean, token)
+            if token_error is not None:
+                return token_error
+            action = "get_time_price_series"
             data = api.get_time_price_series(
                 exchange=exchange,
-                token=clean,
+                token=resolved,
                 starttime=start.timestamp(),
                 endtime=end.timestamp(),
                 interval=interval,
             )
     except Exception as exc:
         return {"status": "error", "error": str(exc), "symbol": clean}
+
+    error = _stat_error(data, action)
+    if error is not None:
+        return {"status": "error", "error": error, "symbol": clean}
 
     bars = []
     for item in _as_list(data):
@@ -596,6 +638,52 @@ def _public_config(cfg: ShoonyaConfig) -> dict[str, Any]:
     if data.get("user_id"):
         data["user_id"] = data["user_id"][:2] + "***"
     return data
+
+
+def _stat_error(payload: Any, action: str) -> str | None:
+    """Return a Noren ``stat != "Ok"`` error message, or None on success."""
+    if isinstance(payload, Mapping) and "stat" in payload:
+        stat = str(payload.get("stat") or "").strip()
+        if stat.lower() != "ok":
+            message = str(payload.get("emsg") or payload.get("error") or f"stat={stat}")
+            return f"shoonya {action} failed: {message}"
+    return None
+
+
+def _resolve_token(
+    api: Any,
+    exchange: str,
+    symbol: str,
+    token: str | None = None,
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Resolve a trading symbol to its Noren instrument token via searchscrip."""
+    if token is not None and str(token).strip():
+        return str(token).strip(), None
+    if symbol.isdigit():
+        return symbol, None
+    search = getattr(api, "searchscrip", None)
+    if search is None:
+        return symbol, None
+    try:
+        result = search(exchange=exchange, searchtext=symbol)
+    except Exception as exc:
+        return None, {"status": "error", "error": str(exc), "symbol": symbol}
+    error = _stat_error(result, "searchscrip")
+    if error is not None:
+        return None, {"status": "error", "error": error, "symbol": symbol}
+    values = result.get("values") if isinstance(result, Mapping) else None
+    rows = [row for row in _as_list(values) if isinstance(row, Mapping)]
+    for row in rows:
+        tsym = str(row.get("tsym") or "").upper()
+        if tsym in (symbol, f"{symbol}-EQ"):
+            resolved = str(row.get("token") or "").strip()
+            if resolved:
+                return resolved, None
+    return None, {
+        "status": "error",
+        "error": f"symbol {symbol!r} not found on {exchange}",
+        "symbol": symbol,
+    }
 
 
 def _to_int(value: Any, default: int = 0) -> int:

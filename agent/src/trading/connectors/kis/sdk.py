@@ -22,6 +22,7 @@ https://apiportal.koreainvestment.com before relying on this in production.
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from dataclasses import asdict, dataclass
@@ -504,35 +505,58 @@ def place_order(
 
     if notional is not None:
         return {"status": "error", "error": "KIS requires a share quantity; notional-based sizing is not supported"}
-    if quantity is None or float(quantity) < 1:
+    try:
+        qty_value = float(quantity)
+    except (TypeError, ValueError):
         return {"status": "error", "error": "quantity must be a positive whole number of shares"}
-    if float(quantity) != int(float(quantity)):
-        return {"status": "error", "error": "quantity must be a whole number of shares"}
-    qty = int(quantity)
+    if not math.isfinite(qty_value) or qty_value < 1 or qty_value != int(qty_value):
+        return {"status": "error", "error": "quantity must be a positive whole number of shares"}
+    qty = int(qty_value)
 
-    if type_token == "limit" and limit_price is None:
-        return {"status": "error", "error": "limit order requires limit_price"}
-    if type_token == "limit" and float(limit_price) != int(float(limit_price)):
-        return {"status": "error", "error": "limit_price must be a whole KRW amount"}
+    limit_value: float | None = None
+    if type_token == "limit":
+        if limit_price is None:
+            return {"status": "error", "error": "limit order requires limit_price"}
+        try:
+            limit_value = float(limit_price)
+        except (TypeError, ValueError):
+            return {"status": "error", "error": "limit_price must be a positive whole KRW amount"}
+        if not math.isfinite(limit_value) or limit_value <= 0 or limit_value != int(limit_value):
+            return {"status": "error", "error": "limit_price must be a positive whole KRW amount"}
 
     ord_dvsn = "00" if type_token == "limit" else "01"  # 00=지정가, 01=시장가
-    unit_price = str(int(limit_price)) if type_token == "limit" else "0"
+    unit_price = str(int(limit_value)) if limit_value is not None else "0"
     tr_id = (_TR_ORDER_BUY if side_token == "buy" else _TR_ORDER_SELL)[cfg.environment]
 
-    payload = _post(
-        cfg,
-        "/uapi/domestic-stock/v1/trading/order-cash",
-        tr_id=tr_id,
-        body={
-            "CANO": cfg.account_no,
-            "ACNT_PRDT_CD": cfg.account_product_code,
-            "PDNO": ticker,
-            "ORD_DVSN": ord_dvsn,
-            "ORD_QTY": str(qty),
-            "ORD_UNPR": unit_price,
-            "EXCG_ID_DVSN_CD": _EXCHANGE_ID_KRX,
-        },
-    )
+    try:
+        payload = _post(
+            cfg,
+            "/uapi/domestic-stock/v1/trading/order-cash",
+            tr_id=tr_id,
+            body={
+                "CANO": cfg.account_no,
+                "ACNT_PRDT_CD": cfg.account_product_code,
+                "PDNO": ticker,
+                "ORD_DVSN": ord_dvsn,
+                "ORD_QTY": str(qty),
+                "ORD_UNPR": unit_price,
+                "EXCG_ID_DVSN_CD": _EXCHANGE_ID_KRX,
+            },
+        )
+    except KISAPIError as exc:
+        return {
+            "status": "error",
+            "error": str(exc),
+            "order_id": "",
+            "order_branch": "",
+            "symbol": ticker,
+            "side": side_token,
+            "profile": cfg.profile,
+            "is_paper": cfg.is_paper,
+            "order_type": type_token,
+            "quantity": qty,
+            "limit_price": limit_value if type_token == "limit" else None,
+        }
 
     output = payload.get("output") or {}
     return {
@@ -546,7 +570,7 @@ def place_order(
         "is_paper": cfg.is_paper,
         "order_type": type_token,
         "quantity": qty,
-        "limit_price": float(limit_price) if type_token == "limit" else None,
+        "limit_price": limit_value if type_token == "limit" else None,
     }
 
 
@@ -580,8 +604,15 @@ def cancel_order(
     clean_id = str(order_id or "").strip()
     if not clean_id:
         return {"status": "error", "error": "order_id is required"}
-    if quantity is not None and (float(quantity) < 0 or float(quantity) != int(float(quantity))):
-        return {"status": "error", "error": "quantity must be 0 (cancel all) or a whole number of shares"}
+    if quantity is not None:
+        try:
+            qty_value = float(quantity)
+        except (TypeError, ValueError):
+            return {"status": "error", "error": "quantity must be 0 (cancel all) or a whole number of shares"}
+        if not math.isfinite(qty_value) or qty_value < 0 or qty_value != int(qty_value):
+            return {"status": "error", "error": "quantity must be 0 (cancel all) or a whole number of shares"}
+    else:
+        qty_value = 0.0
 
     branch = str(order_branch or "").strip()
     if not branch:
@@ -595,24 +626,35 @@ def cancel_order(
             ),
         }
 
-    qty = int(float(quantity)) if quantity else 0
-    payload = _post(
-        cfg,
-        "/uapi/domestic-stock/v1/trading/order-rvsecncl",
-        tr_id=_TR_ORDER_CANCEL[cfg.environment],
-        body={
-            "CANO": cfg.account_no,
-            "ACNT_PRDT_CD": cfg.account_product_code,
-            "KRX_FWDG_ORD_ORGNO": branch,
-            "ORGN_ODNO": clean_id,
-            "ORD_DVSN": "00",
-            "RVSE_CNCL_DVSN_CD": "02",  # 02=취소
-            "ORD_QTY": str(qty),
-            "ORD_UNPR": "0",
-            "QTY_ALL_ORD_YN": "N" if qty else "Y",
-            "EXCG_ID_DVSN_CD": _EXCHANGE_ID_KRX,
-        },
-    )
+    qty = int(qty_value) if qty_value else 0
+    try:
+        payload = _post(
+            cfg,
+            "/uapi/domestic-stock/v1/trading/order-rvsecncl",
+            tr_id=_TR_ORDER_CANCEL[cfg.environment],
+            body={
+                "CANO": cfg.account_no,
+                "ACNT_PRDT_CD": cfg.account_product_code,
+                "KRX_FWDG_ORD_ORGNO": branch,
+                "ORGN_ODNO": clean_id,
+                "ORD_DVSN": "00",
+                "RVSE_CNCL_DVSN_CD": "02",  # 02=취소
+                "ORD_QTY": str(qty),
+                "ORD_UNPR": "0",
+                "QTY_ALL_ORD_YN": "N" if qty else "Y",
+                "EXCG_ID_DVSN_CD": _EXCHANGE_ID_KRX,
+            },
+        )
+    except KISAPIError as exc:
+        return {
+            "status": "error",
+            "error": str(exc),
+            "order_id": clean_id,
+            "symbol": symbol.strip().upper() if isinstance(symbol, str) and symbol.strip() else None,
+            "profile": cfg.profile,
+            "is_paper": cfg.is_paper,
+            "cancelled": False,
+        }
 
     ok = str(payload.get("rt_cd")) == "0"
     return {
@@ -926,12 +968,19 @@ def _as_float(value: Any) -> float:
 
 
 def _order_to_dict(item: Any) -> dict[str, Any]:
+    side_code = str(item.get("sll_buy_dvsn_cd", "")).strip()
+    if side_code == "02":
+        side = "buy"
+    elif side_code == "01":
+        side = "sell"
+    else:
+        side = "buy" if "매수" in str(item.get("sll_buy_dvsn_cd_name", "")) else "sell"
     return {
         "order_id": item.get("odno", ""),
         "order_branch": item.get("ord_gno_brno", ""),
         "symbol": item.get("pdno", ""),
         "name": item.get("prdt_name", ""),
-        "side": "buy" if str(item.get("sll_buy_dvsn_cd_name", "")).find("매수") >= 0 else "sell",
+        "side": side,
         "order_type": item.get("ord_dvsn_name", ""),
         "quantity": _as_float(item.get("ord_qty")),
         "filled_quantity": _as_float(item.get("tot_ccld_qty")),

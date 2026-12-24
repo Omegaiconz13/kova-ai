@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import re
 from typing import Any, Dict, List, Literal, Optional
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, Field
 
+from src.providers.endpoint_guard import is_non_public_address, proxy_applies, public_only_async_client
 from src.providers.registry import DEFAULT_REASONING_EFFORTS, provider_catalog
 
 logger = logging.getLogger(__name__)
@@ -67,9 +69,50 @@ def _model_list_url(base_url: str) -> str:
     return f"{url}/models"
 
 
-def _validate_model_base_url(base_url: str) -> str:
-    """Accept HTTP(S) provider endpoints without embedded URL credentials."""
-    normalized = base_url.strip().rstrip("/")
+_LOCAL_PROVIDER_NAMES = frozenset({"ollama"})
+_METADATA_HOSTNAMES = frozenset({"metadata.google.internal"})
+
+
+def _normalize_base_url(base_url: str) -> str:
+    """Normalize a provider endpoint for comparisons and validation."""
+    return base_url.strip().rstrip("/")
+
+
+def _configured_base_urls(provider: LLMProviderOption, saved_base_url: str = "") -> set[str]:
+    """Return the normalized endpoints the provider itself is configured with."""
+    candidates = [provider.default_base_url, *provider.base_url_options]
+    if saved_base_url:
+        candidates.append(saved_base_url)
+    return {
+        _normalize_base_url(candidate)
+        for candidate in candidates
+        if candidate and candidate.strip()
+    }
+
+
+def provider_allows_local_base_url(
+    provider: LLMProviderOption, base_url: str, *, saved_base_url: str = ""
+) -> bool:
+    """Return whether *base_url* may legitimately target a local or LAN address.
+
+    Ollama is the catalog's local provider, so any of its endpoints may be local.
+    Other providers may use a local endpoint only when it is one the provider is
+    itself configured with: its default, an offered base-URL option, or the saved
+    ``base_url_env`` value.
+    """
+    if provider.name in _LOCAL_PROVIDER_NAMES:
+        return True
+    return _normalize_base_url(base_url) in _configured_base_urls(provider, saved_base_url)
+
+
+def _validate_model_base_url(base_url: str, *, allow_local: bool = False) -> str:
+    """Accept HTTP(S) provider endpoints without embedded URL credentials.
+
+    Local and private literal hosts are rejected for caller-supplied endpoints
+    unless *allow_local* is set for a provider-configured or local-provider URL.
+    Metadata and link-local targets are rejected in every mode.
+    """
+    normalized = _normalize_base_url(base_url)
     parsed = urlsplit(normalized)
     if (
         parsed.scheme not in {"http", "https"}
@@ -78,6 +121,26 @@ def _validate_model_base_url(base_url: str) -> str:
         or parsed.password is not None
     ):
         raise ValueError("Provider base URL must be an HTTP(S) URL without embedded credentials")
+    hostname = parsed.hostname.lower()
+    if hostname in _METADATA_HOSTNAMES:
+        raise ValueError("Provider base URL cannot target local or metadata services")
+    if not allow_local and hostname in {"localhost", "localhost.localdomain"}:
+        raise ValueError("Provider base URL cannot target local or metadata services")
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        address = None
+    if address is not None:
+        if allow_local:
+            if (
+                address.is_link_local
+                or address.is_multicast
+                or address.is_reserved
+                or address.is_unspecified
+            ):
+                raise ValueError("Provider base URL cannot target link-local or reserved addresses")
+        elif is_non_public_address(address):
+            raise ValueError("Provider base URL cannot target local or private network addresses")
     return normalized
 
 
@@ -199,7 +262,7 @@ async def _list_provider_models(
     base_url: str,
     api_key: str,
     disable_proxy: bool = False,
-    strict_public: bool = False,
+    allow_local: bool = False,
 ) -> LLMModelsResponse:
     """Best-effort live model discovery with a safe editable fallback."""
     fallback = LLMModelsResponse(
@@ -221,29 +284,33 @@ async def _list_provider_models(
     if provider.name == "ollama" and not base_url.rstrip("/").endswith("/v1"):
         base_url = f"{base_url.rstrip('/')}/v1"
 
+    try:
+        base_url = _validate_model_base_url(base_url, allow_local=allow_local)
+    except ValueError:
+        fallback.warning_code = "model_list_unavailable"
+        return fallback
+
     headers = {"Accept": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     # Match chat’s direct transport and retain custom certificate authorities.
-    client_options: dict[str, Any] = {"timeout": 12.0, "follow_redirects": False}
-    if disable_proxy:
-        client_options["transport"] = httpx.AsyncHTTPTransport(proxy=None, trust_env=True)
+    direct = disable_proxy or not proxy_applies(base_url)
     try:
-        if strict_public:
-            from src.providers.endpoint_guard import proxy_applies, public_only_async_client
-
-            client = (
-                httpx.AsyncClient(**client_options)
-                if proxy_applies(base_url)
-                else public_only_async_client(**client_options)
+        if direct and not allow_local:
+            client = public_only_async_client(timeout=12.0, follow_redirects=False)
+        elif direct:
+            client = httpx.AsyncClient(
+                transport=httpx.AsyncHTTPTransport(proxy=None, trust_env=True),
+                timeout=12.0,
+                follow_redirects=False,
             )
         else:
-            client = httpx.AsyncClient(**client_options)
+            client = httpx.AsyncClient(timeout=12.0, follow_redirects=False)
         async with client:
             response = await client.get(_model_list_url(base_url), headers=headers)
             response.raise_for_status()
             models = _extract_model_ids(response.json())
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         fallback.warning_code = "model_list_unavailable"
         return fallback
 

@@ -66,7 +66,14 @@ _CALENDAR = re.compile(
     re.IGNORECASE,
 )
 _LOCAL_DATE = re.compile(r"(?<![\d$€£¥￥+−-])(\d{4})年(?:(\d{1,2})月(?:(\d{1,2})[日号])?)?")
-_DATE_CONTEXT = re.compile(r"(?:\b(?:in|during|since|until|from|through|as of|year|date)|\ufffc)[^\S\n]+$", re.I)
+_DATE_CONTEXT = re.compile(
+    r"(?:\b(?:in|during|since|until|from|through|as of|year|date|FY|H[12]|1H|2H|Q[1-4])"
+    r"(?:[^\S\n]+(?:H[12]|1H|2H|Q[1-4]|FY))?|\ufffc)[^\S\n]+$", re.I,
+)
+_HEADING_LINE = re.compile(r"[ \t]*#{1,6}[ \t]+")
+_YEAR_FOLLOW = re.compile(
+    r"[^\S\n]+(?:outlook|annual|fiscal|full[- ]year|half[- ]year|year|H[12]|Q[1-4])\b", re.I,
+)
 _YEAR = re.compile(r"(?:19|20)\d{2}(?:\d{4})?")
 _FILING_FORM = re.compile(r"(?<![A-Za-z0-9])Form[ -]+\d{1,3}(?:-[A-Z]{1,3})?(?![A-Za-z0-9]|\.\d)", re.I)
 _MATURITY = re.compile(r"(?<![A-Za-z0-9.])\d+(?:[Yy](?![A-Za-z0-9])|年期)")
@@ -158,7 +165,12 @@ def _displayed_figures(text: str) -> Iterator[_Figure]:
     shaped = _shape_text(text)
     for match in _REPORT_NUMBER.finditer(shaped):
         raw = match["number"]
-        if _YEAR.fullmatch(raw) and match[0] == raw and _DATE_CONTEXT.search(shaped[:match.start()]):
+        line_start = shaped.rfind("\n", 0, match.start()) + 1
+        if _YEAR.fullmatch(raw) and match[0] == raw and (
+            _DATE_CONTEXT.search(shaped[:match.start()])
+            or _HEADING_LINE.match(shaped, line_start)
+            or _YEAR_FOLLOW.match(shaped, match.end())
+        ):
             if len(raw) == 4 or _valid_date(int(raw[:4]), int(raw[4:6]), int(raw[6:])):
                 continue
         try:
@@ -241,7 +253,7 @@ def _matches_display(displayed: _Figure, observed: Decimal, unit: str | None) ->
                 or shown == "yen_yuan" and unit in {"jpy", "cny", "cnh"}
             ):
                 return False
-        return number.is_signed() == observed.is_signed() and abs(observed - number) <= tolerance
+        return (number == 0 or number.is_signed() == observed.is_signed()) and abs(observed - number) <= tolerance
     except DecimalException:
         return False
 

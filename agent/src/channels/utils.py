@@ -106,6 +106,26 @@ def safe_filename(name: str) -> str:
     return "_" if sanitized in {".", ".."} else sanitized
 
 
+_TRUE_STRINGS = frozenset({"1", "true", "yes", "on"})
+_FALSE_STRINGS = frozenset({"", "0", "false", "no", "off"})
+
+
+def parse_bool(value: Any, default: bool = False) -> bool:
+    """Parse a config boolean, treating string ``"false"``/``"0"`` as False."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in _TRUE_STRINGS:
+            return True
+        if lowered in _FALSE_STRINGS:
+            return False
+        return default
+    if value is None:
+        return default
+    return bool(value)
+
+
 def send_imap_id(client: Any) -> None:
     """Send a best-effort RFC 2971 IMAP ``ID`` command; never raises.
 
@@ -196,15 +216,14 @@ def _is_allowed_loopback_target(
     addrs: list[ipaddress.IPv4Address | ipaddress.IPv6Address],
 ) -> bool:
     """Check that *hostname* is a literal loopback host and every addr is loopback."""
-    if hostname.lower() not in ("localhost", "localhost."):
-        # Check for literal "127.x.y.z" or "[::1]"
-        is_loopback_literal = False
-        for addr in addrs:
-            if addr.is_loopback:
-                is_loopback_literal = True
-            else:
-                return False
-        return is_loopback_literal
+    host = hostname.lower()
+    if host not in ("localhost", "localhost."):
+        try:
+            literal = ipaddress.ip_address(host.strip("[]"))
+        except ValueError:
+            return False
+        if not literal.is_loopback:
+            return False
     return all(addr.is_loopback for addr in addrs) if addrs else False
 
 

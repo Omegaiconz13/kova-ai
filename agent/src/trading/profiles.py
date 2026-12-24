@@ -108,6 +108,8 @@ def load_selected_profile_id() -> str:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return DEFAULT_PROFILE_ID
+    if not isinstance(payload, dict):
+        return DEFAULT_PROFILE_ID
     selected = str(payload.get("selected_profile") or DEFAULT_PROFILE_ID).strip().lower()
     return selected or DEFAULT_PROFILE_ID
 

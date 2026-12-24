@@ -553,21 +553,31 @@ class _TwsPool:
         module = _require_ib_async()
         ib = module.IB()
         unique_id = self._new_client_id(config.client_id)
-        try:
-            ib.connect(
-                config.host,
-                config.port,
-                clientId=unique_id,
-                timeout=config.timeout,
-                readonly=config.readonly,
-                account=config.account or "",
-            )
-        except TypeError:
-            ib.connect(config.host, config.port, clientId=unique_id, timeout=config.timeout)
-        except Exception as exc:
-            raise IBKRConnectionError(
-                f"Could not connect to TWS / IB Gateway at {config.host}:{config.port}: {exc}"
-            ) from exc
+        connect_kwargs: dict[str, Any] = {
+            "clientId": unique_id,
+            "timeout": config.timeout,
+            "readonly": config.readonly,
+            "account": config.account or "",
+        }
+        while True:
+            try:
+                ib.connect(config.host, config.port, **connect_kwargs)
+                break
+            except TypeError:
+                if "account" in connect_kwargs:
+                    connect_kwargs.pop("account")
+                    continue
+                if "readonly" in connect_kwargs:
+                    connect_kwargs.pop("readonly")
+                    continue
+                raise IBKRConnectionError(
+                    f"Could not connect to TWS / IB Gateway at {config.host}:{config.port}: "
+                    "connect() rejected the supported arguments"
+                ) from None
+            except Exception as exc:
+                raise IBKRConnectionError(
+                    f"Could not connect to TWS / IB Gateway at {config.host}:{config.port}: {exc}"
+                ) from exc
         self._local.ib = ib
         self._local.refcount = 1
         return ib

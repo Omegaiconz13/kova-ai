@@ -137,6 +137,7 @@ include = ["src*", "backtest*", "cli*", "evals.harness", "vibe_trading*"]
     "shadow_account/assets/*.ttf",
     "shadow_account/assets/*.txt",
     "shadow_account/assets/*.md",
+    "vault/data/*.json.gz",
 ]
 "evals.harness" = ["README.md", "cases/**/*.json"]
 "backtest" = ["*.py", "loaders/*.json"]

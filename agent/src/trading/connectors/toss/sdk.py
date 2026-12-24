@@ -188,10 +188,14 @@ def check_status(config: TossConfig | None = None) -> dict[str, Any]:
         return report
 
     try:
-        get_account_snapshot(cfg)
+        snapshot = get_account_snapshot(cfg)
     except (TossConfigError, TossAPIError) as exc:
         report["status"] = "error"
         report["error"] = str(exc)
+        return report
+    if snapshot.get("status") != "ok":
+        report["status"] = "error"
+        report["error"] = str(snapshot.get("error") or "Toss read probe failed")
         return report
 
     report["account"] = {"profile": cfg.profile, "account_seq": cfg.account_seq}
@@ -209,9 +213,18 @@ def get_account_snapshot(config: TossConfig | None = None) -> dict[str, Any]:
     currency the caller wants.
     """
     cfg = config or load_config()
-    payload = _get(cfg, "/api/v1/holdings", authed=True, account_scoped=True)
+    try:
+        payload = _get(cfg, "/api/v1/holdings", authed=True, account_scoped=True)
+    except TossAPIError as exc:
+        return {"status": "error", "error": str(exc), "profile": cfg.profile, "paper_guard": PAPER_GUARD}
     result = _unwrap(payload)
-    result = result if isinstance(result, Mapping) else {}
+    if not isinstance(result, Mapping):
+        return {
+            "status": "error",
+            "error": "Toss returned no holdings summary",
+            "profile": cfg.profile,
+            "paper_guard": PAPER_GUARD,
+        }
     return {
         "status": "ok",
         "profile": cfg.profile,
@@ -528,7 +541,7 @@ def _get(
     if response.status_code >= 400:
         raise TossAPIError(f"Toss API returned HTTP {response.status_code}: {_error_message(response)}")
     if not response.content:
-        return None
+        raise TossAPIError("Toss API returned an empty response.")
     try:
         return response.json()
     except ValueError as exc:

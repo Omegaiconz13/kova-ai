@@ -24,8 +24,13 @@ from src.api.session_http import (
     session_service,
 )
 from src.session.input_rules import MAX_MESSAGE_CHARS
-from src.session.pending_inputs import PendingInputLimitError
+from src.session.pending_inputs import (
+    PENDING_INPUT_CORRUPT_DETAIL,
+    PendingInputCorruptError,
+    PendingInputLimitError,
+)
 from src.session.models import SessionBusyError
+from src.session.store import SessionDeleteError
 
 
 logger = logging.getLogger(__name__)
@@ -192,6 +197,8 @@ def register_session_submissions(app: FastAPI, host) -> None:
                 include_shell_tools=host._shell_tools_enabled_for_request(http_request, policy=svc.policy),
                 queue_if_busy=True,
             )
+        except PendingInputCorruptError as exc:
+            raise HTTPException(status_code=409, detail=PENDING_INPUT_CORRUPT_DETAIL) from exc
         except (SessionBusyError, PendingInputLimitError) as exc:
             # Must precede ValueError-style handling and stay distinct from 404:
             # the session exists, it is shutting down or its queue is full.
@@ -235,7 +242,7 @@ def register_session_actions(app: FastAPI, host) -> None:
     async def fork_session(session_id: str, request: ForkSessionRequest):
         """Create an independent conversation copied through one turn."""
         host._validate_path_param(session_id, "session_id")
-        svc = session_service(host)
+        svc, _ = existing_session(host, session_id)
         try:
             session = svc.fork_session(
                 session_id, request.turn_id, title=request.title.strip()
@@ -243,6 +250,8 @@ def register_session_actions(app: FastAPI, host) -> None:
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
+            if "not completed" in str(exc):
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return SessionResponse.model_validate(session)
 
@@ -255,6 +264,8 @@ def register_session_actions(app: FastAPI, host) -> None:
             deleted = svc.delete_session(session_id)
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except SessionDeleteError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
         if not deleted:
             raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
         _get_goal_store().delete_session_goals(session_id)
@@ -278,6 +289,8 @@ def register_session_actions(app: FastAPI, host) -> None:
         svc, _ = existing_session(host, session_id)
         try:
             svc.set_project(session_id, request.project_id)
+        except PendingInputCorruptError as exc:
+            raise HTTPException(status_code=409, detail=PENDING_INPUT_CORRUPT_DETAIL) from exc
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
@@ -344,7 +357,7 @@ def register_session_actions(app: FastAPI, host) -> None:
         host._validate_path_param(session_id, "session_id")
         svc, session = existing_session(host, session_id)
 
-        messages = svc.get_messages(session_id, limit=6)
+        messages = svc.get_messages(session_id, limit=None)[:6]
         first_user = next(
             (m for m in messages if m.role == "user" and (m.content or "").strip()), None
         )
@@ -414,6 +427,8 @@ def register_session_actions(app: FastAPI, host) -> None:
         svc = session_service(host)
         try:
             return await svc.compact_session(session_id, request.focus if request else "")
+        except PendingInputCorruptError as exc:
+            raise HTTPException(status_code=409, detail=PENDING_INPUT_CORRUPT_DETAIL) from exc
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
@@ -427,7 +442,10 @@ def register_session_actions(app: FastAPI, host) -> None:
         host._validate_path_param(session_id, "session_id")
         host._validate_path_param(input_id, "input_id")
         svc, _ = existing_session(host, session_id)
-        removed = svc.discard_pending_input(session_id, input_id)
+        try:
+            removed = svc.discard_pending_input(session_id, input_id)
+        except PendingInputCorruptError as exc:
+            raise HTTPException(status_code=409, detail=PENDING_INPUT_CORRUPT_DETAIL) from exc
         if removed is None:
             raise HTTPException(
                 status_code=404,
@@ -454,10 +472,14 @@ def register_session_actions(app: FastAPI, host) -> None:
     async def cancel_session(session_id: str):
         """Cancel the in-flight agent loop for this session."""
         host._validate_path_param(session_id, "session_id")
-        svc = session_service(host)
+        svc, _ = existing_session(host, session_id)
         cancelled = svc.cancel_current(session_id)
         # A stop keeps the messages queued behind it; say which are waiting.
-        pending = svc.list_pending_inputs(session_id)
+        try:
+            pending = svc.list_pending_inputs(session_id)
+        except PendingInputCorruptError:
+            logger.warning("Pending inputs for session %s were corrupt after cancel", session_id)
+            pending = []
         body: Dict[str, Any] = {"status": "cancelled" if cancelled else "no_active_loop"}
         if pending:
             body["pending_inputs"] = pending

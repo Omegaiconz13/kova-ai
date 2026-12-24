@@ -136,3 +136,13 @@ def test_bare_ticker_finds_its_only_listing(store: MemoryStore) -> None:
     assert get_thesis(store, "aapl").symbol == "AAPL.US"
     (store.theses_dir / "AAPL.MX.md").write_text("---\nsymbol: AAPL.MX\nopened_at: 2026-01-02\n---\n\nx\n", encoding="utf-8")
     assert get_thesis(store, "AAPL") is None
+
+
+def test_user_edit_takes_ownership_of_an_agent_thesis(store: MemoryStore) -> None:
+    save_thesis(store, "AAPL", "agent reason", "agent invalidation", fetch=_fetcher(_series()))
+    updated = save_thesis(
+        store, "AAPL", "user reason", "user invalidation", source="user", fetch=_fetcher({})
+    )
+    assert updated.source == "user" and updated.user_owned
+    with pytest.raises(MemoryRefused):
+        save_thesis(store, "AAPL", "agent reason", "i", fetch=_fetcher({}))

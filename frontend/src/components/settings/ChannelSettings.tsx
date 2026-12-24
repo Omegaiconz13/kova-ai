@@ -89,14 +89,22 @@ export function ChannelSettings() {
       api.getChannelStatus(),
       api.getChannelsConfig(),
     ]);
-    if (statusResult.status === "fulfilled") setChannelStatus(statusResult.value);
+    if (statusResult.status === "fulfilled") {
+      setChannelStatus(statusResult.value);
+    } else {
+      const message = statusResult.reason instanceof Error
+        ? statusResult.reason.message
+        : t("settings.unknownError", { defaultValue: "Unknown error" });
+      toast.error(`${t("settings.channels.refreshFailed")}: ${message}`);
+    }
     if (configResult.status === "fulfilled") {
       setChannelsConfig(configResult.value);
       setConfigFailed(false);
     } else {
+      setChannelsConfig(null);
       setConfigFailed(true);
     }
-  }, []);
+  }, [t]);
 
   const refreshChannelStatus = async () => {
     setChannelRefreshing(true);

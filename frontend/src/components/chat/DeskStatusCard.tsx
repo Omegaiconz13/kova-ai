@@ -229,7 +229,7 @@ export const DeskStatusCard = memo(function DeskStatusCard({ status: originalSta
     setResuming(true);
     setResumeError("");
     try {
-      const run = await api.retryDeskRun(encodeURIComponent(status.runId), reuse);
+      const run = await api.retryDeskRun(status.runId, reuse);
       try { localStorage.setItem(continuationKey, run.id); } catch { /* Storage may be unavailable. */ }
       setContinued(continuedRun(status, run.id));
     } catch (error) {

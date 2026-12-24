@@ -29,6 +29,15 @@ class PendingInputLimitError(RuntimeError):
     """Raised when a session already holds :data:`MAX_PENDING_INPUTS` inputs."""
 
 
+class PendingInputCorruptError(OSError):
+    """Raised when a session's pending-input file cannot be decoded."""
+
+
+PENDING_INPUT_CORRUPT_DETAIL = (
+    "Queued messages were damaged and moved aside; retry the request to start a fresh queue."
+)
+
+
 @dataclass(frozen=True)
 class PendingInput:
     """Store a queued input, its request entitlement and the claim sequence used for recovery."""
@@ -309,17 +318,49 @@ class PendingInputQueue:
     def _read(self, session_id: str) -> List[PendingInput]:
         path = self._path_for(session_id)
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return []
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        except UnicodeDecodeError as exc:
+            self._quarantine(path)
             logger.warning("Could not read pending inputs %s (%s)", path, type(exc).__name__)
-            return []
+            raise PendingInputCorruptError(f"Could not read pending inputs {path}") from exc
+        except OSError as exc:
+            logger.warning("Could not read pending inputs %s (%s)", path, type(exc).__name__)
+            raise
+        try:
+            record = json.loads(text)
+        except json.JSONDecodeError as exc:
+            self._quarantine(path)
+            logger.warning("Could not read pending inputs %s (%s)", path, type(exc).__name__)
+            raise PendingInputCorruptError(f"Could not read pending inputs {path}") from exc
         raw = record.get("inputs") if isinstance(record, dict) else None
         if not isinstance(raw, list):
-            return []
-        parsed = [PendingInput.from_dict(entry) for entry in raw if isinstance(entry, dict)]
+            self._quarantine(path)
+            logger.warning("Could not read pending inputs %s (invalid shape)", path)
+            raise PendingInputCorruptError(f"Could not read pending inputs {path}")
+        parsed = [
+            PendingInput.from_dict(entry) if isinstance(entry, dict) else None
+            for entry in raw
+        ]
+        if any(item is None for item in parsed):
+            self._quarantine(path)
+            logger.warning("Could not read pending inputs %s (invalid entry)", path)
+            raise PendingInputCorruptError(f"Could not read pending inputs {path}")
         return [item for item in parsed if item is not None]
+
+    @staticmethod
+    def _quarantine(path: Path) -> None:
+        """Move an unreadable queue file aside so a later write cannot overwrite it."""
+        candidate = path.with_name(f"{path.name}.corrupt")
+        index = 1
+        while candidate.exists():
+            candidate = path.with_name(f"{path.name}.corrupt.{index}")
+            index += 1
+        try:
+            path.replace(candidate)
+        except OSError as exc:
+            logger.warning("Could not quarantine pending inputs %s: %s", path, exc)
 
     def _write(self, session_id: str, items: List[PendingInput]) -> None:
         path = self._path_for(session_id)

@@ -449,7 +449,10 @@ export function Layout() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -8 }}
             transition={{ duration: 0.16, ease: SIDEBAR_TRANSITION.ease }}
-            className="fixed inset-y-0 start-[60px] z-40 flex w-[min(18rem,calc(100vw-3.75rem))] flex-col overflow-auto border-e border-border bg-card shadow-xl"
+            className={cn(
+              "fixed inset-y-0 start-[60px] z-40 flex w-[min(18rem,calc(100vw-3.75rem))] flex-col overflow-auto border-e border-border bg-card shadow-xl",
+              navMode === "pinned" && "md:start-[260px]",
+            )}
           >
             {sessionsBody}
           </motion.div>

@@ -682,24 +682,39 @@ class DingTalkChannel(BaseChannel):
         """Send a message through DingTalk."""
         token = await self._get_access_token()
         if not token:
-            return
+            raise RuntimeError("DingTalk access token unavailable")
 
-        if msg.content and msg.content.strip():
-            await self._send_markdown_text(token, msg.chat_id, msg.content.strip())
+        # ChannelManager retries the same OutboundMessage after a transport
+        # error. Track which parts already landed so a retry after a media
+        # failure does not duplicate the text that was sent before it.
+        delivery = msg.metadata.setdefault("_dingtalk_delivery", {})
+        sent_media: list[int] = delivery.setdefault("media_sent", [])
 
-        for media_ref in msg.media or []:
+        if msg.content and msg.content.strip() and not delivery.get("text_sent"):
+            ok = await self._send_markdown_text(token, msg.chat_id, msg.content.strip())
+            if not ok:
+                raise RuntimeError("DingTalk text send failed")
+            delivery["text_sent"] = True
+
+        for index, media_ref in enumerate(msg.media or []):
+            if index in sent_media:
+                continue
             ok = await self._send_media_ref(token, msg.chat_id, media_ref)
             if ok:
+                sent_media.append(index)
                 continue
             self.logger.error("media send failed for %s", media_ref)
             # Send visible fallback so failures are observable by the user.
             upload_type = dingtalk_media.guess_upload_type(media_ref)
             filename = dingtalk_media.guess_filename(media_ref, upload_type)
-            await self._send_markdown_text(
+            fallback_ok = await self._send_markdown_text(
                 token,
                 msg.chat_id,
                 f"[Attachment send failed: {filename}]",
             )
+            if not fallback_ok:
+                raise RuntimeError("DingTalk attachment fallback send failed")
+            sent_media.append(index)
 
     async def _on_message(
         self,
@@ -780,19 +795,59 @@ class DingTalkChannel(BaseChannel):
                 self.logger.error("download URL not found in response: %s", result)
                 return None
 
-            # Step 2: Download the file content
-            file_resp = await self._http.get(download_url, follow_redirects=True)
-            if file_resp.status_code != 200:
-                self.logger.error("file download failed: status=%s", file_resp.status_code)
+            # Step 2: Download the file content. Validate the URL and every
+            # redirect hop, and cap the response size before writing it.
+            ok, err = validate_url_target(download_url)
+            if not ok:
+                self.logger.warning("file download URL blocked: %s", err)
                 return None
 
-            # Save to media directory (accessible under workspace). filename
-            # comes straight from the inbound payload, so it must be
-            # sanitized the same way every other adapter sanitizes remote
-            # filenames before joining it: an unsanitized "../../etc/x" (or
-            # an absolute path, which Path.__truediv__ would substitute for
-            # the whole intended path) would write outside download_dir.
-            download_dir = get_media_dir("dingtalk") / sender_id
+            current_url = download_url
+            file_resp = None
+            for _ in range(DINGTALK_MAX_REMOTE_MEDIA_REDIRECTS + 1):
+                file_resp = await self._http.get(current_url, follow_redirects=False)
+                final_url = str(getattr(file_resp, "url", current_url) or current_url)
+                final_ok, final_err = validate_resolved_url(final_url)
+                if not final_ok:
+                    self.logger.warning(
+                        "file download redirect blocked final=%s reason=%s",
+                        final_url,
+                        final_err,
+                    )
+                    return None
+                if 300 <= file_resp.status_code < 400:
+                    headers = getattr(file_resp, "headers", None) or {}
+                    next_url = self._next_remote_media_url(
+                        final_url, headers.get("location")
+                    )
+                    if not next_url:
+                        return None
+                    current_url = next_url
+                    continue
+                break
+            else:
+                self.logger.warning("file download exceeded redirect limit")
+                return None
+
+            if file_resp is None or file_resp.status_code != 200:
+                self.logger.error(
+                    "file download failed: status=%s",
+                    getattr(file_resp, "status_code", None),
+                )
+                return None
+            if len(file_resp.content) > DINGTALK_MAX_REMOTE_MEDIA_BYTES:
+                self.logger.warning(
+                    "file download too large: bytes=%s max=%s",
+                    len(file_resp.content),
+                    DINGTALK_MAX_REMOTE_MEDIA_BYTES,
+                )
+                return None
+
+            # Save to media directory (accessible under workspace). Both the
+            # sender id and filename come from the inbound payload, so both
+            # must be sanitized before joining them onto the media root.
+            sender_dir = safe_filename(str(sender_id or "")) or "unknown"
+            download_dir = get_media_dir("dingtalk") / sender_dir
             download_dir.mkdir(parents=True, exist_ok=True)
             safe_name = safe_filename(filename)
             stem, ext = os.path.splitext(safe_name)

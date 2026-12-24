@@ -18,6 +18,7 @@ import {
   niceStrikeStep,
   pctToFraction,
   parsePositiveGrid,
+  payoffLabelErrors,
   roundToNiceStrike,
   volatilitySurfaceIssue,
   STRATEGY_PRESETS,
@@ -384,6 +385,25 @@ it("includes stock units and keeps pre-upgrade drafts options-only", () => {
   const { underlying_qty: _, ...oldDraft } = DEFAULT_PARAMS;
   expect(buildPayoffRequest(legs, oldDraft)?.underlying_qty).toBe(0);
   expect(buildPayoffRequest(legs, { ...DEFAULT_PARAMS, underlying_qty: Number.NaN })).toBeNull();
+});
+
+describe("payoffLabelErrors", () => {
+  const legs: OptionLeg[] = [{ option_type: "call", strike: 100, qty: 1 }];
+
+  it("accepts trimmed, case-insensitively distinct labels", () => {
+    expect(payoffLabelErrors(" Current ", [
+      { label: "Strategy 1", legs },
+      { label: "Strategy 2", legs },
+    ])).toEqual({ current: null, alternatives: [null, null] });
+  });
+
+  it("flags blank labels and case-insensitive duplicates", () => {
+    expect(payoffLabelErrors("   ", [])).toEqual({ current: "empty", alternatives: [] });
+    expect(payoffLabelErrors("Current", [
+      { label: " current ", legs },
+      { label: "", legs },
+    ])).toEqual({ current: "duplicate", alternatives: ["duplicate", "empty"] });
+  });
 });
 
 it("passes exact expiry prices through without financial calculations", () => {

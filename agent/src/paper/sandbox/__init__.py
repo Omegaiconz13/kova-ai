@@ -10,9 +10,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Literal
+from typing import Callable, Literal
 
-__all__ = ["run_strategy"]
+__all__ = ["launch_strategy_process", "run_strategy"]
 
 _AGENT = Path(__file__).resolve().parents[3]
 _CHILD = Path(__file__).with_name("_child.py").resolve()
@@ -106,6 +106,55 @@ def _run(argv, *, cwd, env, timeout):
         return subprocess.CompletedProcess(argv, child.returncode, stdout, stderr)
 
 
+def _prepare_launch(
+    root: Path,
+    snapshot: Path,
+    entry: Path,
+    command: str,
+    timeout: float,
+) -> tuple[list[str], dict[str, str]]:
+    private = root / "private"
+    private.mkdir(mode=0o700)
+    witness = root / "witness"
+    witness.write_bytes(b"paper sandbox probe")
+    witness.chmod(0o600)
+    env = _environment()
+    info = _run([command, *_PYTHON, "-c", _INSPECT_PYTHON], cwd=root, env=env, timeout=timeout)
+    info.check_returncode()
+    executable, paths, user_base, user_site = json.loads(info.stdout)
+    env.update(HOME=str(private), TMPDIR=str(private))
+    if user_base:
+        env["PYTHONUSERBASE"] = user_base
+    if os.name == "nt":
+        env.update(USERPROFILE=str(private), TMP=str(private), TEMP=str(private))
+    read = {_CHILD, *(_AGENT / "src", _AGENT / "backtest"),
+            *(Path(path).resolve() for path in (*_SYSTEM_READ.get(sys.platform, ()), *paths))}
+    if user_site:
+        read.add(Path(user_site).resolve())
+    spec = {
+        "agent": str(_AGENT),
+        "read": sorted(map(str, read)),
+        "write": [str(snapshot), str(private)],
+        "witness": str(witness),
+    }
+    sandbox_prefix = []
+    backend = "linux" if sys.platform == "linux" else "none"
+    if sys.platform == "darwin" and os.path.isfile(_SEATBELT):
+        prefix = [_SEATBELT, "-p", _seatbelt(spec, command, executable)]
+        probe = _run([*prefix, command, *_PYTHON, "-c", "pass"], cwd=snapshot, env=env, timeout=timeout)
+        probe.check_returncode()
+        sandbox_prefix, backend = prefix, "seatbelt"
+    bootstrap: list[str] = []
+    if os.name != "nt":
+        # Windows has no resource limits; avoid importing the runner (and its
+        # rich dependency) in the minimal Windows background-lifecycle env.
+        from src.core.runner import _rlimit_bootstrap_argv
+
+        bootstrap = _rlimit_bootstrap_argv() or []
+    argv = [*sandbox_prefix, command, *_PYTHON, *bootstrap, str(_CHILD), backend, json.dumps(spec), str(entry)]
+    return argv, env
+
+
 def run_strategy(
     snapshot_dir: str | os.PathLike[str],
     interpreter: str | os.PathLike[str],
@@ -137,8 +186,6 @@ def run_strategy(
     """
     # The backtest and paper share the resource limits, not the backtest's HOME
     # symlinks or environment. Keep the application's imports out of the child bootstrap.
-    from src.core.runner import _rlimit_bootstrap_argv
-
     snapshot = Path(snapshot_dir).resolve(strict=True)
     entry = (snapshot / script).resolve(strict=True)
     source = (_AGENT / "src", _AGENT / "backtest")
@@ -149,46 +196,11 @@ def run_strategy(
         raise FileNotFoundError(interpreter)
     # Keep the lexical executable path so a venv symlink still loads pyvenv.cfg.
     command = os.path.abspath(command)
-    env = _environment()
 
     with tempfile.TemporaryDirectory(prefix="vibe-paper-") as state:
         root = Path(state).resolve()
-        private = root / "private"
-        private.mkdir(mode=0o700)
-        witness = root / "witness"
-        witness.write_bytes(b"paper sandbox probe")
-        witness.chmod(0o600)
-        info = _run([command, *_PYTHON, "-c", _INSPECT_PYTHON], cwd=root, env=env, timeout=timeout)
-        info.check_returncode()
-        executable, paths, user_base, user_site = json.loads(info.stdout)
-        env.update(HOME=str(private), TMPDIR=str(private))
-        if user_base:
-            env["PYTHONUSERBASE"] = user_base
-        if os.name == "nt":
-            env.update(USERPROFILE=str(private), TMP=str(private), TEMP=str(private))
-        read = {_CHILD, *source, *(Path(path).resolve() for path in (*_SYSTEM_READ.get(sys.platform, ()), *paths))}
-        if user_site:
-            read.add(Path(user_site).resolve())
-        spec = {
-            "agent": str(_AGENT),
-            "read": sorted(map(str, read)),
-            "write": [str(snapshot), str(private)],
-            "witness": str(witness),
-        }
-
-        sandbox_prefix = []
-        backend = "linux" if sys.platform == "linux" else "none"
-        if sys.platform == "darwin" and os.path.isfile(_SEATBELT):
-            prefix = [_SEATBELT, "-p", _seatbelt(spec, command, executable)]
-            probe = _run([*prefix, command, *_PYTHON, "-c", "pass"], cwd=snapshot, env=env, timeout=timeout)
-            probe.check_returncode()
-            sandbox_prefix, backend = prefix, "seatbelt"
-
-        bootstrap = _rlimit_bootstrap_argv() or []
-        result = _run(
-            [*sandbox_prefix, command, *_PYTHON, *bootstrap, str(_CHILD), backend, json.dumps(spec), str(entry)],
-            cwd=snapshot, env=env, timeout=timeout,
-        )
+        argv, env = _prepare_launch(root, snapshot, entry, command, timeout)
+        result = _run(argv, cwd=snapshot, env=env, timeout=timeout)
         result.check_returncode()
         status, _, protocol = result.stdout.partition(b"\n")
         if status == b"isolated":
@@ -196,3 +208,59 @@ def run_strategy(
         if status == b"none":
             return protocol, "none"
         raise RuntimeError("Paper strategy launcher produced no isolation status")
+
+
+def launch_strategy_process(
+    script: str | os.PathLike[str],
+    *,
+    interpreter: str | os.PathLike[str] | None = None,
+    timeout: float = 120.0,
+) -> tuple[subprocess.Popen, Callable[[], None]]:
+    """Start a long-lived strategy child under the native sandbox.
+
+    The child speaks a private protocol on stdin/stdout; stdout begins with
+    the launcher's isolation status line. The caller must reap the process
+    and then call the returned cleanup callback.
+
+    Args:
+        script: Absolute script path or path relative to the paper source trees.
+        interpreter: Trusted Python executable or executable name on PATH.
+        timeout: Maximum seconds for launcher discovery before the child starts.
+
+    Returns:
+        The running child process and a callback that removes its private state.
+
+    Raises:
+        ValueError: The script is outside the permitted source trees.
+        OSError: An executable, directory or script could not be opened.
+        subprocess.TimeoutExpired: Launcher discovery exceeded its timeout.
+        subprocess.CalledProcessError: Launcher discovery failed.
+    """
+    command = shutil.which(sys.executable if interpreter is None else interpreter)
+    if command is None:
+        raise FileNotFoundError(interpreter or sys.executable)
+    command = os.path.abspath(command)
+    entry = Path(script).resolve(strict=True)
+    source = (_AGENT / "src", _AGENT / "backtest")
+    if not any(entry.is_relative_to(path) for path in source):
+        raise ValueError("Strategy script is outside the paper source trees")
+    state = tempfile.mkdtemp(prefix="vibe-paper-")
+    try:
+        root = Path(state).resolve()
+        snapshot = root / "snapshot"
+        snapshot.mkdir(mode=0o700)
+        argv, env = _prepare_launch(root, snapshot, entry, command, timeout)
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        process = subprocess.Popen(
+            argv, cwd=snapshot, env=env, start_new_session=True, creationflags=flags,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+    except BaseException:
+        shutil.rmtree(state, ignore_errors=True)
+        raise
+
+    def cleanup() -> None:
+        shutil.rmtree(state, ignore_errors=True)
+
+    return process, cleanup

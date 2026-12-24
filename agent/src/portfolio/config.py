@@ -141,6 +141,19 @@ def source_catalog(
     return rows
 
 
+def _parse_order(raw: dict[str, Any], index: int) -> int:
+    """Validate an optional source order, rejecting explicit nulls."""
+    value = raw.get("order", index)
+    if isinstance(value, bool) or value is None:
+        raise ValueError("portfolio source order must be an integer")
+    if isinstance(value, float) and not value.is_integer():
+        raise ValueError("portfolio source order must be an integer")
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("portfolio source order must be an integer") from None
+
+
 def parse_settings(
     payload: dict[str, Any],
     connection_store: ConnectionStore | None = None,
@@ -202,7 +215,7 @@ def parse_settings(
                 raise ValueError("portfolio source labels must contain 1 to 80 printable characters")
             seen_ids.add(connection_id)
             sources.append(PortfolioSource(connection_id, label, bool(raw.get("enabled", True)),
-                                           int(raw.get("order", index)), False, "extraetf"))
+                                           _parse_order(raw, index), False, "extraetf"))
             continue
         legacy_profile_id = str(raw.get("profile_id") or "").strip().lower()
         if legacy_profile_id:
@@ -228,7 +241,7 @@ def parse_settings(
                 connection_id=connection_id,
                 label=label,
                 enabled=bool(raw.get("enabled", True)),
-                order=int(raw.get("order", index)),
+                order=_parse_order(raw, index),
                 include_cash=bool(raw.get("include_cash", True)),
             )
         )

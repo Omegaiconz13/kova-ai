@@ -445,6 +445,7 @@ class ManifestDiff:
             differs — the direct answer to "which skill's content changed".
         tools_added: Tool names present in ``b`` but not ``a``.
         tools_removed: Tool names present in ``a`` but not ``b``.
+        tools_hash_changed: Whether ``tools.tools_hash`` differs.
         package_version_changes: ``(package, old_version, new_version)``
             triples for every package whose recorded version differs
             (``None`` on either side means added/removed/not-installed).
@@ -462,6 +463,7 @@ class ManifestDiff:
     package_version_changes: tuple[tuple[str, Any, Any], ...]
     extra_changes: tuple[tuple[str, Any, Any], ...]
     manifest_hash_changed: bool
+    tools_hash_changed: bool = False
 
     @property
     def unchanged(self) -> bool:
@@ -473,8 +475,10 @@ class ManifestDiff:
             or self.skills_changed
             or self.tools_added
             or self.tools_removed
+            or self.tools_hash_changed
             or self.package_version_changes
             or self.extra_changes
+            or self.manifest_hash_changed
         )
 
 
@@ -531,6 +535,7 @@ def diff_manifests(a: RunManifest, b: RunManifest) -> ManifestDiff:
         package_version_changes=pv_changes,
         extra_changes=extra_changes,
         manifest_hash_changed=a.manifest_hash != b.manifest_hash,
+        tools_hash_changed=a.tools.tools_hash != b.tools.tools_hash,
     )
 
 

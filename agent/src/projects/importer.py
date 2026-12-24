@@ -81,6 +81,7 @@ class ImportReport:
     unrooted_paths: list[str] = field(default_factory=list)
     conflicts: list[dict[str, Any]] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    complete: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON form.
@@ -241,7 +242,8 @@ class Importer:
         """Import everything new, under the root lock.
 
         Returns:
-            The report, also written to ``_import/report.json``.
+            The report, also written to ``_import/report.json`` with
+            ``complete: false`` when any step or record failed.
         """
         with locked(self.store.root / ".lock"):
             if self.map_path.exists():
@@ -254,6 +256,7 @@ class Importer:
                     self.report.errors.append(f"{step.__name__.lstrip('_')}: {type(exc).__name__}: {exc}")
                 self._save_map()
             self.report.unrooted_paths = sorted(set(self.report.unrooted_paths))
+            self.report.complete = not self.report.errors
             write_atomic(self.state_dir / "report.json",
                          json.dumps(self.report.to_dict(), ensure_ascii=False, indent=2) + "\n")
         return self.report

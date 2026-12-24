@@ -131,7 +131,7 @@ def test_list_llm_models_uses_unsaved_form_values(
 ) -> None:
     observed: dict[str, str] = {}
 
-    async def fake_list(provider, *, base_url: str, api_key: str, disable_proxy: bool):
+    async def fake_list(provider, *, base_url: str, api_key: str, disable_proxy: bool, allow_local: bool = False):
         del disable_proxy
         observed.update(provider=provider.name, base_url=base_url, api_key=api_key)
         return settings_routes.LLMModelsResponse(
@@ -178,7 +178,7 @@ def test_list_llm_models_does_not_send_saved_key_to_unsaved_endpoint(
     )
     observed: list[tuple[str, str]] = []
 
-    async def fake_list(provider, *, base_url: str, api_key: str, disable_proxy: bool):
+    async def fake_list(provider, *, base_url: str, api_key: str, disable_proxy: bool, allow_local: bool = False):
         del provider, disable_proxy
         observed.append((base_url, api_key))
         return settings_routes.LLMModelsResponse(
@@ -212,16 +212,21 @@ def test_model_discovery_direct_option_bypasses_environment_proxy(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     disable_proxy: str, expected_direct: bool, exported: bool,
 ) -> None:
-    if exported:
-        monkeypatch.setenv("VIBE_TRADING_DISABLE_HTTP_PROXY", disable_proxy)
-        (tmp_path / ".env").write_text("")
-    else:
-        monkeypatch.delenv("VIBE_TRADING_DISABLE_HTTP_PROXY", raising=False)
-        (tmp_path / ".env").write_text(f"VIBE_TRADING_DISABLE_HTTP_PROXY={disable_proxy}\n")
     provider_received = []
     proxy_received = []
     with _model_list_server({"data": [{"id": "direct-model"}]}, provider_received) as provider_url:
         with _model_list_server({"data": [{"id": "proxied-model"}]}, proxy_received) as proxy_url:
+            # A saved provider endpoint may legitimately be local; the test
+            # exercises proxy selection through the real validator.
+            if exported:
+                monkeypatch.setenv("VIBE_TRADING_DISABLE_HTTP_PROXY", disable_proxy)
+                (tmp_path / ".env").write_text(f"OPENROUTER_BASE_URL={provider_url}\n")
+            else:
+                monkeypatch.delenv("VIBE_TRADING_DISABLE_HTTP_PROXY", raising=False)
+                (tmp_path / ".env").write_text(
+                    f"OPENROUTER_BASE_URL={provider_url}\n"
+                    f"VIBE_TRADING_DISABLE_HTTP_PROXY={disable_proxy}\n"
+                )
             for name in ("HTTP_PROXY", "http_proxy"):
                 monkeypatch.setenv(name, proxy_url)
             for name in ("NO_PROXY", "no_proxy"):
@@ -1093,3 +1098,42 @@ def test_gildata_upgrade_and_feature_isolation(client, monkeypatch, tmp_path):
             assert '"ok": false' in GildataStockSelectionTool().execute(query="top stocks")
         assert vendor.call_count == before + (feature == "symbol_search")
     assert client.put(url, json={"gildata_features": ["*"]}).status_code == 422
+
+
+# KOVA-12 P1: local model providers remain selectable while caller-supplied
+# private endpoints for cloud providers stay rejected.
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["", "http://localhost:11434", "http://127.0.0.1:11434", "http://192.168.1.50:11434"],
+)
+def test_ollama_local_base_urls_can_be_saved(client: TestClient, base_url: str) -> None:
+    payload = _llm_update("ollama", "qwen2.5:32b", "")
+    payload["base_url"] = base_url
+
+    response = client.put("/settings/llm", json=payload)
+
+    assert response.status_code == 200, response.text
+
+
+def test_caller_supplied_private_url_rejected_for_cloud_provider(client: TestClient) -> None:
+    payload = _llm_update("openrouter", "deepseek/deepseek-v4-pro", "")
+    payload["base_url"] = "http://127.0.0.1:11434/v1"
+    payload["api_key"] = "sk-test"
+
+    response = client.put("/settings/llm", json=payload)
+
+    assert response.status_code == 400
+    assert "local or private" in response.json()["detail"]
+
+
+def test_saved_private_endpoint_allowed_for_provider(client: TestClient, tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("OPENROUTER_BASE_URL=http://127.0.0.1:11434/v1\n")
+    payload = _llm_update("openrouter", "deepseek/deepseek-v4-pro", "")
+    payload["base_url"] = "http://127.0.0.1:11434/v1"
+    payload["api_key"] = "sk-test"
+
+    response = client.put("/settings/llm", json=payload)
+
+    assert response.status_code == 200, response.text

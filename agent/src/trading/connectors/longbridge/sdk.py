@@ -443,8 +443,18 @@ def get_historical_bars(
 ) -> dict[str, Any]:
     """Fetch historical OHLCV candlesticks for ``symbol`` (``period`` canonical)."""
     cfg = config or build_config()
-    quote_ctx = _quote_context(cfg)
     clean = symbol.strip().upper()
+    token = period.strip()
+    if token not in _PERIOD_MAP or token in _UNSUPPORTED_PERIODS:
+        return {
+            "status": "error",
+            "error": (
+                f"unsupported period: {period!r}; supported: "
+                f"{sorted(set(_PERIOD_MAP) - _UNSUPPORTED_PERIODS)}"
+            ),
+            "symbol": clean,
+        }
+    quote_ctx = _quote_context(cfg)
     period_enum, adjust_enum = _candlestick_enums(period)
     bars = _call(quote_ctx, "candlesticks", clean, period_enum, int(limit), adjust_enum)
     return {
@@ -718,7 +728,7 @@ def _quote_context(cfg: LongbridgeConfig):
 
 
 #: Canonical period token → Longbridge ``Period`` attribute name.
-#: ``1H``/``4H``/``1D``/``1W`` alias lowercase; ``1m`` vs ``1M`` stays case-sensitive.
+#: ``1H``/``1D``/``1W`` alias lowercase; ``1m`` vs ``1M`` stays case-sensitive.
 _PERIOD_MAP = {
     "1m": "Min_1",
     "5m": "Min_5",
@@ -735,14 +745,24 @@ _PERIOD_MAP = {
     "1M": "Month",
 }
 
+#: Tokens kept in the legacy map for compatibility but not offered by the SDK's
+#: Period enum (no 4-hour bar); rejected instead of aliasing to 1h.
+_UNSUPPORTED_PERIODS = frozenset({"4h", "4H"})
+
 
 def _candlestick_enums(period: str):
     """Map a period string to the SDK ``Period`` and ``AdjustType`` enums."""
+    token = period.strip()
+    attr = _PERIOD_MAP.get(token)
+    if attr is None or token in _UNSUPPORTED_PERIODS:
+        raise LongbridgeConfigError(
+            f"unsupported period: {period!r}; supported: "
+            f"{sorted(set(_PERIOD_MAP) - _UNSUPPORTED_PERIODS)}"
+        )
     openapi = _require_openapi()
     period_cls = getattr(openapi, "Period")
     adjust_cls = getattr(openapi, "AdjustType")
-    attr = _PERIOD_MAP.get(period.strip(), "Day")
-    period_enum = getattr(period_cls, attr, getattr(period_cls, "Day"))
+    period_enum = getattr(period_cls, attr)
     adjust_enum = getattr(adjust_cls, "NoAdjust", getattr(adjust_cls, "ForwardAdjust", None))
     return period_enum, adjust_enum
 
