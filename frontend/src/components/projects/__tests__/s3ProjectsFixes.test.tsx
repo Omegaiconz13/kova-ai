@@ -221,7 +221,7 @@ describe("S3 frontend B regressions", () => {
     expect(drawer).toHaveClass("start-[60px]");
     expect(drawer).not.toHaveClass("md:start-[260px]");
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
     const sidebar = screen.getByRole("complementary", { name: "Kova AI sidebar" });
     expect(sidebar).toHaveClass("w-64");
     expect(sidebar).toHaveAttribute("data-nav-mode", "pinned");

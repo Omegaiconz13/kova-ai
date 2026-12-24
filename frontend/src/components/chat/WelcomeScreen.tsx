@@ -193,6 +193,8 @@ const FEATURED_EXAMPLES = FEATURED_EXAMPLE_KEYS.map((titleKey) => {
   return { category, example };
 });
 
+const TOTAL_EXAMPLES = CATEGORIES.reduce((total, category) => total + category.examples.length, 0);
+
 const GREETING_KEYS = {
   morning: [
     "welcome.greetings.morning1",
@@ -313,31 +315,31 @@ export function WelcomeScreen({ onExample }: Props) {
         </p>
       </div>
 
-      <section aria-labelledby="welcome-featured-heading" className="mt-6">
+      <section aria-labelledby="welcome-featured-heading" className="mt-5">
         <h2
           id="welcome-featured-heading"
-          className="mb-2 text-[11px] font-medium text-muted-foreground"
+          className="mb-1.5 text-[11px] font-medium text-muted-foreground"
         >
           {t("welcome.featured" as any)}
         </h2>
-        <ul className="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-2">
+        <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
           {FEATURED_EXAMPLES.map(({ category, example }) => (
             <li key={example.titleKey} className="flex">
               <button
                 type="button"
                 onClick={() => onExample(t(example.promptKey as any))}
-                className="group flex w-full flex-col rounded-lg border border-border/80 bg-card p-3.5 text-start transition-colors hover:border-border hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="group flex w-full flex-col rounded-lg border border-border/70 bg-card px-2.5 py-2 text-start transition-colors hover:border-border hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                <span className="text-[11px] text-muted-foreground">{t(category.labelKey as any)}</span>
-                <span className="mt-1 text-[13px] font-medium leading-5 text-foreground">{t(example.titleKey as any)}</span>
-                <span className="mt-1 text-xs leading-5 text-muted-foreground">{t(example.descKey as any)}</span>
+                <span className="text-[10px] leading-4 text-muted-foreground">{t(category.labelKey as any)}</span>
+                <span className="mt-0.5 text-[12.5px] font-medium leading-4 text-foreground">{t(example.titleKey as any)}</span>
+                <span className="mt-0.5 text-[11px] leading-4 text-muted-foreground">{t(example.descKey as any)}</span>
               </button>
             </li>
           ))}
         </ul>
       </section>
 
-      <div className="mt-6">
+      <div className="mt-5">
         <button
           ref={examplesTriggerRef}
           type="button"
@@ -347,6 +349,12 @@ export function WelcomeScreen({ onExample }: Props) {
           className="inline-flex h-8 items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <span>{t("welcome.browseAllExamples" as any)}</span>
+          <span
+            aria-hidden="true"
+            className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground"
+          >
+            {TOTAL_EXAMPLES}
+          </span>
           <ChevronDown
             className={`h-4 w-4 transition-transform duration-300 ${isExamplesOpen ? "rotate-180" : ""}`}
             aria-hidden="true"
@@ -395,17 +403,17 @@ export function WelcomeScreen({ onExample }: Props) {
                   </button>
                 ))}
               </div>
-              <div role="tabpanel" className="mt-3 grid gap-2 text-start sm:grid-cols-2">
+              <div role="tabpanel" className="mt-3 grid gap-1.5 text-start sm:grid-cols-2">
                 {CATEGORIES[activeCategory].examples.map((ex) => (
                   <button
                     key={ex.titleKey}
                     type="button"
                     tabIndex={isExamplesOpen ? 0 : -1}
                     onClick={() => onExample(t(ex.promptKey as any))}
-                    className="block w-full rounded-lg border border-border/70 px-3 py-2.5 text-start transition-colors hover:border-border hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    className="block w-full rounded-lg border border-border/70 px-2.5 py-2 text-start transition-colors hover:border-border hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
-                    <span className="text-[13px] font-medium leading-snug text-foreground">{t(ex.titleKey as any)}</span>
-                    <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{t(ex.descKey as any)}</span>
+                    <span className="text-[12.5px] font-medium leading-4 text-foreground">{t(ex.titleKey as any)}</span>
+                    <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">{t(ex.descKey as any)}</span>
                   </button>
                 ))}
               </div>

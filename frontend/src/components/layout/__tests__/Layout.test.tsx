@@ -128,7 +128,7 @@ describe("Layout accessibility", () => {
 
     expect(screen.getByRole("complementary", { name: "Kova AI sidebar" })).toHaveClass("max-md:w-12");
     expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Kova AI" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Kova AI" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "New Chat" })).toHaveAttribute("title", "New Chat");
     expect(screen.getByText("Skip to main content")).toHaveAttribute("href", "#main");
     expect(screen.getByRole("main")).toHaveAttribute("id", "main");
@@ -293,15 +293,16 @@ describe("Layout accessibility", () => {
     expect(screen.getByText(sessions[0].title)).toBeInTheDocument();
   });
 
-  it("uses the brand mark to expand the rail and leaves mode changes to the menu button", () => {
+  it("navigates home from the brand link and leaves mode changes to the menu button", () => {
     window.localStorage.setItem("qa-sidebar", "collapsed");
     renderLayout();
 
     const sidebar = screen.getByRole("complementary", { name: "Kova AI sidebar" });
     expect(sidebar).toHaveAttribute("data-nav-mode", "rail");
     expect(screen.queryByTitle("Collapse")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Kova AI" })).toHaveAttribute("href", "/");
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
     expect(sidebar).toHaveAttribute("data-nav-mode", "pinned");
 
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));

@@ -14,6 +14,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowUp,
   Download,
   Landmark,
   Loader2,
@@ -289,7 +290,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
       className="relative space-y-2"
     >
       {draggingFiles && (
-        <div role="status" className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-background/90 text-sm font-medium text-primary">
+        <div role="status" className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-[20px] border-2 border-dashed border-primary bg-background/90 text-sm font-medium text-primary">
           {t("agent.dropFiles")}
         </div>
       )}
@@ -342,9 +343,10 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
         </div>
       )}
       <LiveRuntimeControl />
-      {/* Input box: the textarea sits on top; attach (+), permissions, model controls,
-          voice input, export and the primary send button share the bottom row. */}
-      <div className="rounded-xl border border-border bg-card p-2 transition-colors focus-within:border-info/60">
+      {/* One calm surface: the textarea sits on top; attach (+), permissions,
+          model controls, voice input, export and the primary send button share
+          a quiet bottom row. */}
+      <div className="rounded-[20px] border border-border/80 bg-card px-2 pb-2 pt-1 transition-colors focus-within:border-primary/50 has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring has-[textarea:focus-visible]:ring-offset-2">
         <input
           ref={fileInputRef}
           type="file"
@@ -400,12 +402,12 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
           aria-label={t("agent.messageInputLabel")}
           aria-readonly={inputLocked}
           className={[
-            "block max-h-32 min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-2 py-2.5 text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 placeholder:text-muted-foreground/80",
+            "block max-h-40 min-h-[52px] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-3 text-[15px] leading-relaxed focus-visible:outline-none placeholder:text-muted-foreground/70",
             inputLocked ? "cursor-not-allowed text-muted-foreground/70" : "",
           ].join(" ")}
           readOnly={inputLocked}
         />
-        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1">
+        <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1 px-0.5">
           <div className="relative" ref={uploadMenuRef}>
             <button
               ref={uploadMenuTriggerRef}
@@ -415,8 +417,9 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
               aria-haspopup="menu"
               aria-expanded={showUploadMenu}
               aria-controls="agent-more-options-menu"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
               title={t("agent.moreOptions")}
+              aria-label={t("agent.moreOptions")}
             >
               <Plus className="h-4 w-4" strokeWidth={1.75} />
             </button>
@@ -504,8 +507,9 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
                 type="button"
                 onClick={onExport}
                 disabled={!canExport}
-                className="flex h-8 w-8 items-center justify-center rounded-md border border-border/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-30"
                 title={t("agent.exportChat")}
+                aria-label={t("agent.exportChat")}
               >
                 <Download className="h-4 w-4" strokeWidth={1.75} />
               </button>
@@ -514,7 +518,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
               <button
                 type="submit"
                 disabled={uploading}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-primary/40 text-primary transition-colors hover:bg-primary/10 disabled:opacity-40"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-primary/40 text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
                 title={t("agent.queue.send" as never)}
                 aria-label={t("agent.queue.send" as never)}
               >
@@ -525,26 +529,27 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
               <button
                 type="button"
                 onClick={onCancel}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-destructive text-destructive-foreground transition-opacity hover:opacity-90"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-destructive text-destructive-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 title={t("agent.stopGeneration")}
+                aria-label={t("agent.stopGeneration")}
               >
-                <Square className="h-4 w-4" />
+                <Square className="h-3.5 w-3.5 fill-current" />
               </button>
             ) : (
               <button
                 type="submit"
                 disabled={uploading || (goalComposerActive ? !input.trim() : (!input.trim() && attachments.length === 0))}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:bg-muted disabled:text-muted-foreground/50"
                 title={t("agent.send")}
                 aria-label={t("agent.send")}
               >
-                <Send className="h-4 w-4" />
+                <ArrowUp className="h-4 w-4" strokeWidth={2.25} />
               </button>
             )}
           </div>
         </div>
       </div>
-      <p className="mt-2 px-1 text-[11px] text-muted-foreground">{t("agent.inputHint")}</p>
+      <p className="mt-2 px-2 text-[11px] text-muted-foreground/80">{t("agent.inputHint")}</p>
     </form>
   );
 }));

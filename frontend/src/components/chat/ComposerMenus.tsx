@@ -141,9 +141,11 @@ export function useComposerPreferences() {
 export function PermissionSelector({
   permission,
   onChange,
+  compact = false,
 }: {
   permission: ComposerPermission;
   onChange: (next: ComposerPermission) => void;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -177,11 +179,15 @@ export function PermissionSelector({
         aria-expanded={open}
         aria-label={`${t("strategies.permissionLabel")}: ${t(activePermission.labelKey)}`}
         className={cn(
-          "inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors hover:bg-muted/70",
-          activePermission.activeClass,
+          "inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          compact ? "text-muted-foreground hover:text-foreground" : activePermission.activeClass,
         )}
       >
-        <PermissionIcon className="h-4 w-4 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+        <PermissionIcon
+          className={cn("h-4 w-4 shrink-0", compact && activePermission.activeClass)}
+          strokeWidth={1.9}
+          aria-hidden="true"
+        />
         <span>{t(activePermission.labelKey)}</span>
       </button>
 
@@ -243,6 +249,7 @@ export function BalancedSettingsMenu({
   sessionModel,
   style,
   onStyleChange,
+  compact = false,
 }: {
   settings: LLMSettings | null;
   selection: ComposerModelChoice | null;
@@ -251,6 +258,7 @@ export function BalancedSettingsMenu({
   sessionModel?: SessionModelSelection | null;
   style: ComposerStyle;
   onStyleChange: (style: ComposerStyle) => void;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -343,7 +351,12 @@ export function BalancedSettingsMenu({
         }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="inline-flex h-8 items-center gap-1 rounded-full bg-[#232326] px-3 text-xs font-medium text-foreground transition-colors hover:bg-[#2c2c30]"
+        className={cn(
+          "inline-flex h-8 items-center gap-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          compact
+            ? "rounded-lg px-2 text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+            : "rounded-full bg-[#232326] px-3 text-foreground hover:bg-[#2c2c30]",
+        )}
       >
         {t("strategies.balanced")}
         <ChevronDown
@@ -623,7 +636,7 @@ export function ComposerMicButton({
       aria-pressed={listening}
       title={listening ? t("strategies.voiceListening") : t("strategies.voiceInput")}
       className={cn(
-        "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40",
+        "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-40",
         listening
           ? "bg-danger/15 text-danger"
           : "text-muted-foreground hover:text-foreground",

@@ -360,24 +360,21 @@ export function Layout() {
         {/* Fixed-width inner pane: all labels stay mounted and are revealed by
             the clipping edge as the aside widens. */}
         <div className="flex h-full w-[260px] shrink-0 flex-col bg-card">
-          {/* Brand: aligned to the same 48px row as the page header. */}
+          {/* Brand: aligned to the same 48px row as the page header. The whole
+              row is a home link, so the mark stays clickable in the 60px rail
+              and the wordmark is revealed when the sidebar expands. */}
           <div className="flex h-12 shrink-0 items-center border-b border-border/60">
-            <button
-              type="button"
-              aria-label="Expand sidebar"
-              title="Expand sidebar"
-              onClick={() => { setIsHovered(false); setSessionsOpen(false); setNavMode("pinned"); }}
-              className="flex h-full w-[60px] shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <BrandMark className="h-5 w-5 shrink-0" />
-            </button>
             <Link
-              to="/app"
+              to="/"
               aria-label="Kova AI"
               title="Kova AI"
-              className="ms-2 whitespace-nowrap text-sm font-semibold tracking-[-0.01em]"
+              onClick={handleNavigate}
+              className="flex h-full w-full items-center gap-2 rounded-md transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             >
-              Kova AI
+              <span className="flex h-full w-[60px] shrink-0 items-center justify-center">
+                <BrandMark className="h-5 w-5 shrink-0" />
+              </span>
+              <span className="whitespace-nowrap text-sm font-semibold tracking-[-0.01em]">Kova AI</span>
             </Link>
           </div>
 
@@ -525,7 +522,7 @@ export function Layout() {
             >
               <div className="flex h-12 shrink-0 items-center justify-between border-b border-border/60 px-3">
                 <Link
-                  to="/app"
+                  to="/"
                   aria-label="Kova AI"
                   onClick={() => setMobileOpen(false)}
                   className="flex items-center gap-2"

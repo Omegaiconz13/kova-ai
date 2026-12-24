@@ -182,18 +182,21 @@ export function ModelRuntimeBar({
 
   if (variant === "composer") {
     return (
-      <div className="flex min-w-0 items-center gap-1.5 text-xs">
-        <span className="hidden h-1.5 w-1.5 shrink-0 rounded-full bg-success sm:block" aria-hidden="true" />
-        <span className="hidden shrink-0 text-[12px] font-medium text-foreground sm:inline">{providerLabel}</span>
-        <span className="hidden shrink-0 text-muted-foreground/60 sm:inline">·</span>
+      <div
+        className="hidden min-w-0 items-center gap-1.5 px-1 text-xs sm:flex"
+        title={`${providerLabel} · ${model} · ${effortLabel}`}
+      >
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
+        <span className="shrink-0 text-[11px] font-medium text-muted-foreground">{providerLabel}</span>
+        <span className="shrink-0 text-muted-foreground/50" aria-hidden="true">·</span>
         <span
-          className="hidden max-w-[12rem] truncate font-mono text-[11px] text-muted-foreground sm:inline"
+          className="max-w-[10rem] truncate font-mono text-[11px] text-muted-foreground"
           title={model}
         >
           {model}
         </span>
         <span
-          className="hidden shrink-0 items-center gap-1 text-[11px] text-muted-foreground md:inline-flex"
+          className="hidden shrink-0 items-center gap-1 text-[11px] text-muted-foreground lg:inline-flex"
           title={`${t("agent.reasoningStrength")}: ${effortLabel}`}
         >
           <Cpu className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
