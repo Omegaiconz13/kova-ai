@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { symbolIconUrl } from "@/lib/velaKovaIcons";
+import { KovaMarketTicker } from "@/components/ultrafinance/KovaMarketTicker";
 import {
   KovaMarketProvider,
   dropFormingBars,
@@ -1195,6 +1196,7 @@ export function MarketsPage() {
     >
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="flex min-h-[420px] min-w-0 flex-1 flex-col bg-black">
+          <KovaMarketTicker />
           <div
             role="tablist"
             aria-label="Chart tabs"
